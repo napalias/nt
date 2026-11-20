@@ -332,6 +332,19 @@ pages. The foundations are in; the visible product is not.
 4. Only after all of that: back up, run `migrate` on the real database, run
    `backfill_listing_fields`, and rebuild nothing (no new dependencies were added).
 
+Two things to check while merging, because the branches were written apart:
+
+- **T5 against T7.** Removed-ad detection (T5) ignores a scan whose spider arguments differ
+  from the registry's. T7 rewrote how `run_spider` starts a crawl. If T7's runs carry any
+  extra argument, every scheduled scan is refused with reason `args_differ_from_registry`
+  and nothing ever goes inactive. Needs one test that runs both together.
+- **T5 against T3.** T5 only counts misses. Resetting the count and reactivating an ad that
+  comes back is in T3's store. Both must be merged for item 4 to be right.
+
+T5 also says honestly which sources will never get removal detection as built: aruodas, any
+source whose result pages exceed its `max_pages` cap (skelbiu and alio are the likely ones),
+and pamario-nt while it lists exactly one house. Nobody has checked the live page counts.
+
 ### Model and agent per task (so far)
 
 | Task | Model | Notes |
