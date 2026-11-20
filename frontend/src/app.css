@@ -2,7 +2,85 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-    margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+/* Tokens live in tailwind.config.js; this file holds what utilities cannot express. */
+
+@layer base {
+	:root {
+		--header-h: 3.5rem; /* keep equal to spacing.header */
+		color-scheme: light;
+	}
+
+	html {
+		-webkit-text-size-adjust: 100%;
+		accent-color: theme('colors.brand.600');
+		scroll-padding-top: calc(var(--header-h) + 1rem);
+	}
+
+	body {
+		margin: 0;
+		background: theme('colors.canvas');
+		color: theme('colors.ink.DEFAULT');
+		font-family: theme('fontFamily.sans');
+		line-height: 1.5;
+		-webkit-font-smoothing: antialiased;
+	}
+
+	/* One focus ring for every interactive element. */
+	:focus-visible {
+		outline: 2px solid theme('colors.brand.500');
+		outline-offset: 2px;
+	}
+
+	::selection {
+		background: theme('colors.brand.200');
+		color: theme('colors.ink.DEFAULT');
+	}
+
+	input,
+	textarea {
+		caret-color: theme('colors.brand.600');
+	}
+
+	/* Numbers are compared by eye (prices, areas): keep the digits aligned, drop the spinners. */
+	input[type='number'] {
+		font-variant-numeric: tabular-nums;
+		-moz-appearance: textfield;
+		appearance: textfield;
+	}
+	input[type='number']::-webkit-inner-spin-button,
+	input[type='number']::-webkit-outer-spin-button {
+		-webkit-appearance: none;
+		margin: 0;
+	}
+
+	* {
+		scrollbar-color: theme('colors.gray.300') transparent;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		*,
+		*::before,
+		*::after {
+			animation-duration: 0.01ms !important;
+			animation-iteration-count: 1 !important;
+			transition-duration: 0.01ms !important;
+		}
+	}
+}
+
+@layer components {
+	/* Page column: header, content and sticky bars line up on this width. */
+	.page-container {
+		@apply mx-auto w-full max-w-page px-4 sm:px-6;
+	}
+
+	/* Shared look of text inputs, number inputs and selects. */
+	.control {
+		@apply h-10 w-full rounded-control border border-line-strong bg-surface px-3 text-sm text-ink
+			placeholder:text-ink-subtle disabled:cursor-not-allowed disabled:bg-gray-100
+			disabled:text-ink-subtle;
+	}
+	.control[aria-invalid='true'] {
+		@apply border-status-error;
+	}
 }
