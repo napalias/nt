@@ -136,7 +136,7 @@
 
 <section
 	aria-label={activeId === null ? 'Skelbimai šioje vietoje' : 'Skelbimo kortelė'}
-	class="flex max-h-full flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-overlay sm:rounded-card"
+	class="flex min-h-0 flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-overlay sm:rounded-card"
 >
 	{#if activeId === null && grouped}
 		<!-- Several ads on one spot: choose one. -->
