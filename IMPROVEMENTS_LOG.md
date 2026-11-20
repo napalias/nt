@@ -270,3 +270,83 @@ plus upkeep (5 is a lot). Realistic is how sure I am it would work as described.
 | 10 | **Always-on mini server.** Move the stack from the laptop to a small box at home (an old Mac mini or a €100 mini PC). | 5 | 2 | 5 | Not futuristic, just necessary: a daily scan cannot depend on a laptop being awake. Without it, every "new ads" feature is late by however long the lid was closed. |
 
 If I had to pick three for you: 10, 1 and 9, in that order.
+
+---
+
+## 7. Where the run stopped (21 Nov, 00:55) and how to resume
+
+**The run is not finished.** It was paused on purpose, at a safe point, for three reasons that
+arrived together: you asked for one agent at a time, the battery fell below your 40% line
+(no new agents), and Docker's engine stopped answering (Docker Desktop is open, `docker info`
+hangs), so no test can run. Nothing was lost: every agent's work is in a commit on its own
+branch, `main` is at its last fully tested commit, and your real database was never touched
+(no migration has been applied to it; the backup from the start is in `backups/`).
+
+### State of every task
+
+| Task | Items | State | Branch (`worktree-agent-…`) | What is left |
+|---|---|---|---|---|
+| T0 baseline, T1 schema | — | **Merged, tested** | — | — |
+| T8 channels research | 17, 20 | **Merged** | — | Your decisions D3 to D5 |
+| U0 design foundation | 6–15 base | **Merged**, type-check and build pass | — | Dialogs, toasts and menus were never clicked |
+| T13 scrub speed | — | **Merged, tested** (suite: 6 min 19 s → 8 s) | — | — |
+| T2a query helpers | 2, 8, 9, 11 | **Merged, tested** | — | — |
+| T4 geocode cache | 5 | **Merged, tested** | — | Never run against the real Nominatim |
+| T2b feed and personal API | 2, 3, 4, 6–12 (API) | **Merged, tested** (1,161 tests) | — | Only test data, never real data |
+| T3 normalise + price history | 1, 3 | Finished by the agent, **not merged** | `a71f12ee2af9c8b11` | My merge had one import conflict (resolved) and the backend suite passed (1,385), but the scraper suite showed 4 errors I could not read before Docker stopped. I aborted the merge. Redo it and fix those 4 |
+| T11 keyword scoring | 14 | Finished by the agent, **not merged** | `aa0d1804394fa83c0` | Merge, test. Its seed adds 20 rules to every test database: watch for tests that assume none |
+| T7 scan reliability | 16 | Finished by the agent, **not merged** | `ab56c0430381884d2` | Merge, test. Second commit is named "WIP" but is complete |
+| T10 daily digest | 15 | Finished by the agent, **not merged** | `a6172d2b6623ae83e` | One confirming test run (the agent restored files after a mutation check and did not re-run), then merge |
+| T5 removed-ad detection | 4 | 3 commits, **no report yet** | `a83a3aa830c76fa74` | Ask the agent for its report, review, merge |
+| T6 cross-source dedup | 2 | **Half done** | `a45b2fabe5b9f8a24` | Scoring module tested (77 tests). The matcher, photo hashing, tasks and API are written but have never been run |
+| T14 land-plot targets | (D1) | **Half done**, no report | `ac7de6897f7cd7f22` | I took the checkpoint commit myself (25 files). Unverified |
+| U2 locations + settings | 7, 9 | **Started** | `aae966c11631b1a61` | Map component and helpers written, not type-checked. Both pages still placeholders |
+| U3 filters + keywords | 11, 14 | **Started** | `a2f309d8bd63e57cd` | Tag input and filter form written, not type-checked. Both pages still placeholders |
+| U1 main list page | 2–4, 6, 8–10, 12, 14 | **Not built** (agent only read the code) | `a06de044c9eca4274` | Everything. This is the page you would actually use |
+| U4 map page | 13 | **Not built** (agent only read the code) | `a5de030fe466d87b8` | Everything |
+| T9 browser sessions, attention queue, CAPTCHA interface | 18, 19, 20 | **Not built** (design settled, nothing written) | `a9732546930e73d75` | Everything. Needs T7 and T10 merged first |
+| U5 health dashboard + attention queue page | 16, 19 | **Never started** | — | Needs T7 and T9 |
+| D1 docs (README, CLAUDE.md, `.env.example`) | — | **Never started** | — | — |
+
+### Against your 20 items, honestly
+
+- **Done and on `main`:** 5 (geocode cache), 17 (research), and the write-up half of 20.
+- **API done on `main`, no screen yet:** 6, 7, 8, 9, 10, 11, 12, 13 and the read side of 2, 3, 4.
+  You cannot use any of them yet: there is no page.
+- **Built and tested on a branch, not merged:** 1, 3 (T3), 14 (T11), 15 (T10), 16 (T7), and
+  probably 4 (T5, unreported).
+- **Half built:** 2 (T6).
+- **Not built:** 18, 19, the code half of 20, and every screen.
+
+So today the app looks exactly as it did this morning, plus a new header and placeholder
+pages. The foundations are in; the visible product is not.
+
+### To resume
+
+1. Plug the laptop in.
+2. Make Docker answer: `docker info` must print a version. If it hangs, restart Docker
+   Desktop. Then `docker compose up -d postgres redis` in the repo.
+3. Tell me to continue (`c`). I will, one at a time: merge T3 (fix the 4 scraper errors),
+   T11, T7, T10, T5; regenerate the API types; then resume the paused agents one by one
+   (each keeps its notes and branch): T6, T14, U1, U2, U3, U4, T9, then U5 and the docs.
+4. Only after all of that: back up, run `migrate` on the real database, run
+   `backfill_listing_fields`, and rebuild nothing (no new dependencies were added).
+
+### Model and agent per task (so far)
+
+| Task | Model | Notes |
+|---|---|---|
+| T0, T1, the frontend client module, all merges and reviews | Orchestrator (Fable 5.2) | T1 was planned for Opus; I did it myself to save battery time |
+| T2a, T2b, T3, T5, T6, T7, T9, T14 | Opus | T9 wrote nothing before the pause |
+| T4, T8, T10, T11, T13, U0, U1, U2, U3, U4 | Sonnet (UI tasks with the `impeccable` design skill) | U1 and U4 wrote nothing before the pause |
+| Haiku | — | Not used. The mechanical jobs I had planned for it (config, the client module, the log) were small enough that I did them inline |
+
+No task was redone with a stronger model: nothing reviewed so far failed review.
+
+### My honest opinion of the biggest weakness right now
+
+Unchanged from the first page of this log, and tonight proved it twice. **The app runs on a
+laptop.** It scans only when the lid is open, and tonight the whole build stalled on a
+battery and a container engine. Second: **there is still almost no data** (30 ads, 2 sources)
+and no land at all. A beautiful list of 30 houses saves you no time. Finish the list page,
+then put the stack on a small always-on box and switch plots on, before anything clever.
