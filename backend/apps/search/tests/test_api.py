@@ -176,7 +176,20 @@ class TestSearchEndpoint:
 
 @pytest.mark.django_db
 class TestGeocodeEndpoint:
-    @patch("apps.search.api.requests.get")
+    @pytest.fixture(autouse=True)
+    def _fresh_geocoder(self):
+        """No answer remembered from another test, no breaker left open, no real sleep."""
+        from django.core.cache import cache
+
+        from apps.geo import geocoder
+
+        cache.clear()
+        geocoder.reset_breaker()
+        with patch("apps.geo.geocoder._sleep"):
+            yield
+        geocoder.reset_breaker()
+
+    @patch("apps.geo.geocoder.requests.get")
     def test_geocode_success(self, mock_get, api_client):
         mock_resp = MagicMock()
         mock_resp.json.return_value = [
@@ -197,14 +210,38 @@ class TestGeocodeEndpoint:
         assert data[0]["lng"] == 21.2420
         assert "Kretinga" in data[0]["display_name"]
 
-    @patch("apps.search.api.requests.get")
+    @patch("apps.geo.geocoder.requests.get")
     def test_geocode_nominatim_error(self, mock_get, api_client):
         mock_get.side_effect = req_lib.ConnectionError("Connection refused")
         resp = api_client.get("/api/geocode?q=test")
         assert resp.status_code == 200
         assert resp.json() == []
 
-    @patch("apps.search.api.requests.get")
+    @patch("apps.geo.geocoder.requests.get")
+    def test_geocode_failure_is_not_remembered(self, mock_get, api_client):
+        from apps.geo import geocoder
+
+        mock_get.side_effect = req_lib.ConnectionError("Connection refused")
+        assert api_client.get("/api/geocode?q=Palanga").json() == []
+        geocoder.reset_breaker()
+        ok = MagicMock()
+        ok.json.return_value = [{"lat": "55.9175", "lon": "21.0686", "display_name": "Palanga"}]
+        mock_get.side_effect = None
+        mock_get.return_value = ok
+        assert api_client.get("/api/geocode?q=Palanga").json()[0]["display_name"] == "Palanga"
+
+    @patch("apps.geo.geocoder.requests.get")
+    def test_geocode_answer_is_remembered_per_folded_query(self, mock_get, api_client):
+        ok = MagicMock()
+        ok.json.return_value = [{"lat": "55.88", "lon": "21.24", "display_name": "Kretinga"}]
+        mock_get.return_value = ok
+
+        first = api_client.get("/api/geocode?q=Kretinga").json()
+        again = api_client.get("/api/geocode?q=%20%20kretinga").json()
+        assert first == again
+        assert mock_get.call_count == 1
+
+    @patch("apps.geo.geocoder.requests.get")
     def test_geocode_passes_country_filter(self, mock_get, api_client):
         mock_resp = MagicMock()
         mock_resp.json.return_value = []

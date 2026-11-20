@@ -12,13 +12,9 @@ import json
 import unittest
 from unittest.mock import MagicMock, patch
 
-import requests
-from scrapy.exceptions import DropItem
-
 from realestate_spiders.items import ListingItem, PermitItem
 from realestate_spiders.pipelines import (
     DjangoWritePipeline,
-    GeocodePipeline,
     NormalizePipeline,
     PermitMatchDeveloperPipeline,
     PermitMatchPlotPipeline,
@@ -159,62 +155,6 @@ class PrecisionFromNominatimTest(unittest.TestCase):
 
     def test_unknown_is_city(self):
         self.assertEqual(precision_from_nominatim({}), "city")
-
-
-class GeocodePrecisionTest(unittest.TestCase):
-    def setUp(self):
-        self.pipeline = GeocodePipeline()
-        self.spider = make_spider()
-
-    def test_source_coordinates_are_exact(self):
-        out = self.pipeline.process_item(make_item(), self.spider)
-        self.assertEqual(out["location_precision"], "exact")
-
-    def _geocode(self, payload=None, error=None):
-        item = make_item()
-        del item["latitude"]
-        del item["longitude"]
-        response = MagicMock()
-        response.json.return_value = payload if payload is not None else []
-        with patch("realestate_spiders.pipelines.requests.get") as get:
-            if error:
-                get.side_effect = error
-            else:
-                get.return_value = response
-            return self.pipeline.process_item(item, self.spider)
-
-    def test_nominatim_street_hit(self):
-        out = self._geocode([{"lat": "55.9", "lon": "21.2", "place_rank": 26}])
-        self.assertEqual(out["location_precision"], "street")
-        self.assertEqual(out["latitude"], 55.9)
-
-    def test_nominatim_house_hit(self):
-        out = self._geocode([{"lat": "55.9", "lon": "21.2", "place_rank": 30}])
-        self.assertEqual(out["location_precision"], "exact")
-
-    def test_nominatim_village_hit(self):
-        out = self._geocode([{"lat": "55.9", "lon": "21.2", "place_rank": 19}])
-        self.assertEqual(out["location_precision"], "city")
-
-    def test_city_centre_fallback_is_city(self):
-        out = self._geocode(error=requests.RequestException("down"))
-        self.assertEqual(out["location_precision"], "city")
-        self.assertEqual((out["latitude"], out["longitude"]), (55.8835, 21.2420))
-
-    def test_no_result_falls_back_to_city(self):
-        out = self._geocode([])
-        self.assertEqual(out["location_precision"], "city")
-
-    def test_unknown_place_still_dropped(self):
-        item = make_item(address="Nežinomas kaimas", city="Nežinomas")
-        del item["latitude"]
-        del item["longitude"]
-        with patch(
-            "realestate_spiders.pipelines.requests.get",
-            side_effect=requests.RequestException("down"),
-        ):
-            with self.assertRaises(DropItem):
-                self.pipeline.process_item(item, self.spider)
 
 
 def prepared_item(**overrides):

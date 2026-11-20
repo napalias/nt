@@ -1,27 +1,30 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
 import django_setup
 
 django_setup.setup()
 
-import requests  # noqa: E402
 from apps.classifier import ingest  # noqa: E402
+from apps.geo.geocoder import GeocoderUnavailable, geocode, precision_from_nominatim  # noqa: E402, F401
 from apps.listings.scrape_runs import SCREENED_STAT  # noqa: E402
 from apps.listings.scrub import scrub_raw_data, scrub_text  # noqa: E402
 from apps.listings.sources import get_source  # noqa: E402
 from django.conf import settings  # noqa: E402
 from django.contrib.gis.geos import Point  # noqa: E402
+from django.db import connections  # noqa: E402
 from django.utils import timezone  # noqa: E402
 from scrapy import Spider  # noqa: E402
 from scrapy.exceptions import DropItem  # noqa: E402
 
 from realestate_spiders.items import ListingItem, PermitItem, PlanningItem  # noqa: E402
-from realestate_spiders.lt_address import geocode_queries  # noqa: E402
+from realestate_spiders.lt_address import clean_address, geocode_queries  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -190,32 +193,18 @@ class NormalizePipeline:
         return hashlib.sha256("|".join(parts).encode()).hexdigest()
 
 
-def precision_from_nominatim(result: dict) -> str:
-    """How exact a Nominatim hit is: "exact" (a building), "street" or "city" (a settlement
-    or anything coarser). Uses place_rank (30 building, 26-29 street) and falls back to the
-    OSM class/type when the rank is missing."""
-    rank = result.get("place_rank")
-    if rank is not None:
-        rank = int(rank)
-        if rank >= 30:
-            return "exact"
-        if rank >= 26:
-            return "street"
-        return "city"
-    if result.get("class") == "building" or result.get("type") == "house":
-        return "exact"
-    if result.get("class") == "highway":
-        return "street"
-    return "city"
-
-
 class GeocodePipeline:
-    """Geocode address via Nominatim if lat/lng are missing, and flag how precise it is.
+    """Geocode address through the cached geocoder if lat/lng are missing, and flag how
+    precise it is.
 
     Sets item["location_precision"]: "exact" for coordinates the source gave or a building
-    hit, "street" for a street hit, "city" for a settlement hit. If Nominatim is unavailable,
-    uses city-center fallback coordinates so items aren't dropped, flagged "city":
-    imprecise but better than losing the listing.
+    hit, "street" for a street hit, "city" for a settlement hit. If no query matches, or the
+    geocoder is unavailable, uses city-center fallback coordinates so items aren't dropped,
+    flagged "city": imprecise but better than losing the listing. The regeocode_listings job
+    (apps/geo) later fixes the rows that got a fallback while the geocoder was down.
+
+    The lookup (database cache plus HTTP) runs in a small thread pool, not in the reactor:
+    process_item is a coroutine, which Scrapy awaits under the asyncio reactor.
     """
 
     CITY_FALLBACK = {
@@ -285,21 +274,27 @@ class GeocodePipeline:
         "neringa": (55.3600, 21.0000),
     }
 
-    JUNK_WORDS = {
-        "namai", "kotedžai", "butai", "sklypai", "sodai",
-        "pardavimui", "nuomai", "pardavimas", "nuoma",
-        "komercinis", "garažai", "patalpos",
-    }
-
     def __init__(self):
-        self.nominatim_url = getattr(settings, "NOMINATIM_URL", "http://nominatim:8080")
+        self._pool = ThreadPoolExecutor(
+            max_workers=settings.GEOCODE_THREADS, thread_name_prefix="geocode"
+        )
+
+    def close_spider(self) -> None:
+        self._pool.shutdown(wait=False)
 
     def _clean_address(self, address: str) -> str:
-        parts = [p.strip() for p in address.split(",")]
-        clean = [p for p in parts if p.lower() not in self.JUNK_WORDS]
-        return ", ".join(clean)
+        return clean_address(address)
 
-    def process_item(self, item: ListingItem, spider: Spider) -> ListingItem:
+    @staticmethod
+    def _lookup(queries: list[str]):
+        """Runs in a pool thread. Django keeps one database connection per thread; close it
+        so a finished lookup leaves none open."""
+        try:
+            return geocode(queries)
+        finally:
+            connections.close_all()
+
+    async def process_item(self, item: ListingItem, spider: Spider) -> ListingItem:
         if not isinstance(item, ListingItem):
             return item
         if item.get("latitude") and item.get("longitude"):
@@ -311,32 +306,25 @@ class GeocodePipeline:
 
         # Portals write "Klaipėdos r. sav., Stančiuose" (locative, abbreviated); Nominatim
         # only matches nominative names, so try normalized queries, most specific first.
+        queries = geocode_queries(address, city)
         try:
-            for query in geocode_queries(address, city):
-                resp = requests.get(
-                    f"{self.nominatim_url}/search",
-                    params={
-                        "q": query,
-                        "format": "json",
-                        "limit": 1,
-                        "countrycodes": "lt",
-                    },
-                    timeout=5,
-                )
-                resp.raise_for_status()
-                results = resp.json()
-                if results:
-                    item["latitude"] = float(results[0]["lat"])
-                    item["longitude"] = float(results[0]["lon"])
-                    item["location_precision"] = precision_from_nominatim(results[0])
-                    logger.debug(
-                        "Geocoded '%s' via '%s' → (%s, %s)",
-                        address, query, item["latitude"], item["longitude"],
-                    )
-                    return item
+            loop = asyncio.get_running_loop()
+            hit = await loop.run_in_executor(self._pool, self._lookup, queries)
+        except GeocoderUnavailable:
+            # Not "address not found": the row gets the city centre now and is geocoded
+            # again later by regeocode_listings.
+            logger.warning("Geocoder unavailable for: %s", address)
+            hit = None
 
-        except requests.RequestException:
-            logger.warning("Nominatim unavailable for: %s", address)
+        if hit is not None:
+            item["latitude"] = hit.lat
+            item["longitude"] = hit.lng
+            item["location_precision"] = hit.precision
+            logger.debug(
+                "Geocoded '%s' via '%s' → (%s, %s)%s",
+                address, hit.query, hit.lat, hit.lng, " [cache]" if hit.from_cache else "",
+            )
+            return item
 
         self._apply_fallback(item)
         return item
