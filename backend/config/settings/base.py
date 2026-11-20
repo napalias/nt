@@ -146,6 +146,17 @@ PRICE_DROP_BADGE_DAYS = 30
 GEOCODE_NEGATIVE_TTL_DAYS = 7
 
 # --- Keyword scoring (apps/personal/scoring.py) ---
+# A rule's weight must lie in [-KEYWORD_WEIGHT_LIMIT, +KEYWORD_WEIGHT_LIMIT]; the seeded rules use
+# -3..+3, the rest is headroom for the owner.
+KEYWORD_WEIGHT_LIMIT = 10
+# A stem shorter than this folds to something that starts too many words ("up", "ir").
+KEYWORD_MIN_TERM_LENGTH = 3
+KEYWORD_MAX_TERM_LENGTH = 60
+KEYWORD_MAX_TERMS = 30
+# Sample ads shown when the owner tests a stem before saving it.
+KEYWORD_PREVIEW_SAMPLES = 10
+# Listings read and written per step of a full re-score.
+KEYWORD_RESCORE_BATCH_SIZE = 500
 
 # --- Scan reliability (apps/listings/health.py, tasks.run_spider) ---
 
