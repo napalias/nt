@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import {
 		createSavedFilter,
 		patchSavedFilter,
@@ -9,16 +10,16 @@
 	import { geocode, type GeocodeResult } from '$lib/api/client';
 	import { ApiError, errorMessage } from '$lib/api/http';
 	import {
+		ActionBar,
 		Button,
 		Chip,
+		ErrorNotice,
 		Field,
 		Icon,
 		NumberInput,
 		Switch,
 		TagInput,
-		TextInput,
-		formatNumber,
-		plural
+		TextInput
 	} from '$lib/ui';
 	import RangeField from './RangeField.svelte';
 	import { PROPERTY_TYPES, filterTypes, slotErrors, type SlotErrors } from './summary';
@@ -36,10 +37,7 @@
 	let { initial, home, onsaved, oncancel }: Props = $props();
 
 	// The form edits a copy: nothing is sent until "Išsaugoti".
-	const start = untrackedInitial();
-	function untrackedInitial() {
-		return initial;
-	}
+	const start = untrack(() => initial);
 
 	const toKm = (m: number | null | undefined) => (m ? Math.round((m / 1000) * 10) / 10 : null);
 	const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -119,7 +117,7 @@
 			// The older single type is folded into the list; sending '' retires it.
 			property_type: '',
 			property_types: PROPERTY_TYPES.filter((t) => types[t.value]).map((t) => t.value) as SavedFilterInput['property_types'],
-			listing_type: initial?.listing_type ?? 'sale',
+			listing_type: (initial?.listing_type ?? 'sale') as SavedFilterInput['listing_type'],
 			is_new_construction: newOnly ? true : null,
 			min_area_sqm: num(minArea),
 			max_area_sqm: num(maxArea),
@@ -171,8 +169,8 @@
 </script>
 
 <form onsubmit={save} novalidate class="flex flex-col">
-	<div class="page-container max-w-3xl pb-8">
-		<div class="flex flex-col gap-8">
+	<div class="page-container pb-8">
+		<div class="flex max-w-2xl flex-col gap-8">
 			<section class="flex flex-col gap-5" aria-label="Pagrindinė informacija">
 				<Field label="Pavadinimas" required error={errors.name}>
 					{#snippet children(a)}
@@ -320,22 +318,20 @@
 			</section>
 
 			{#if errors.general}
-				<p class="rounded-control border border-status-error-line bg-status-error-soft px-3 py-2 text-sm text-status-error" role="alert">
-					{errors.general}
-				</p>
+				<ErrorNotice title="Nepavyko išsaugoti filtro" message={errors.general} />
 			{/if}
 		</div>
 	</div>
 
-	<div class="sticky bottom-0 z-20 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]">
-		<div class="page-container flex max-w-3xl flex-wrap items-center justify-end gap-3 py-3">
-			{#if Object.keys(errors).length > 1 || (Object.keys(errors).length === 1 && !errors.general)}
-				<p class="mr-auto text-sm text-status-error" role="status">
-					Pataisykite {plural(Object.keys(errors).length, 'pažymėtą lauką', 'pažymėtus laukus', 'pažymėtų laukų')}.
-				</p>
-			{/if}
+	<ActionBar>
+		{#if Object.keys(errors).some((k) => k !== 'general')}
+			<p class="mr-auto text-sm text-status-error" role="status">Pataisykite pažymėtus laukus.</p>
+		{/if}
+		<div class="ml-auto flex items-center gap-3">
 			<Button variant="quiet" onclick={oncancel} disabled={saving}>Atšaukti</Button>
-			<Button variant="primary" type="submit" loading={saving}>{initial ? 'Išsaugoti pakeitimus' : 'Išsaugoti filtrą'}</Button>
+			<Button variant="primary" type="submit" loading={saving}>
+				{initial ? 'Išsaugoti pakeitimus' : 'Išsaugoti filtrą'}
+			</Button>
 		</div>
-	</div>
+	</ActionBar>
 </form>
