@@ -12,7 +12,7 @@ import {
 	type FeedListing
 } from '$lib/api/app';
 import { errorMessage } from '$lib/api/http';
-import { toast } from '$lib/ui';
+import { plural, toast } from '$lib/ui';
 
 type Apply = (patch: Partial<FeedListing>) => void;
 
@@ -68,7 +68,9 @@ export async function dislikePlace(
 		return;
 	}
 	handlers.onhidden(location);
-	toast.show(`Vieta paslėpta: ${location.label || 'be pavadinimo'}`, {
+	const n = location.hidden_count;
+	const where = location.label ? `: ${location.label}` : '';
+	toast.show(`Vieta paslėpta${where}. Paslėpta ${n} ${plural(n, 'skelbimas', 'skelbimai', 'skelbimų')}`, {
 		actionLabel: 'Atšaukti',
 		onaction: async () => {
 			try {
