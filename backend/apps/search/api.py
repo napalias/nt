@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from decimal import Decimal
 from functools import wraps
+from typing import Annotated
 
 import requests
 from django.conf import settings
@@ -12,12 +14,15 @@ from django.contrib.gis.measure import D
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django_ratelimit.core import is_ratelimited
-from ninja import Query, Router, Schema
+from ninja import Field, Query, Router, Schema, Status
+from ninja.errors import HttpError
+from pydantic import StringConstraints
 
 from apps.cadastre.models import CadastralPlot, HeritageObject, SpecialLandUseCondition
 from apps.developers.models import Developer
 from apps.listings.models import ExcludedListing, Listing
 from apps.permits.models import BuildingPermit
+from apps.personal.schemas import AreaRadius, ErrorOut, HomeDistance, Lat, Lng
 from apps.planning.models import PlanningDocument
 from apps.search.models import SavedSearch
 
@@ -191,85 +196,207 @@ def geocode(request, q: str):
 # --- Saved searches ---
 
 
+# A saved filter is a named set of optional conditions the list applies with one click and
+# the daily digest uses. Never deleted: DELETE switches it off (is_active=false), so its
+# digest history stays. Bodies are checked twice: field by field by the schema, then as a
+# whole (lat with lng, min below max) after a PATCH is merged into the stored row.
+
+NonNegative = Annotated[float, Field(ge=0)]
+SearchName = Annotated[str, Field(min_length=1, max_length=200)]
+SearchRooms = Annotated[int, Field(ge=1, le=50)]
+SearchKeyword = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)
+]
+SearchKeywords = Annotated[list[SearchKeyword], Field(max_length=20)]
+
+
 class SavedSearchIn(Schema):
-    name: str
-    lat: float
-    lng: float
-    radius_m: int = settings.DEFAULT_SEARCH_RADIUS_M
-    min_price: float | None = None
-    max_price: float | None = None
-    rooms: int | None = None
-    property_type: str = ""
-    listing_type: str = "sale"
+    name: SearchName
+    lat: Lat | None = Field(default=None, description="With lng; none of both means anywhere")
+    lng: Lng | None = None
+    radius_m: AreaRadius = settings.DEFAULT_SEARCH_RADIUS_M
+    min_price: NonNegative | None = None
+    max_price: NonNegative | None = None
+    rooms: SearchRooms | None = None
+    property_type: str = Field(default="", description="Legacy single type; use property_types")
+    property_types: list[Listing.PropertyType] = Field(default=[], description="Empty: any")
+    listing_type: Listing.ListingType = Listing.ListingType.SALE
+    is_new_construction: bool | None = Field(default=None, description="None: either")
+    min_area_sqm: NonNegative | None = None
+    max_area_sqm: NonNegative | None = None
+    min_plot_ares: NonNegative | None = None
+    max_plot_ares: NonNegative | None = None
+    keywords: SearchKeywords = Field(default=[], description="Words that must all appear")
+    max_home_distance_m: HomeDistance | None = None
+    hide_disliked: bool = True
+    include_in_digest: bool = True
+    is_active: bool = True
+
+
+class SavedSearchPatch(Schema):
+    """Partial. Fields typed without `| None` may be left out but not sent as null."""
+
+    name: SearchName = None
+    lat: Lat | None = None
+    lng: Lng | None = None
+    radius_m: AreaRadius = None
+    min_price: NonNegative | None = None
+    max_price: NonNegative | None = None
+    rooms: SearchRooms | None = None
+    property_type: str = None
+    property_types: list[Listing.PropertyType] = None
+    listing_type: Listing.ListingType = None
     is_new_construction: bool | None = None
+    min_area_sqm: NonNegative | None = None
+    max_area_sqm: NonNegative | None = None
+    min_plot_ares: NonNegative | None = None
+    max_plot_ares: NonNegative | None = None
+    keywords: SearchKeywords = None
+    max_home_distance_m: HomeDistance | None = None
+    hide_disliked: bool = None
+    include_in_digest: bool = None
+    is_active: bool = None
 
 
 class SavedSearchOut(Schema):
     id: int
     name: str
-    lat: float | None  # None: the filter has no location limit
+    lat: float | None = Field(description="None: the filter has no location limit")
     lng: float | None
     radius_m: int
     min_price: float | None
     max_price: float | None
     rooms: int | None
     property_type: str
+    property_types: list[str]
     listing_type: str
     is_new_construction: bool | None
+    min_area_sqm: float | None
+    max_area_sqm: float | None
+    min_plot_ares: float | None
+    max_plot_ares: float | None
+    keywords: list[str]
+    max_home_distance_m: int | None
+    hide_disliked: bool
+    include_in_digest: bool
     is_active: bool
-    created_at: str
-    last_notified_at: str
+    created_at: datetime
+    updated_at: datetime
+    last_notified_at: datetime
 
 
-@router.post("/searches", response=SavedSearchOut)
+_SAVED_SEARCH_DECIMALS = frozenset(
+    {"min_price", "max_price", "min_area_sqm", "max_area_sqm", "min_plot_ares", "max_plot_ares"}
+)
+_SAVED_SEARCH_RANGES = (
+    ("min_price", "max_price"),
+    ("min_area_sqm", "max_area_sqm"),
+    ("min_plot_ares", "max_plot_ares"),
+)
+
+
+def _apply_saved_search_fields(search: SavedSearch, values: dict) -> None:
+    """Copy schema values onto the model: floats to Decimal, enum members to their value."""
+    for field, value in values.items():
+        if field in _SAVED_SEARCH_DECIMALS and value is not None:
+            value = Decimal(str(value))
+        elif field == "property_types":
+            value = list(dict.fromkeys(str(v) for v in value))
+        elif field == "listing_type":
+            value = str(value)
+        setattr(search, field, value)
+
+
+def _saved_search_problems(search: SavedSearch) -> list[str]:
+    """What is wrong with the filter as a whole (each field is already valid on its own)."""
+    problems = []
+    if (search.lat is None) != (search.lng is None):
+        problems.append("lat and lng go together: give both or neither")
+    for low, high in _SAVED_SEARCH_RANGES:
+        low_value, high_value = getattr(search, low), getattr(search, high)
+        if low_value is not None and high_value is not None and low_value > high_value:
+            problems.append(f"{low} is above {high}")
+    if search.property_type and search.property_type not in Listing.PropertyType.values:
+        problems.append(f"Unknown property_type {search.property_type!r}")
+    return problems
+
+
+def _save_checked(search: SavedSearch) -> None:
+    problems = _saved_search_problems(search)
+    if problems:
+        raise HttpError(422, "; ".join(problems))
+    search.save()
+
+
+@router.post("/searches", response={201: SavedSearchOut, 422: ErrorOut})
 def create_saved_search(request, payload: SavedSearchIn):
-    """Save the current search filters for notifications."""
-    search = SavedSearch.objects.create(
-        name=payload.name,
-        lat=payload.lat,
-        lng=payload.lng,
-        radius_m=payload.radius_m,
-        min_price=Decimal(str(payload.min_price)) if payload.min_price is not None else None,
-        max_price=Decimal(str(payload.max_price)) if payload.max_price is not None else None,
-        rooms=payload.rooms,
-        property_type=payload.property_type,
-        listing_type=payload.listing_type,
-        is_new_construction=payload.is_new_construction,
-    )
-    return _saved_search_to_out(search)
+    """Save a filter. Every condition is optional; no lat/lng means anywhere."""
+    search = SavedSearch()
+    _apply_saved_search_fields(search, payload.model_dump())
+    _save_checked(search)
+    return Status(201, _saved_search_to_out(search))
 
 
 @router.get("/searches", response=list[SavedSearchOut])
-def list_saved_searches(request):
-    """List all saved searches."""
-    return [_saved_search_to_out(s) for s in SavedSearch.objects.all()]
+def list_saved_searches(request, include_inactive: bool = False):
+    """Newest first. Switched-off filters only with include_inactive=true."""
+    qs = SavedSearch.objects.all()
+    if not include_inactive:
+        qs = qs.filter(is_active=True)
+    return [_saved_search_to_out(s) for s in qs]
 
 
-@router.delete("/searches/{search_id}")
+@router.patch("/searches/{search_id}", response={200: SavedSearchOut, 404: ErrorOut, 422: ErrorOut})
+def patch_saved_search(request, search_id: int, payload: SavedSearchPatch):
+    """Change only the fields sent; `is_active: true` brings a switched-off filter back."""
+    search = get_object_or_404(SavedSearch, pk=search_id)
+    _apply_saved_search_fields(search, payload.model_dump(include=payload.model_fields_set))
+    _save_checked(search)
+    return _saved_search_to_out(search)
+
+
+@router.delete("/searches/{search_id}", response={200: SavedSearchOut, 404: ErrorOut})
 def delete_saved_search(request, search_id: int):
-    """Delete a saved search."""
-    search = get_object_or_404(SavedSearch, id=search_id)
-    search.delete()
-    return {"ok": True}
+    """Switch the filter off (is_active=false). The row and its digest history stay; PATCH
+    with `is_active: true` restores it."""
+    search = get_object_or_404(SavedSearch, pk=search_id)
+    if search.is_active:
+        search.is_active = False
+        search.save(update_fields=["is_active", "updated_at"])
+    return _saved_search_to_out(search)
 
 
-def _saved_search_to_out(search: SavedSearch) -> dict:
-    return {
-        "id": search.id,
-        "name": search.name,
-        "lat": search.lat,
-        "lng": search.lng,
-        "radius_m": search.radius_m,
-        "min_price": float(search.min_price) if search.min_price is not None else None,
-        "max_price": float(search.max_price) if search.max_price is not None else None,
-        "rooms": search.rooms,
-        "property_type": search.property_type,
-        "listing_type": search.listing_type,
-        "is_new_construction": search.is_new_construction,
-        "is_active": search.is_active,
-        "created_at": search.created_at.isoformat(),
-        "last_notified_at": search.last_notified_at.isoformat(),
-    }
+def _decimal_or_none(value: Decimal | None) -> float | None:
+    return float(value) if value is not None else None
+
+
+def _saved_search_to_out(search: SavedSearch) -> SavedSearchOut:
+    return SavedSearchOut(
+        id=search.pk,
+        name=search.name,
+        lat=search.lat,
+        lng=search.lng,
+        radius_m=search.radius_m,
+        min_price=_decimal_or_none(search.min_price),
+        max_price=_decimal_or_none(search.max_price),
+        rooms=search.rooms,
+        property_type=search.property_type,
+        property_types=list(search.property_types or []),
+        listing_type=search.listing_type,
+        is_new_construction=search.is_new_construction,
+        min_area_sqm=_decimal_or_none(search.min_area_sqm),
+        max_area_sqm=_decimal_or_none(search.max_area_sqm),
+        min_plot_ares=_decimal_or_none(search.min_plot_ares),
+        max_plot_ares=_decimal_or_none(search.max_plot_ares),
+        keywords=list(search.keywords or []),
+        max_home_distance_m=search.max_home_distance_m,
+        hide_disliked=search.hide_disliked,
+        include_in_digest=search.include_in_digest,
+        is_active=search.is_active,
+        created_at=search.created_at,
+        updated_at=search.updated_at,
+        last_notified_at=search.last_notified_at,
+    )
 
 
 def _listing_to_out(listing: Listing) -> dict:
