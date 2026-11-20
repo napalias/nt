@@ -5,6 +5,16 @@ from django.utils import timezone
 
 from apps.listings.blocks import LABELS as BLOCK_KIND_LABELS
 from apps.listings.blocks import BlockKind
+from apps.listings.textnorm import fold
+
+# The fields Listing.search_text is folded from, in this order.
+SEARCH_TEXT_FIELDS = ("title", "description", "address_raw", "city")
+
+
+def build_search_text(title: str, description: str, address_raw: str, city: str) -> str:
+    """What keyword filters search: the four texts joined and folded (lower case, no
+    diacritics). Migration 0009's backfill uses it too, so old and new rows agree."""
+    return fold(" ".join(part or "" for part in (title, description, address_raw, city)))
 
 
 class Listing(models.Model):
@@ -179,6 +189,9 @@ class Listing(models.Model):
     # which rules matched. Stored so the list can sort and page by it in the database.
     keyword_score = models.FloatField(default=0, db_index=True, verbose_name="Raktažodžių balas")
     keyword_hits = models.JSONField(default=list, blank=True, verbose_name="Rasti raktažodžiai")
+    # build_search_text(title, description, address_raw, city): what keyword filters match with
+    # a word-start regex (apps/personal/queries.py). Kept current by save(); never set by hand.
+    search_text = models.TextField(blank=True, default="", verbose_name="Paieškos tekstas")
 
     # --- Raw data ---
     raw_data = models.JSONField(default=dict, blank=True, verbose_name="Neapdoroti duomenys")
@@ -201,10 +214,24 @@ class Listing(models.Model):
         return f"{self.title} ({self.source})"
 
     def save(self, *args, **kwargs) -> None:
+        # Derived columns follow their sources. With update_fields, a derived column is added
+        # whenever one of its sources is written, so `update_or_create(defaults=...)` (which
+        # saves with update_fields = the defaults' keys) keeps them current as well.
         if self.area_sqm and self.price and self.area_sqm > 0:
             self.price_per_sqm = self.price / self.area_sqm
         else:
             self.price_per_sqm = None
+        self.search_text = build_search_text(
+            self.title, self.description, self.address_raw, self.city
+        )
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            written = set(update_fields)
+            if written & {"price", "area_sqm"}:
+                written.add("price_per_sqm")
+            if written.intersection(SEARCH_TEXT_FIELDS):
+                written.add("search_text")
+            kwargs["update_fields"] = written
         super().save(*args, **kwargs)
 
 

@@ -189,6 +189,22 @@ D1. Each branch is reviewed, tested (`scripts/wt.sh`), then merged into `main` o
 - **D2. `HOUSE_CRITERIA.md` says new builds only, 95–120 m², 8–12 a.** The AI evaluator skips
   everything else. That contradicts "home or land plot to live on". *Meanwhile:* untouched;
   the new list does not depend on AI verdicts.
+- **D3. Two portals you scrape forbid it in their terms.** T8 read them: Domoplius ("Draudžiama
+  naudoti automatizuotas sistemas (robotus, programas) Svetainės turinio rinkimui") and
+  Skelbiu (clause 8.2.3). Domoplius is your best-working source, and its robots.txt and
+  sitemap invite crawlers, so the two contradict each other. For a private, single-user tool
+  at a few dozen requests a day the practical risk is small, but it is your risk, not mine.
+  *Meanwhile:* both spiders stay as they were, at the same polite rate; nothing new was
+  pointed at them. *You decide:* keep, pause, or e-mail them for permission (drafts are a
+  five-minute job, ask me).
+- **D4. The cleanest way to get aruodas ads is its own saved-search e-mail alert.** No API,
+  no feed, robots.txt forbids everything. T8 could not verify the alert (aruodas pages are
+  off-limits to us), only that Skelbiu has one ("Gauti naujus skelbimus: El. paštu"). *You
+  do:* create a saved search for Kretinga on aruodas and skelbiu with e-mail alerts, and
+  forward me one sample e-mail of each. A parser can then be built from real text. I did not
+  guess at a format.
+- **D5. RaskNT sells an API that includes aruodas: EUR 484 a month.** Out of proportion for a
+  personal search. Not built, not recommended.
 
 ---
 
@@ -197,3 +213,60 @@ D1. Each branch is reviewed, tested (`scripts/wt.sh`), then merged into `main` o
 | When | Task | Agent / model | Result |
 |---|---|---|---|
 | 20 Nov 23:20 | T0 baseline | Orchestrator (Fable 5.2) | DB backed up to `backups/realestate-pre-improvements-20261120-2324.dump`. Backend baseline: 4 failed, 839 passed (B1). Scrapers: 395 passed. 17 old agent worktrees were all merged and clean: removed. |
+| 20 Nov 23:50 | T0 fixes | Orchestrator | B1, B7, B12 fixed. Found a local Postgres already holding 127.0.0.1:5432, so the container's host port is now 5433. `scripts/wt.sh` added: per-worktree tests, a private app copy and screenshots. |
+| 21 Nov 00:00 | (event) | — | Laptop went onto battery. You raised the cap to 20 agents, then asked for about 20% CPU. `scripts/wt.sh` now lets one checkout run containers at a time, each with a hard `--cpus` limit (about 1.3 to 1.7 of 12 cores in Docker). Tests queue instead of running side by side: slower, cool, quiet. |
+| 21 Nov 00:05 | T1 schema | Orchestrator (Fable 5.2), not Opus as planned | Done by me to unblock nine tasks sooner on battery. One migration set in five apps, new `apps/personal`. 859 fast tests pass. Bug B2 fixed. |
+| 21 Nov 00:15 | T8 research | Sonnet | Merged. `scrapers/recon/OFFICIAL_CHANNELS.md`, `CAPTCHA_OPTIONS.md`. Live checks: robots.txt, sitemaps and feeds only, 8 or fewer requests per host. See D3 to D5. No real feed worth a new spider, so T12 is dropped (reason in the final summary). |
+| 21 Nov 00:15 | U0 design foundation | Sonnet + impeccable | Merged. `PRODUCT.md`, `DESIGN.md`, tokens, sticky app shell, 20 UI primitives, `/ui` kitchen sink. `pnpm check` and `build` pass (agent's run). Not verified by the agent: dialogs, toasts and menus were never clicked, two late layout tweaks were not re-screenshotted. |
+
+---
+
+## 5. CAPTCHA handling: your options (item 20)
+
+The code gets one pluggable interface (`CaptchaHandler`) and one handler: **ask you**. No paid
+solver is wired in. Full research with sources and dates: `scrapers/recon/CAPTCHA_OPTIONS.md`.
+The short version:
+
+**Which of your sites show a challenge at all:** aruodas (PerimeterX, a hard wall), alio
+(Cloudflare "Just a moment" for a plain client; the curl_cffi spider gets through today),
+skelbiu (Cloudflare on some paths). Nothing on the other nine. No reCAPTCHA, hCaptcha or
+DataDome anywhere.
+
+| Option | Cost at your volume (about 30 pages a day) | Works on aruodas? | Terms and legal risk |
+|---|---|---|---|
+| **You solve it in the browser** (built) | Free; 30 seconds of your time when it happens | Only while that browser stays open: the PerimeterX session cookie lives about 5.5 minutes, a Cloudflare one about 30 | Lowest. You are a person using a browser. The site's robots.txt and terms still say no to automated collection afterwards |
+| CapSolver, Cloudflare challenge | about $1 a month ($1.20 per 1,000) | No (PerimeterX not offered) | Their terms make you solely responsible. On skelbiu it adds circumvention to a terms breach. On alio: read alio's terms first |
+| CapMonster Cloud, Cloudflare | about $1 a month ($1.30 per 1,000) | No | Terms not read: unverified |
+| 2Captcha, Turnstile | about EUR 1.30 a month | No | Terms page was a 404: unverified |
+| Anti-Captcha, Turnstile | about $2 a month | No | API agreement not read: unverified |
+| Niche PerimeterX vendors (EzCaptcha and similar) | about $2 to $4 a month, plus a Lithuanian residential proxy | They claim so; untested, and the cookie must be replayed from the same IP and user agent | Highest. Deliberate circumvention of a site that says no in robots.txt and blocks bots. This is the pattern that loses database-right and unfair-competition cases |
+| Paid unblockers (Bright Data and others) | under $10 a month | Very likely | Same act, someone else's IP. See `scrapers/recon/ACCESS_OPTIONS.md` |
+
+**My honest recommendation:** keep the human handler only. Money is not the issue (every
+option costs less than a coffee a month). The issue is that the one wall that matters,
+aruodas, is on a site that has said no twice, and a solver there buys you evidence of
+circumvention rather than reliable coverage. If you want aruodas ads, the e-mail alert (D4)
+is the clean route. If a Cloudflare challenge ever blocks alio for good, a $1 solver is a
+reasonable thing to add then, after you have read alio's terms. Not legal advice.
+
+---
+
+## 6. Futuristic ideas (proposed, not built)
+
+Ratings are 1 to 5. Value is for you, one buyer looking for a home or a plot. Effort is build
+plus upkeep (5 is a lot). Realistic is how sure I am it would work as described.
+
+| # | Idea | Value | Effort | Realistic | Honest note |
+|---|---|---|---|---|---|
+| 1 | **Plot dossier in one click.** For any ad with a cadastral number or a precise pin: land purpose, protection zones, flood risk, planned roads, permits on neighbouring plots, all from the government layers the app already imports (`cadastre`, `permits`, `planning`). | 5 | 3 | 4 | The best idea on this list, and half built: the gov apps exist and are barely used. Weak point: most ads have no cadastral number, so it needs a "pick the plot on the map" step. |
+| 2 | **Fair-price estimate.** Compare an ad with similar ones (area, plot, year, distance) and with Registrų centras sold-price statistics; show "about 12% above similar". | 4 | 3 | 3 | With 30 ads a comparison is noise. Needs a few hundred ads per district first, so it follows wider coverage (D1). Asking prices are not sold prices: say so in the UI. |
+| 3 | **AI reads the ad and the photos.** Flags: "needs a new roof", "plot is agricultural, not for a house", "photos are renders", "price is for a share, not the whole house". | 4 | 2 | 4 | Cheap to add: the classifier and the Jev layer are already there. Photo reading must stay transient (no storing images). Good at spotting issues, poor at spotting "great deals". |
+| 4 | **Learn my taste.** Rank new ads from your favourites, hides and notes. | 3 | 2 | 3 | Needs about 50 to 100 marks before it beats keyword rules. Start by suggesting keyword rules from your favourites, which is transparent, not a black box. |
+| 5 | **Surroundings score.** Forest, water, sea distance, road and rail noise, shops, school, travel time to Klaipėda, from OpenStreetMap, which you already host for geocoding. | 5 | 3 | 4 | High value for a plot buyer and no new data source. Only as good as the pin: city-level pins must be shown as "unknown", not scored. |
+| 6 | **Ask in plain language.** "Anything new near the sea under €50k?" turned into the same filters the list uses. | 3 | 2 | 4 | Easy once saved filters exist (they do after this run). Nice, but a good filter bar does the same in two clicks. Build it last. |
+| 7 | **Time on market and seller behaviour.** How long each ad has been listed, how often it was re-posted, price cuts over time; "this seller has dropped twice in 60 days". | 4 | 1 | 5 | Nearly free after this run: price history and first-seen dates are now recorded. A real negotiating tool. |
+| 8 | **Morning brief by Telegram with one-tap actions.** "3 new, 1 price drop" with buttons: favourite, hide area, open. | 4 | 2 | 4 | The digest from this run is the first half. Buttons need a small bot that talks back to the app, which must stay on your machine (no public webhook: long polling). |
+| 9 | **Alert e-mails as a source.** The app reads the saved-search alerts that aruodas and skelbiu send you and files the ads. | 5 | 2 | 3 | The only clean way to get aruodas. Blocked on you: I need one real alert e-mail of each (D4). Format changes will break it now and then. |
+| 10 | **Always-on mini server.** Move the stack from the laptop to a small box at home (an old Mac mini or a €100 mini PC). | 5 | 2 | 5 | Not futuristic, just necessary: a daily scan cannot depend on a laptop being awake. Without it, every "new ads" feature is late by however long the lid was closed. |
+
+If I had to pick three for you: 10, 1 and 9, in that order.
