@@ -305,11 +305,11 @@ class TestBlockedSources:
         assert listing.last_check_result == Listing.CheckResult.BLOCKED
 
     def test_source_with_blocked_latest_scan_is_skipped(self, get):
-        blocked = _listing("alio")
+        blocked = _listing("realu")
         other = _listing("domoplius")
         baker.make(
             ScrapeRun,
-            spider="alio",
+            spider="realu",
             status=ScrapeRun.Status.BLOCKED,
             started_at=timezone.now() - timedelta(hours=5),
         )
@@ -317,33 +317,36 @@ class TestBlockedSources:
         result = check_listing_validity(batch_size=10)
 
         assert get.urls == [other.source_url]
-        assert result["skipped_sources"]["alio"] == "latest scan blocked"
+        assert result["skipped_sources"]["realu"] == "latest scan blocked"
         blocked.refresh_from_db()
         assert blocked.last_checked_at is None  # untouched, not "verified"
 
     def test_a_later_good_scan_lifts_the_skip(self, get):
-        listing = _listing("alio")
+        listing = _listing("realu")
         now = timezone.now()
         baker.make(
             ScrapeRun,
-            spider="alio",
+            spider="realu",
             status=ScrapeRun.Status.BLOCKED,
             started_at=now - timedelta(days=2),
         )
         baker.make(
-            ScrapeRun, spider="alio", status=ScrapeRun.Status.OK, started_at=now - timedelta(days=1)
+            ScrapeRun,
+            spider="realu",
+            status=ScrapeRun.Status.OK,
+            started_at=now - timedelta(days=1),
         )
 
         result = check_listing_validity(batch_size=10)
 
         assert get.urls == [listing.source_url]
-        assert "alio" not in result["skipped_sources"]
+        assert "realu" not in result["skipped_sources"]
 
     def test_old_blocked_scan_does_not_count(self, get):
-        listing = _listing("alio")
+        listing = _listing("realu")
         baker.make(
             ScrapeRun,
-            spider="alio",
+            spider="realu",
             status=ScrapeRun.Status.BLOCKED,
             started_at=timezone.now() - timedelta(days=30),
         )
@@ -353,10 +356,10 @@ class TestBlockedSources:
         assert get.urls == [listing.source_url]
 
     def test_running_scan_is_ignored(self, get):
-        listing = _listing("alio")
+        listing = _listing("realu")
         baker.make(
             ScrapeRun,
-            spider="alio",
+            spider="realu",
             status=ScrapeRun.Status.RUNNING,
             started_at=timezone.now() - timedelta(minutes=2),
         )
@@ -378,19 +381,19 @@ class TestBlockedSources:
         assert result["skipped_sources"][spider] == reason
 
     def test_run_leaves_a_source_alone_after_two_blocks(self, get):
-        blocked = [_listing("alio") for _ in range(4)]
+        blocked = [_listing("realu") for _ in range(4)]
         other = _listing("domoplius")
         for listing in blocked:
             get.answers[listing.source_url] = _reply(403, "Forbidden")
 
         result = check_listing_validity(batch_size=10)
 
-        asked_alio = [u for u in get.urls if "alio" in u]
-        assert len(asked_alio) == 2
+        asked_realu = [u for u in get.urls if "realu" in u]
+        assert len(asked_realu) == 2
         assert other.source_url in get.urls
         assert result["blocked"] == 2
-        assert result["skipped_sources"]["alio"] == "blocked during this run"
-        assert Listing.objects.filter(source="alio", last_checked_at__isnull=True).count() == 2
+        assert result["skipped_sources"]["realu"] == "blocked during this run"
+        assert Listing.objects.filter(source="realu", last_checked_at__isnull=True).count() == 2
 
 
 @pytest.mark.django_db

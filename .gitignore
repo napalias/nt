@@ -56,3 +56,9 @@ backups/
 
 # Site inspector output (screenshots, page maps)
 scrapers/recon/out/
+
+# Agent worktrees and local tool state
+.claude/worktrees/
+.serena/
+frontend/.openapi.json
+.shots/

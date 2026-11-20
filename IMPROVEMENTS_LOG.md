@@ -1,0 +1,199 @@
+# IMPROVEMENTS_LOG
+
+Autonomous run started 2026-11-20 (evening, Europe/Vilnius). Orchestrator: Claude Fable 5.2.
+Sub-agents: Opus, Sonnet, Haiku, each in its own git worktree and branch.
+
+Sections, in order: the review (Step 1), the task plan (Step 2), decisions and blockers that
+need you, the execution log, CAPTCHA options, futuristic ideas, and the final summary.
+
+---
+
+## 1. Honest review of what is here now
+
+### The short version
+
+The engineering is better than the product. You have about 13,000 lines of careful Python, 843
+backend tests, 395 scraper tests, a typed source registry, block detection, a judgment layer
+with shadow mode, and a scan dashboard. And the database holds **30 listings from 2 sources**
+(20 domoplius, 10 skelbiu), all houses, last scraped on 16 November. Six of the ten built
+spiders have never written a row. There are 0 clusters, 0 evaluations, 0 saved searches and 0
+feedback entries. The tool does not yet save you any time, because it has almost nothing in it
+and almost none of the "my list" features exist. Most of the effort so far went into scraping
+politely and judging with AI, very little into the thing you look at every day.
+
+Second honest point: the app's scope does not match what you say you want. The registry scans
+**houses for sale in Kretinga district only**, and `HOUSE_CRITERIA.md` says new builds only,
+95 to 120 m². You now describe "homes and land plots". No source has a plot target. Until
+plots are added to the registry, "land" is not in the app at all. This is logged as decision
+D1 below, because it is your call, and it matters more than most of the 20 items.
+
+### Architecture
+
+- **Scrapers** (`scrapers/`, Scrapy 2.20): one spider per site, a shared `ListingSpider` base
+  that walks paged index pages. Three fetch modes: plain HTTP, curl_cffi (Chrome TLS
+  fingerprint) and Playwright. Config comes from one typed registry,
+  `backend/apps/listings/sources.py`, which also drives the celery-beat schedule and the
+  /scans page.
+- **Item pipeline** (`scrapers/realestate_spiders/pipelines.py`): Scrub (remove contact data)
+  → Jev screen (is it a house ad, is it a new build) → Validate → Normalize + content hash →
+  Geocode (Nominatim, then a hardcoded city-centre table) → Django upsert on
+  `(source, source_id)`.
+- **Backend** (Django 5 + GeoDjango + Django Ninja): apps `listings` (Listing, ScrapeRun,
+  block kinds, notifier, validity checker), `search` (radius search, saved searches, the
+  multi-layer gov search), `classifier` (Claude evaluation against HOUSE_CRITERIA, AI dedup,
+  description cleanup, the Jev judgment layer), plus `cadastre`, `permits`, `planning`,
+  `developers`, `documents` for government data.
+- **Queue**: Celery + Redis. One `scraper_worker` (concurrency 1) runs `scrapy crawl` as a
+  subprocess per source with a timeout. Beat schedules each source once a day.
+- **Frontend** (SvelteKit, Svelte 5, Tailwind, MapLibre): pages `/` (home), `/finder`
+  (AI-evaluated matches), `/search` (map + radius search), `/searches`, `/preferences`,
+  `/scans` (scan history and status), `/property/[id]`.
+
+### Data flow
+
+`beat → run_spider (celery, scraping queue) → scrapy crawl <spider> (subprocess) → pipelines
+→ Listing upsert`. A `ScrapeRunRecorder` extension writes one `ScrapeRun` row per crawl.
+Afterwards, daily tasks classify new listings with Claude, clean descriptions, cluster
+duplicates with AI, check 100 listings for removal, and e-mail scan problems. The frontend
+reads everything through `/api/*`.
+
+### Data model (before this run)
+
+- `Listing`: source, source_url, source_id, content_hash, title, three description fields,
+  property_type, listing_type, price, price_per_sqm, currency, area_sqm, plot_area_ares, rooms,
+  building details, address_raw, city, municipality, district, `location` (geography point),
+  location_precision, cadastral_number, photo_urls, first_seen_at, last_seen_at, scraped_at,
+  is_active, last_checked_at, last_check_result, raw_data. Unique on `(source, source_id)`.
+- `ExcludedListing` (one per listing, "hide this ad"), `ScrapeRun` (one per crawl).
+- `SavedSearch`: point + radius + price, rooms, type. No plot size, no keywords.
+- `ListingEvaluation`, `UserFeedback`, `LearnedPreference`, `ListingCluster` (M2M to
+  listings + a canonical listing), `JudgmentLog`.
+
+So item 1's field list already exists on `Listing`. What is missing is everything around it:
+no price history, no missed-scan counter, no geocode cache, no personal layer (seen,
+favourite, note, disliked areas, home point), no keyword scoring.
+
+### Bugs found
+
+| # | Where | Bug | Status |
+|---|---|---|---|
+| B1 | `listings/tests/test_validity.py` | 4 tests on `main` fail. They use `alio`, which became a curl_cffi source, but mock only `requests.get`, so they try a real network call. | Fixed in this run (tests now use a plain-HTTP source). |
+| B2 | `Listing.last_seen_at` | `auto_now=True`: any `save()` (admin edit, description cleanup, classification) moves "last seen on the portal". The validity checker already works around it with `.update()`. "Not seen for N runs" cannot be built on this field as it is. | Fixed in T1. |
+| B3 | `NormalizePipeline._parse_number` | `"1.250.000"` and `"125,000.50"` become `None`, so the price is silently lost. `_parse_int("3 kamb.")` is `None`. | Fixed in T3. |
+| B4 | `NormalizePipeline._extract_source_id` | When a spider gives no id and the URL has no `-123.html`, the id is an md5 of the URL. A portal that changes a slug creates a second row for the same ad. | Fixed in T3 (stable id rules, query and fragment stripped). |
+| B5 | `GeocodePipeline` | When Nominatim is down, the item silently gets city-centre coordinates. The row is never geocoded again, because an unchanged ad skips the write. You then filter by distance on a wrong point. | Fixed in T4 (cache + retry of fallback rows). |
+| B6 | `GeocodePipeline` | A blocking `requests.get` with a 5 s timeout inside the Twisted reactor, repeated for every query variant of every item, with no cache. Slow and impolite to your own Nominatim. | Fixed in T4. |
+| B7 | `docker-compose.yml` | Every port (Postgres with `postgres/postgres`, Redis, backend, Nominatim, Mailpit) is published on all interfaces, so anyone on your Wi-Fi can reach the database. This breaks your own localhost-only rule. | Fixed in T0 (bound to 127.0.0.1). |
+| B8 | `POST /api/check-validity` | Runs up to 50 polite fetches (3 s apart) inside one HTTP request: about 150 s, well past any proxy timeout. | Fixed in T7 (queued as a task). |
+| B9 | `frontend /finder` | Hardcodes `lat=55.8835&lng=21.242&radius_m=50000` (CLAUDE.md forbids hardcoded radii) and silently shows at most 200 listings. | Replaced by the new feed in T2/U1. |
+| B10 | `aruodas.py` | Docstring says Cloudflare (it is PerimeterX); the spider sets `ROBOTSTXT_OBEY: False`, rotates user agents and passes `--disable-blink-features=AutomationControlled`. That is evasion code for a source you decided not to run. | Cleaned up in T9. |
+| B11 | `search/api.py::_developer_summary` | One extra query per developer (N+1). | Left: gov layer is out of scope for this run. |
+| B12 | `scripts/stack.sh scrape` | Default spider list still includes `aruodas`, which is disabled and blocked. | Fixed in T0. |
+
+### Fragile code and missing error handling
+
+- **The schedule only runs while your Mac and Docker are up.** The stack had been down for 25
+  hours when I started. Beat does not catch up missed scans. A daily scan that needs a laptop
+  to be awake at 06:00 is not a daily scan. (Addressed partly in T7: a catch-up check on
+  start. A real fix is a small always-on machine, see "next steps".)
+- **Price changes overwrite the old price.** No history at all (item 3).
+- **Listings only go inactive through the validity checker**, 100 a day, and it skips every
+  browser, login and blocked source. A removed ad on such a source stays "active" for ever
+  (item 4).
+- **Dedup is AI-only and has never produced a cluster.** Candidate pairs need coordinates
+  within 50 m, but most pins are street or city level, so true duplicates rarely become
+  candidates. It also costs a Claude call per pair (item 2).
+- **Retries are Scrapy defaults** (2 immediate retries, no backoff). A failed crawl is not
+  retried until the next day (item 16).
+- **`finder` swallows errors** (`catch { /* silently fail */ }`), so a failed "hide" looks
+  like success.
+- **Hard deletes of your own data**: `DELETE /searches/{id}` and `DELETE /preferences/{id}`
+  really delete. New features in this run use soft delete (an `is_active` flag) instead.
+- **`nightly_db_backup`** builds a shell string and keeps only 7 dumps. Fine for now.
+- **No authentication on the API.** Acceptable for a localhost-only personal tool once B7 is
+  fixed. Not acceptable if this is ever exposed.
+- **Backend test suite takes over 6 minutes** for 843 tests. Slow feedback makes people skip
+  tests.
+
+### What is good (briefly, so you know what not to touch)
+
+The source registry, block detection (`blocks.py`), the `ScrapeRun` record and the /scans
+page are solid and are the right base for items 16 and 19. The contact-data scrub is real.
+The spiders have proper unit tests with saved pages.
+
+---
+
+## 2. Task plan
+
+### How the work is split
+
+The 20 items overlap heavily in a few files (`Listing`, the write pipeline, the listing card).
+Running 20 agents on 20 items would produce merge conflicts and three different listing APIs.
+So the plan is:
+
+1. **One schema task first (T1)** that adds every table and column all 20 items need, in one
+   migration set. After T1 no other task touches `listings`, `personal`, `search` or
+   `classifier` migrations.
+2. **Backend tasks in parallel**, split by file ownership, not by item number.
+3. **One UI foundation task (U0)**, then UI pages in parallel, each owning its own route.
+
+Model rule used: Opus for architecture, dedup, anything that writes or deactivates data, and
+scraper/session design. Sonnet for standard feature work and all UI (with the design skill).
+Haiku for config, docs and small fixes. If a cheaper model's work fails review, the task is
+redone with a stronger one, and the log says so.
+
+**Design skill:** `impeccable` (your installed product-UI skill, "Operate" mode). Every UI
+task loads it first. U0 writes `PRODUCT.md` and `DESIGN.md` so the parallel UI agents share
+one direction. Your saved preferences are in the brief: one dominant primary action, quiet
+secondary controls, consistent styling, sticky header, works on tablet and phone.
+
+### Tasks
+
+| Task | Items | What | Depends on | Main files | Model |
+|---|---|---|---|---|---|
+| T0 | — | Baseline: fix failing tests (B1), bind ports to localhost (B7), fix `stack.sh` (B12), worktree test helper `scripts/wt.sh`, this log | — | `docker-compose.yml`, `scripts/`, `test_validity.py` | Orchestrator (Fable) + Haiku |
+| T1 | 1, 3, 4, 5, 6, 7, 10, 11, 12, 14, 16, 19 (schema only) | All new columns and tables in one go; new `apps/personal` app; fix `last_seen_at` (B2); admin + baker recipes | T0 | `apps/*/models.py`, `apps/*/migrations/`, `apps/personal/` | Opus |
+| T2 | 2, 3, 4, 6, 7, 8, 9, 10, 11, 12 (API) | Unified listing feed `GET /api/listings` (one row per property with all source links, price drop, new/seen, favourite, note, hidden-by-disliked-area, home distance, saved-filter application) and the personal API: disliked locations, settings, marks, saved filters | T1 | `apps/personal/api.py`, `apps/personal/feed.py`, `apps/search/api.py` (saved filters) | Opus |
+| T3 | 1, 3 | One normalisation module shared by all spiders (numbers, currency, plot size in ares from a/ha/m², property type, photos, address key), stable source ids (B3, B4), price history written on every price change, reactivation of returning ads | T1 | `apps/listings/normalize.py`, `scrapers/.../pipelines.py` (Normalize + DjangoWrite classes) | Opus |
+| T4 | 5 | Geocode cache (positive and negative), retry of city-fallback rows (B5, B6), cached `/api/geocode` | T1 | `apps/geo/geocoder.py`, `pipelines.py` (GeocodePipeline class only) | Sonnet |
+| T5 | 4 | Removed/sold detection: after a complete, healthy scan, ads of that source and type that were not seen get a missed-scan count; at N (default 3) they become inactive with a reason; never deleted; never counted on a blocked, failed, partial or page-capped scan | T1 | `apps/listings/lifecycle.py`, `scrapers/.../extensions.py`, `spiders/listings/base.py` | Opus |
+| T6 | 2 | Cross-source dedup: fuzzy score on address, price, area, plot and photo perceptual hashes; clear matches cluster without AI, grey-band pairs go to the existing judge; manual split/merge respected | T1 | `apps/classifier/dedup.py`, `apps/classifier/fuzzy.py`, `apps/classifier/photo_hash.py` | Opus |
+| T7 | 16 | Per-source isolation with run-level retries and exponential backoff, request timeouts and retry backoff in Scrapy, a health state per source (healthy, degraded, failing, blocked, paused), missed-schedule catch-up, health API; async validity check (B8) | T1 | `apps/listings/tasks.py`, `apps/listings/health.py`, `apps/listings/api.py`, `scrapers/.../settings.py` | Opus |
+| T8 | 17, 20 (research) | For each blocked or fragile site: official API, RSS, sitemap, e-mail or saved-search alerts. Live checks limited to robots.txt, sitemaps and feeds. Also current CAPTCHA-solver prices and terms | — | `scrapers/recon/OFFICIAL_CHANNELS.md` | Sonnet |
+| T9 | 18, 19, 20 | Persistent Playwright profile per source in a headed browser you can reach on localhost to log in or solve a CAPTCHA once; needs-attention queue with resume; notification; pluggable `CaptchaHandler` interface with only a "ask the human" handler (no paid solver) | T7 | `scrapers/.../browser_session.py`, `scrapers/.../captcha.py`, `apps/listings/attention.py`, `docker-compose.yml` | Opus |
+| T10 | 15 | Daily digest of new matching ads by e-mail or Telegram, configured by env vars, never sends the same ad twice | T1 (uses saved filters from T2's model) | `apps/search/digest.py`, `config/celery.py`, `.env.example` | Sonnet |
+| T11 | 14 | Keyword rules (Lithuanian word stems with weights), score stored on each listing, re-scored on ingest and when rules change, rules API | T1 | `apps/personal/scoring.py`, `apps/personal/keywords_api.py` | Sonnet |
+| T12 | 17 (build) | Only if T8 finds a real feed or sitemap: a source that uses it instead of scraping | T8, T3 | `scrapers/.../spiders/listings/` | Opus |
+| U0 | 6–15 (base) | Design foundation with the design skill: `PRODUCT.md`, `DESIGN.md`, tokens, app shell with sticky header and all nav links, shared primitives | — | `frontend/src/routes/+layout.svelte`, `frontend/src/lib/ui/` | Sonnet + impeccable |
+| U1 | 2, 3, 4, 6, 8, 9, 10, 12, 14 (UI) | The main list `/listings`: cards with all source links, price-drop badge, inactive marker, "don't like this location" button, show-hidden toggle, distance-from-home filter, views All / New since last visit / Favourites, notes, keyword score, saved-filter picker | T2, U0 | `frontend/src/routes/listings/` | Sonnet + impeccable |
+| U2 | 7, 9 | `/locations` (view, edit radius, undo disliked locations) and `/settings` (default radius, home point) | T2, U0 | `frontend/src/routes/locations/`, `routes/settings/` | Sonnet + impeccable |
+| U3 | 11, 14 | `/filters` (saved filters: price, type, plot size, keywords) and keyword-rule editing | T2, T11, U0 | `frontend/src/routes/filters/`, `routes/keywords/` | Sonnet + impeccable |
+| U4 | 13 | `/map`: ad pins, disliked areas shaded, home point | T2, U0 | `frontend/src/routes/map/`, `lib/map/` | Sonnet + impeccable |
+| U5 | 16, 19 | Health dashboard and needs-attention queue on `/scans` | T7, T9, U0 | `frontend/src/routes/scans/` | Sonnet + impeccable |
+| D1 | — | Docs: README, CLAUDE.md, `.env.example`, this log's final tables | all | docs | Haiku |
+
+Waves: T0 → T1 → {T2, T3, T4, T5, T6, T7, T8, T10, T11, U0} → {T9, T12, U1, U2, U3, U4} → U5 →
+D1. Each branch is reviewed, tested (`scripts/wt.sh`), then merged into `main` one at a time.
+
+---
+
+## 3. Decisions and blockers that need you
+
+(Filled in as the run goes. Each entry says what I chose meanwhile, so nothing waits on you.)
+
+- **D1. Scope: region and property types.** The registry scans Kretinga district houses only.
+  You asked for "homes and land". Plot targets need verified start URLs for each site and
+  spider changes for plot pages. *Meanwhile:* every new feature (schema, filters, plot size in
+  ares/ha, dedup) handles plots, so adding plot targets later is registry work, not a rebuild.
+  *You decide:* which regions, and whether plots are in.
+- **D2. `HOUSE_CRITERIA.md` says new builds only, 95–120 m², 8–12 a.** The AI evaluator skips
+  everything else. That contradicts "home or land plot to live on". *Meanwhile:* untouched;
+  the new list does not depend on AI verdicts.
+
+---
+
+## 4. Execution log
+
+| When | Task | Agent / model | Result |
+|---|---|---|---|
+| 20 Nov 23:20 | T0 baseline | Orchestrator (Fable 5.2) | DB backed up to `backups/realestate-pre-improvements-20261120-2324.dump`. Backend baseline: 4 failed, 839 passed (B1). Scrapers: 395 passed. 17 old agent worktrees were all merged and clean: removed. |

@@ -9,7 +9,8 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     ports:
-      - "5432:5432"
+      # Host port 5433: a local Postgres on the Mac already holds 127.0.0.1:5432.
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres_data_multiarch:/var/lib/postgresql/data
     healthcheck:
@@ -22,7 +23,7 @@ services:
     image: redis:7-alpine
     container_name: re_redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -48,7 +49,7 @@ services:
       POSTGRES_WORK_MEM: 64MB
       POSTGRES_MAINTENANCE_WORK_MEM: 256MB
     ports:
-      - "7070:8080"
+      - "127.0.0.1:7070:8080"
     volumes:
       # mediagis/nominatim:4.5 runs PostgreSQL 16. Mounting the old /14/ path left the DB in the
       # container layer, so every `pnpm restart` re-imported Lithuania (~20 min).
@@ -67,7 +68,7 @@ services:
     volumes:
       - ./backend:/app
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     env_file: .env
     depends_on:
       postgres:
@@ -146,7 +147,7 @@ services:
       - ./frontend:/app
       - frontend_node_modules:/app/node_modules
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
     environment:
       PUBLIC_API_URL: http://localhost:8000/api
 
@@ -155,8 +156,8 @@ services:
     image: axllent/mailpit:v1.27
     container_name: re_mailpit
     ports:
-      - "1025:1025"  # SMTP
-      - "8025:8025"  # Web UI
+      - "127.0.0.1:1025:1025"  # SMTP
+      - "127.0.0.1:8025:8025"  # Web UI
 
 volumes:
   postgres_data_multiarch:

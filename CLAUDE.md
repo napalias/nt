@@ -140,7 +140,7 @@ docker compose down -v
 | OpenAPI docs | http://localhost:8000/api/docs |
 | Nominatim | http://localhost:7070 |
 | Mailpit UI | http://localhost:8025 |
-| Postgres | localhost:5432 (user: postgres / pass: postgres) |
+| Postgres | localhost:5433 (user: postgres / pass: postgres); every port is bound to 127.0.0.1 only |
 
 ## Environment variables
 

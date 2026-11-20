@@ -1,6 +1,10 @@
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
+// Where /api goes: the compose stack's backend by default. scripts/wt.sh points a worktree's
+// private frontend at its own backend.
+const apiTarget = process.env.API_PROXY_TARGET ?? 'http://backend:8000';
+
 export default defineConfig({
     plugins: [sveltekit()],
     server: {
@@ -8,11 +12,11 @@ export default defineConfig({
         port: 5173,
         proxy: {
             '/api': {
-                target: 'http://backend:8000',
+                target: apiTarget,
                 changeOrigin: true
             },
             '/health': {
-                target: 'http://backend:8000',
+                target: apiTarget,
                 changeOrigin: true
             }
         }

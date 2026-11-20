@@ -7,7 +7,7 @@
 #   pnpm restart          stop, then start
 #   pnpm logs             follow logs of every service
 #   pnpm status           list containers and their state
-#   pnpm scrape           scan all listing portals now (domoplius, skelbiu, aruodas, alio)
+#   pnpm scrape           scan the main listing portals now (domoplius, skelbiu, alio, realu)
 #   pnpm scrape alio 5    scan one spider, 5 pages (any spider: infostatyba, tpdris, ...)
 #   pnpm inspect domoplius --follow 2
 #                         fetch a site with plain HTTP, curl_cffi and Playwright, give a verdict
@@ -107,7 +107,7 @@ stop() {
 }
 
 scrape() {
-  local spiders=("domoplius" "skelbiu" "aruodas" "alio") pages=2 failed=()
+  local spiders=("domoplius" "skelbiu" "alio" "realu") pages=2 failed=()
   if [ $# -ge 1 ]; then spiders=("$1"); fi
   if [ $# -ge 2 ]; then pages=$2; fi
   ensure_docker
