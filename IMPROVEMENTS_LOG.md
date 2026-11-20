@@ -300,7 +300,7 @@ branch, `main` is at its last fully tested commit, and your real database was ne
 | T5 removed-ad detection | 4 | Code finished and tested by the agent (116 focused backend tests, 432 scraper tests), **not merged** | `a83a3aa830c76fa74` | Lint, format and the migration check never ran (Docker went down). Run them, then the full suite, review, merge |
 | T6 cross-source dedup | 2 | **Half done** | `a45b2fabe5b9f8a24` | Scoring module tested (77 tests). The matcher, photo hashing, tasks and API are written but have never been run |
 | T14 land-plot targets | (D1) | **Half done**, no report | `ac7de6897f7cd7f22` | I took the checkpoint commit myself (25 files). Unverified |
-| U2 locations + settings | 7, 9 | **Started** | `aae966c11631b1a61` | Map component and helpers written, not type-checked. Both pages still placeholders |
+| U2 locations + settings | 7, 9 | **Written, never run** (finished after the pause, with Docker down) | `aae966c11631b1a61` | Type check, build, screenshots, then fixes. The agent is least sure of the MapLibre typings in its map component. No click was ever tested |
 | U3 filters + keywords | 11, 14 | **Started** | `a2f309d8bd63e57cd` | Tag input and filter form written, not type-checked. Both pages still placeholders |
 | U1 main list page | 2–4, 6, 8–10, 12, 14 | **Written, never run** (9 commits, 13 files; done after the pause, when you allowed one agent to work, with Docker down) | `worktree-u1-listings` (not an `agent-…` name) | Type check, build, screenshots, then fixes. The agent listed 6 places where it expects type errors. No click was ever tested |
 | U4 map page | 13 | **Not built** (agent only read the code) | `a5de030fe466d87b8` | Everything |
