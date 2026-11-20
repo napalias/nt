@@ -446,9 +446,17 @@ def check_listing_validity(batch_size: int = 50) -> dict:
             blocks[spider] += 1
         counts[result] += 1
         # update(), not save(): last_seen_at is the scraper's, and auto_now would move it.
-        fields = {"last_checked_at": timezone.now(), "last_check_result": result}
+        checked_at = timezone.now()
+        fields = {"last_checked_at": checked_at, "last_check_result": result}
         if result in (Listing.CheckResult.GONE, Listing.CheckResult.STALE):
+            # Switched off, never deleted; the reason mirrors what the page showed.
             fields["is_active"] = False
+            fields["inactive_since"] = checked_at
+            fields["inactive_reason"] = (
+                Listing.InactiveReason.GONE
+                if result == Listing.CheckResult.GONE
+                else Listing.InactiveReason.STALE
+            )
         Listing.objects.filter(pk=listing.pk).update(**fields)
 
     checked = sum(counts.values())
