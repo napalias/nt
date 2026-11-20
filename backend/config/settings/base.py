@@ -144,6 +144,20 @@ PRICE_DROP_BADGE_DAYS = 30
 # --- Geocoding (apps/geo/geocoder.py) ---
 # A "not found" answer is trusted this long, then the geocoder is asked again.
 GEOCODE_NEGATIVE_TTL_DAYS = 7
+# One request to Nominatim: its timeout, the pause before the single retry, and how long a
+# process fails fast after a lookup failed twice (so a dead Nominatim costs one wait, not one
+# per ad).
+GEOCODE_TIMEOUT_S = 5
+GEOCODE_RETRY_BACKOFF_S = 0.5
+GEOCODE_BREAKER_S = 30
+# Threads the scraper's GeocodePipeline uses for lookups (also the most parallel requests it
+# sends to Nominatim).
+GEOCODE_THREADS = 2
+# The search box (/api/geocode): results shown, and how long an answer is reused.
+GEOCODE_SEARCH_RESULTS = 5
+GEOCODE_SEARCH_CACHE_S = 24 * 60 * 60
+# regeocode_listings: listings with a city-level or blank precision tried again per run.
+REGEOCODE_BATCH_SIZE = 50
 
 # --- Keyword scoring (apps/personal/scoring.py) ---
 

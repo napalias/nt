@@ -52,6 +52,11 @@ OTHER_ENTRIES = {
         "schedule": crontab(hour=11, minute=0),
         "kwargs": {"batch_size": 100},
     },
+    # Listings left on a city-centre point by a geocoder outage: ask again, through the cache.
+    "regeocode-listings": {
+        "task": "apps.geo.tasks.regeocode_listings",
+        "schedule": crontab(hour=11, minute=30),
+    },
     "notify-saved-searches": {
         "task": "apps.search.tasks.notify_saved_searches",
         "schedule": crontab(minute="*/30"),

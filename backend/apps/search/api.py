@@ -1,14 +1,15 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 from decimal import Decimal
 from functools import wraps
 
-import requests
 from django.conf import settings
 from django.contrib.gis.db.models.functions import Distance
 from django.contrib.gis.geos import Point
 from django.contrib.gis.measure import D
+from django.core.cache import cache
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django_ratelimit.core import is_ratelimited
@@ -16,7 +17,9 @@ from ninja import Query, Router, Schema
 
 from apps.cadastre.models import CadastralPlot, HeritageObject, SpecialLandUseCondition
 from apps.developers.models import Developer
+from apps.geo.geocoder import GeocoderUnavailable, nominatim_search
 from apps.listings.models import ExcludedListing, Listing
+from apps.listings.textnorm import fold
 from apps.permits.models import BuildingPermit
 from apps.planning.models import PlanningDocument
 from apps.search.models import SavedSearch
@@ -160,32 +163,28 @@ def search_listings(request, params: Query[SearchParams]):
 @router.get("/geocode", response=list[GeocodeResult])
 @ratelimit(rate="60/m", key="ip")
 def geocode(request, q: str):
-    """Geocode an address via Nominatim. Returns top 5 matches."""
+    """Geocode an address via Nominatim. Returns the top matches, remembered for a day per
+    folded query so typing the same place again does not reach Nominatim. A failure answers
+    [] and is not remembered."""
+    key = "geocode:search:" + hashlib.sha1(fold(q).encode()).hexdigest()
+    cached = cache.get(key)
+    if cached is not None:
+        return cached
     try:
-        resp = requests.get(
-            f"{settings.NOMINATIM_URL}/search",
-            params={
-                "q": q,
-                "format": "json",
-                "limit": 5,
-                "countrycodes": "lt",
-                "addressdetails": 1,
-            },
-            timeout=5,
-        )
-        resp.raise_for_status()
-    except requests.RequestException:
-        logger.exception("Nominatim request failed for q=%s", q)
+        results = nominatim_search(q, limit=settings.GEOCODE_SEARCH_RESULTS, addressdetails=True)
+        found = [
+            {
+                "lat": float(r["lat"]),
+                "lng": float(r["lon"]),
+                "display_name": r["display_name"],
+            }
+            for r in results
+        ]
+    except (GeocoderUnavailable, KeyError, TypeError, ValueError):
+        logger.warning("Nominatim request failed for q=%s", q, exc_info=True)
         return []
-
-    return [
-        {
-            "lat": float(r["lat"]),
-            "lng": float(r["lon"]),
-            "display_name": r["display_name"],
-        }
-        for r in resp.json()
-    ]
+    cache.set(key, found, settings.GEOCODE_SEARCH_CACHE_S)
+    return found
 
 
 # --- Saved searches ---
