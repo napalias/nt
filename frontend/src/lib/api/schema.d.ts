@@ -53,7 +53,9 @@ export interface paths {
         };
         /**
          * Geocode
-         * @description Geocode an address via Nominatim. Returns top 5 matches.
+         * @description Geocode an address via Nominatim. Returns the top matches, remembered for a day per
+         *     folded query so typing the same place again does not reach Nominatim. A failure answers
+         *     [] and is not remembered.
          */
         get: operations["apps_search_api_geocode"];
         put?: never;
@@ -73,13 +75,13 @@ export interface paths {
         };
         /**
          * List Saved Searches
-         * @description List all saved searches.
+         * @description Newest first. Switched-off filters only with include_inactive=true.
          */
         get: operations["apps_search_api_list_saved_searches"];
         put?: never;
         /**
          * Create Saved Search
-         * @description Save the current search filters for notifications.
+         * @description Save a filter. Every condition is optional; no lat/lng means anywhere.
          */
         post: operations["apps_search_api_create_saved_search"];
         delete?: never;
@@ -100,12 +102,17 @@ export interface paths {
         post?: never;
         /**
          * Delete Saved Search
-         * @description Delete a saved search.
+         * @description Switch the filter off (is_active=false). The row and its digest history stay; PATCH
+         *     with `is_active: true` restores it.
          */
         delete: operations["apps_search_api_delete_saved_search"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Patch Saved Search
+         * @description Change only the fields sent; `is_active: true` brings a switched-off filter back.
+         */
+        patch: operations["apps_search_api_patch_saved_search"];
         trace?: never;
     };
     "/api/search/full": {
@@ -447,6 +454,198 @@ export interface paths {
         get: operations["apps_developers_api_get_developer"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/listings/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Feed
+         * @description The owner's daily list, paged in the database. Query cost is fixed per page (see
+         *     tests/test_feed.py::TestQueryCount for the breakdown).
+         */
+        get: operations["apps_personal_feed_list_feed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/listings/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Feed Map
+         * @description Light points for the map, same filters and views as the list, capped at
+         *     settings.FEED_MAP_MAX_POINTS (in the chosen sort order, so the cap keeps the first).
+         */
+        get: operations["apps_personal_feed_feed_map"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/listings/{listing_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Feed Detail
+         * @description One ad in full: all photos, the description, price history and every source. Any
+         *     listing id works, also one that is not its property's representative.
+         */
+        get: operations["apps_personal_feed_feed_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Settings */
+        get: operations["apps_personal_api_get_settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Settings
+         * @description Change only the fields sent. `home: null` clears the home point (and its label);
+         *     `max_home_distance_m: null` removes the distance limit.
+         */
+        patch: operations["apps_personal_api_patch_settings"];
+        trace?: never;
+    };
+    "/api/me/visit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Visit
+         * @description Call once when the list opens. Starts a new visit only after settings.VISIT_GAP_MINUTES
+         *     away; a reload inside the gap changes nothing, so new ads stay new.
+         */
+        post: operations["apps_personal_api_visit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/disliked-locations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Disliked Locations
+         * @description Newest first. Switched-off entries (the undone ones) only with include_inactive.
+         */
+        get: operations["apps_personal_api_list_disliked_locations"];
+        put?: never;
+        /**
+         * Create Disliked Location
+         * @description From an ad (`listing_id`: its location, label from its city or address) or a point.
+         */
+        post: operations["apps_personal_api_create_disliked_location"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/disliked-locations/{location_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Disliked Location
+         * @description Edit radius, label, note; `is_active: false` is the undo, `true` restores it.
+         */
+        patch: operations["apps_personal_api_patch_disliked_location"];
+        trace?: never;
+    };
+    "/api/me/listings/{listing_id}/mark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Mark
+         * @description Partial: only the fields sent change. The mark row is made on first use. The change
+         *     goes to every listing of the same property (cross-source duplicates), because the feed
+         *     shows them as one row.
+         */
+        put: operations["apps_personal_api_put_mark"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/listings/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Listings Seen
+         * @description Mark many ads seen at once (the list does this as cards scroll into view).
+         */
+        post: operations["apps_personal_api_mark_listings_seen"];
         delete?: never;
         options?: never;
         head?: never;
@@ -835,10 +1034,13 @@ export interface components {
             id: number;
             /** Name */
             name: string;
-            /** Lat */
-            lat: number;
+            /**
+             * Lat
+             * @description None: the filter has no location limit
+             */
+            lat: number | null;
             /** Lng */
-            lng: number;
+            lng: number | null;
             /** Radius M */
             radius_m: number;
             /** Min Price */
@@ -849,27 +1051,89 @@ export interface components {
             rooms: number | null;
             /** Property Type */
             property_type: string;
+            /** Property Types */
+            property_types: string[];
             /** Listing Type */
             listing_type: string;
             /** Is New Construction */
             is_new_construction: boolean | null;
+            /** Min Area Sqm */
+            min_area_sqm: number | null;
+            /** Max Area Sqm */
+            max_area_sqm: number | null;
+            /** Min Plot Ares */
+            min_plot_ares: number | null;
+            /** Max Plot Ares */
+            max_plot_ares: number | null;
+            /** Keywords */
+            keywords: string[];
+            /** Max Home Distance M */
+            max_home_distance_m: number | null;
+            /** Hide Disliked */
+            hide_disliked: boolean;
+            /** Include In Digest */
+            include_in_digest: boolean;
             /** Is Active */
             is_active: boolean;
-            /** Created At */
+            /**
+             * Created At
+             * Format: date-time
+             */
             created_at: string;
-            /** Last Notified At */
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Last Notified At
+             * Format: date-time
+             */
             last_notified_at: string;
+            /**
+             * Match Count
+             * @description Ads GET /api/listings/?saved_search=<id> lists now (the 'all' view)
+             */
+            match_count: number;
         };
+        /** ErrorOut */
+        ErrorOut: {
+            /** Detail */
+            detail: string;
+        };
+        /** ValidationIssueOut */
+        ValidationIssueOut: {
+            /** Loc */
+            loc: (string | number)[];
+            /** Msg */
+            msg: string;
+            /** Type */
+            type: string;
+        };
+        /**
+         * ListingType
+         * @enum {string}
+         */
+        ListingType: "sale" | "rent";
+        /**
+         * PropertyType
+         * @enum {string}
+         */
+        PropertyType: "house" | "flat" | "plot" | "commercial" | "cottage" | "part_of_house";
         /** SavedSearchIn */
         SavedSearchIn: {
             /** Name */
             name: string;
-            /** Lat */
-            lat: number;
+            /**
+             * Lat
+             * @description With lng; none of both means anywhere
+             */
+            lat?: number | null;
             /** Lng */
-            lng: number;
+            lng?: number | null;
             /**
              * Radius M
+             * @description Radius in metres
              * @default 5000
              */
             radius_m: number;
@@ -881,16 +1145,102 @@ export interface components {
             rooms?: number | null;
             /**
              * Property Type
+             * @description Legacy single type; use property_types
              * @default
              */
             property_type: string;
             /**
-             * Listing Type
-             * @default sale
+             * Property Types
+             * @description Empty: any
+             * @default []
              */
-            listing_type: string;
+            property_types: components["schemas"]["PropertyType"][];
+            /** @default sale */
+            listing_type: components["schemas"]["ListingType"];
+            /**
+             * Is New Construction
+             * @description None: either
+             */
+            is_new_construction?: boolean | null;
+            /** Min Area Sqm */
+            min_area_sqm?: number | null;
+            /** Max Area Sqm */
+            max_area_sqm?: number | null;
+            /** Min Plot Ares */
+            min_plot_ares?: number | null;
+            /** Max Plot Ares */
+            max_plot_ares?: number | null;
+            /**
+             * Keywords
+             * @description Words that must all appear
+             * @default []
+             */
+            keywords: string[];
+            /** Max Home Distance M */
+            max_home_distance_m?: number | null;
+            /**
+             * Hide Disliked
+             * @default true
+             */
+            hide_disliked: boolean;
+            /**
+             * Include In Digest
+             * @default true
+             */
+            include_in_digest: boolean;
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+        };
+        /**
+         * SavedSearchPatch
+         * @description Partial. Fields typed without `| None` may be left out but not sent as null.
+         */
+        SavedSearchPatch: {
+            /** Name */
+            name?: string;
+            /** Lat */
+            lat?: number | null;
+            /** Lng */
+            lng?: number | null;
+            /**
+             * Radius M
+             * @description Radius in metres
+             */
+            radius_m?: number;
+            /** Min Price */
+            min_price?: number | null;
+            /** Max Price */
+            max_price?: number | null;
+            /** Rooms */
+            rooms?: number | null;
+            /** Property Type */
+            property_type?: string;
+            /** Property Types */
+            property_types?: components["schemas"]["PropertyType"][];
+            listing_type?: components["schemas"]["ListingType"];
             /** Is New Construction */
             is_new_construction?: boolean | null;
+            /** Min Area Sqm */
+            min_area_sqm?: number | null;
+            /** Max Area Sqm */
+            max_area_sqm?: number | null;
+            /** Min Plot Ares */
+            min_plot_ares?: number | null;
+            /** Max Plot Ares */
+            max_plot_ares?: number | null;
+            /** Keywords */
+            keywords?: string[];
+            /** Max Home Distance M */
+            max_home_distance_m?: number | null;
+            /** Hide Disliked */
+            hide_disliked?: boolean;
+            /** Include In Digest */
+            include_in_digest?: boolean;
+            /** Is Active */
+            is_active?: boolean;
         };
         /** FullSearchParams */
         FullSearchParams: {
@@ -1212,6 +1562,737 @@ export interface components {
             /** Employee Count */
             employee_count: number | null;
         };
+        /** FeedPageParams */
+        FeedPageParams: {
+            /** @default all */
+            view: "all" | "new" | "favourites" | "hidden" | "inactive";
+            /**
+             * Show Hidden
+             * @description Hidden ads in all/new/inactive too
+             * @default false
+             */
+            show_hidden: boolean;
+            /**
+             * Include Inactive
+             * @description Inactive in all/new/hidden too
+             * @default false
+             */
+            include_inactive: boolean;
+            /** Min Price */
+            min_price?: number | null;
+            /** Max Price */
+            max_price?: number | null;
+            /**
+             * Property Types
+             * @description Comma-separated: house,plot
+             */
+            property_types?: string | null;
+            /** Min Area Sqm */
+            min_area_sqm?: number | null;
+            /** Max Area Sqm */
+            max_area_sqm?: number | null;
+            /** Min Plot Ares */
+            min_plot_ares?: number | null;
+            /** Max Plot Ares */
+            max_plot_ares?: number | null;
+            /** Min Rooms */
+            min_rooms?: number | null;
+            /**
+             * Q
+             * @description Words that must all start a word of the ad, any order
+             */
+            q?: string | null;
+            /**
+             * Sources
+             * @description Comma-separated portals; a property matches if any carries it
+             */
+            sources?: string | null;
+            /**
+             * Price Dropped
+             * @description Only ads with a recent price cut
+             * @default false
+             */
+            price_dropped: boolean;
+            /** Lat */
+            lat?: number | null;
+            /** Lng */
+            lng?: number | null;
+            /**
+             * Radius M
+             * @description Radius in metres
+             * @default 5000
+             */
+            radius_m: number;
+            /**
+             * Bbox
+             * @description west,south,east,north in degrees
+             */
+            bbox?: string | null;
+            /**
+             * Saved Search
+             * @description Apply this saved filter; the other parameters narrow it
+             */
+            saved_search?: number | null;
+            /**
+             * Max Home Distance M
+             * @description Absent: the settings limit; 0: no limit
+             */
+            max_home_distance_m?: number | null;
+            /** @default newest */
+            sort: "newest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Page Size
+             * @default 30
+             */
+            page_size: number;
+        };
+        /**
+         * FeedSort
+         * @enum {string}
+         */
+        FeedSort: "newest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
+        /**
+         * FeedView
+         * @enum {string}
+         */
+        FeedView: "all" | "new" | "favourites" | "hidden" | "inactive";
+        /** FeedCountsOut */
+        FeedCountsOut: {
+            /** All */
+            all: number;
+            /** New */
+            new: number;
+            /** Favourites */
+            favourites: number;
+            /** Hidden */
+            hidden: number;
+            /** Inactive */
+            inactive: number;
+        };
+        /** FeedListingOut */
+        FeedListingOut: {
+            /**
+             * Id
+             * @description The listing that stands for the property
+             */
+            id: number;
+            /** Title */
+            title: string;
+            /** Property Type */
+            property_type: string;
+            /** Listing Type */
+            listing_type: string;
+            /** Price */
+            price: number | null;
+            /** Currency */
+            currency: string;
+            /** Price Per Sqm */
+            price_per_sqm: number | null;
+            /** Area Sqm */
+            area_sqm: number | null;
+            /** Plot Area Ares */
+            plot_area_ares: number | null;
+            /** Rooms */
+            rooms: number | null;
+            /** Year Built */
+            year_built: number | null;
+            /** Is New Construction */
+            is_new_construction: boolean;
+            /** Address Raw */
+            address_raw: string;
+            /** City */
+            city: string;
+            /** Municipality */
+            municipality: string;
+            /** Lat */
+            lat: number;
+            /** Lng */
+            lng: number;
+            /** Location Precision */
+            location_precision: string;
+            /**
+             * Photo Urls
+             * @description The first 5 here; all of them in the detail
+             */
+            photo_urls: string[];
+            /** Photo Count */
+            photo_count: number;
+            /**
+             * First Seen At
+             * Format: date-time
+             */
+            first_seen_at: string;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /** Is Active */
+            is_active: boolean;
+            /** Inactive Since */
+            inactive_since: string | null;
+            /** Inactive Reason */
+            inactive_reason: string;
+            /**
+             * Sources
+             * @description Every portal carrying it, this one first
+             */
+            sources: components["schemas"]["FeedSourceOut"][];
+            price_drop: components["schemas"]["PriceDropOut"] | null;
+            /** Is New */
+            is_new: boolean;
+            /**
+             * Seen At
+             * @description Earliest seen mark on any of its listings
+             */
+            seen_at: string | null;
+            /**
+             * Is Favourite
+             * @description A favourite on any of its listings
+             */
+            is_favourite: boolean;
+            /**
+             * Note
+             * @description The most recently edited note on any of its listings
+             */
+            note: string;
+            /** Keyword Score */
+            keyword_score: number;
+            /**
+             * Keyword Hits
+             * @description As stored by keyword scoring
+             */
+            keyword_hits: unknown[];
+            /** Is Hidden */
+            is_hidden: boolean;
+            /**
+             * Hidden By
+             * @description Ids of the active disliked locations hiding it
+             */
+            hidden_by: number[];
+            /**
+             * Home Distance M
+             * @description None while no home point is set
+             */
+            home_distance_m: number | null;
+        };
+        /** FeedPageOut */
+        FeedPageOut: {
+            /** Count */
+            count: number;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Pages */
+            pages: number;
+            /** Results */
+            results: components["schemas"]["FeedListingOut"][];
+            /** @description What each view tab returns under these filters */
+            counts: components["schemas"]["FeedCountsOut"];
+            /** Previous Visit At */
+            previous_visit_at: string | null;
+        };
+        /** FeedSourceOut */
+        FeedSourceOut: {
+            /** Listing Id */
+            listing_id: number;
+            /** Source */
+            source: string;
+            /**
+             * Source Label
+             * @description From the source registry; the raw name if unknown
+             */
+            source_label: string;
+            /** Source Url */
+            source_url: string;
+            /** Price */
+            price: number | null;
+            /**
+             * First Seen At
+             * Format: date-time
+             */
+            first_seen_at: string;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /** Is Active */
+            is_active: boolean;
+        };
+        /** PriceDropOut */
+        PriceDropOut: {
+            /** Previous Price */
+            previous_price: number;
+            /** Price */
+            price: number;
+            /** Amount */
+            amount: number;
+            /**
+             * Percent
+             * @description Drop as a percentage of the previous price, 1 decimal
+             */
+            percent: number;
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
+        };
+        /**
+         * FeedFilters
+         * @description Query parameters shared by the list and the map. Comma-separated lists are strings;
+         *     an unknown value in one is a 422.
+         */
+        FeedFilters: {
+            /** @default all */
+            view: "all" | "new" | "favourites" | "hidden" | "inactive";
+            /**
+             * Show Hidden
+             * @description Hidden ads in all/new/inactive too
+             * @default false
+             */
+            show_hidden: boolean;
+            /**
+             * Include Inactive
+             * @description Inactive in all/new/hidden too
+             * @default false
+             */
+            include_inactive: boolean;
+            /** Min Price */
+            min_price?: number | null;
+            /** Max Price */
+            max_price?: number | null;
+            /**
+             * Property Types
+             * @description Comma-separated: house,plot
+             */
+            property_types?: string | null;
+            /** Min Area Sqm */
+            min_area_sqm?: number | null;
+            /** Max Area Sqm */
+            max_area_sqm?: number | null;
+            /** Min Plot Ares */
+            min_plot_ares?: number | null;
+            /** Max Plot Ares */
+            max_plot_ares?: number | null;
+            /** Min Rooms */
+            min_rooms?: number | null;
+            /**
+             * Q
+             * @description Words that must all start a word of the ad, any order
+             */
+            q?: string | null;
+            /**
+             * Sources
+             * @description Comma-separated portals; a property matches if any carries it
+             */
+            sources?: string | null;
+            /**
+             * Price Dropped
+             * @description Only ads with a recent price cut
+             * @default false
+             */
+            price_dropped: boolean;
+            /** Lat */
+            lat?: number | null;
+            /** Lng */
+            lng?: number | null;
+            /**
+             * Radius M
+             * @description Radius in metres
+             * @default 5000
+             */
+            radius_m: number;
+            /**
+             * Bbox
+             * @description west,south,east,north in degrees
+             */
+            bbox?: string | null;
+            /**
+             * Saved Search
+             * @description Apply this saved filter; the other parameters narrow it
+             */
+            saved_search?: number | null;
+            /**
+             * Max Home Distance M
+             * @description Absent: the settings limit; 0: no limit
+             */
+            max_home_distance_m?: number | null;
+            /** @default newest */
+            sort: "newest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
+        };
+        /** MapOut */
+        MapOut: {
+            /** Points */
+            points: components["schemas"]["MapPointOut"][];
+            /**
+             * Truncated
+             * @description True when more ads matched than `limit`
+             */
+            truncated: boolean;
+            /** Limit */
+            limit: number;
+        };
+        /** MapPointOut */
+        MapPointOut: {
+            /** Id */
+            id: number;
+            /** Lat */
+            lat: number;
+            /** Lng */
+            lng: number;
+            /** Price */
+            price: number | null;
+            /** Property Type */
+            property_type: string;
+            /** Title */
+            title: string;
+            /** Is New */
+            is_new: boolean;
+            /** Is Favourite */
+            is_favourite: boolean;
+            /** Is Hidden */
+            is_hidden: boolean;
+            /** Is Active */
+            is_active: boolean;
+            /** Price Dropped */
+            price_dropped: boolean;
+            /** Location Precision */
+            location_precision: string;
+        };
+        /** FeedListingDetailOut */
+        FeedListingDetailOut: {
+            /**
+             * Id
+             * @description The listing that stands for the property
+             */
+            id: number;
+            /** Title */
+            title: string;
+            /** Property Type */
+            property_type: string;
+            /** Listing Type */
+            listing_type: string;
+            /** Price */
+            price: number | null;
+            /** Currency */
+            currency: string;
+            /** Price Per Sqm */
+            price_per_sqm: number | null;
+            /** Area Sqm */
+            area_sqm: number | null;
+            /** Plot Area Ares */
+            plot_area_ares: number | null;
+            /** Rooms */
+            rooms: number | null;
+            /** Year Built */
+            year_built: number | null;
+            /** Is New Construction */
+            is_new_construction: boolean;
+            /** Address Raw */
+            address_raw: string;
+            /** City */
+            city: string;
+            /** Municipality */
+            municipality: string;
+            /** Lat */
+            lat: number;
+            /** Lng */
+            lng: number;
+            /** Location Precision */
+            location_precision: string;
+            /**
+             * Photo Urls
+             * @description The first 5 here; all of them in the detail
+             */
+            photo_urls: string[];
+            /** Photo Count */
+            photo_count: number;
+            /**
+             * First Seen At
+             * Format: date-time
+             */
+            first_seen_at: string;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /** Is Active */
+            is_active: boolean;
+            /** Inactive Since */
+            inactive_since: string | null;
+            /** Inactive Reason */
+            inactive_reason: string;
+            /**
+             * Sources
+             * @description Every portal carrying it, this one first
+             */
+            sources: components["schemas"]["FeedSourceOut"][];
+            price_drop: components["schemas"]["PriceDropOut"] | null;
+            /** Is New */
+            is_new: boolean;
+            /**
+             * Seen At
+             * @description Earliest seen mark on any of its listings
+             */
+            seen_at: string | null;
+            /**
+             * Is Favourite
+             * @description A favourite on any of its listings
+             */
+            is_favourite: boolean;
+            /**
+             * Note
+             * @description The most recently edited note on any of its listings
+             */
+            note: string;
+            /** Keyword Score */
+            keyword_score: number;
+            /**
+             * Keyword Hits
+             * @description As stored by keyword scoring
+             */
+            keyword_hits: unknown[];
+            /** Is Hidden */
+            is_hidden: boolean;
+            /**
+             * Hidden By
+             * @description Ids of the active disliked locations hiding it
+             */
+            hidden_by: number[];
+            /**
+             * Home Distance M
+             * @description None while no home point is set
+             */
+            home_distance_m: number | null;
+            /** Description */
+            description: string;
+            /**
+             * Price History
+             * @description Newest first
+             */
+            price_history: components["schemas"]["PriceHistoryOut"][];
+        };
+        /** PriceHistoryOut */
+        PriceHistoryOut: {
+            /** Old Price */
+            old_price: number | null;
+            /** New Price */
+            new_price: number | null;
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
+        };
+        /** HomePointOut */
+        HomePointOut: {
+            /** Lat */
+            lat: number;
+            /** Lng */
+            lng: number;
+            /** Label */
+            label: string;
+        };
+        /** SettingsOut */
+        SettingsOut: {
+            /** Default Dislike Radius M */
+            default_dislike_radius_m: number;
+            home: components["schemas"]["HomePointOut"] | null;
+            /**
+             * Max Home Distance M
+             * @description None: no distance limit
+             */
+            max_home_distance_m: number | null;
+            /** Last Visit At */
+            last_visit_at: string | null;
+            /** Previous Visit At */
+            previous_visit_at: string | null;
+        };
+        /** HomePoint */
+        HomePoint: {
+            /**
+             * Lat
+             * @description Latitude, inside Lithuania
+             */
+            lat: number;
+            /**
+             * Lng
+             * @description Longitude, inside Lithuania
+             */
+            lng: number;
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+        };
+        /** SettingsPatch */
+        SettingsPatch: {
+            /**
+             * Default Dislike Radius M
+             * @description Radius in metres
+             */
+            default_dislike_radius_m?: number;
+            /** @description null clears the home point */
+            home?: components["schemas"]["HomePoint"] | null;
+            /**
+             * Max Home Distance M
+             * @description null removes the limit
+             */
+            max_home_distance_m?: number | null;
+        };
+        /** VisitOut */
+        VisitOut: {
+            /**
+             * Last Visit At
+             * Format: date-time
+             */
+            last_visit_at: string;
+            /**
+             * Previous Visit At
+             * @description Ads first seen after this are new. None: first visit ever
+             */
+            previous_visit_at: string | null;
+            /**
+             * Started New Visit
+             * @description False when this call fell inside the gap of the visit before (a reload)
+             */
+            started_new_visit: boolean;
+        };
+        /** DislikedLocationOut */
+        DislikedLocationOut: {
+            /** Id */
+            id: number;
+            /** Lat */
+            lat: number;
+            /** Lng */
+            lng: number;
+            /** Radius M */
+            radius_m: number;
+            /** Label */
+            label: string;
+            /** Note */
+            note: string;
+            /** Is Active */
+            is_active: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Deactivated At */
+            deactivated_at: string | null;
+            /** Listing Id */
+            listing_id: number | null;
+            /**
+             * Hidden Count
+             * @description Active listings inside the area now; 0 while the entry is switched off
+             */
+            hidden_count: number;
+        };
+        /**
+         * DislikedLocationIn
+         * @description Either `listing_id` (the point is that ad's location) or `lat` + `lng`.
+         */
+        DislikedLocationIn: {
+            /** Listing Id */
+            listing_id?: number | null;
+            /** Lat */
+            lat?: number | null;
+            /** Lng */
+            lng?: number | null;
+            /**
+             * Radius M
+             * @description None: the settings default
+             */
+            radius_m?: number | null;
+            /**
+             * Label
+             * @description None: the ad's city or address, when made from an ad
+             */
+            label?: string | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** DislikedLocationPatch */
+        DislikedLocationPatch: {
+            /**
+             * Radius M
+             * @description Radius in metres
+             */
+            radius_m?: number;
+            /** Label */
+            label?: string;
+            /** Note */
+            note?: string;
+            /**
+             * Is Active
+             * @description false is the undo; true restores
+             */
+            is_active?: boolean;
+        };
+        /** MarkOut */
+        MarkOut: {
+            /** Listing Id */
+            listing_id: number;
+            /** Is Favourite */
+            is_favourite: boolean;
+            /** Favourited At */
+            favourited_at: string | null;
+            /** Note */
+            note: string;
+            /** Note Updated At */
+            note_updated_at: string | null;
+            /** Seen At */
+            seen_at: string | null;
+        };
+        /** MarkIn */
+        MarkIn: {
+            /** Is Favourite */
+            is_favourite?: boolean;
+            /** Note */
+            note?: string;
+            /**
+             * Seen
+             * @description false clears seen_at
+             */
+            seen?: boolean;
+        };
+        /** SeenOut */
+        SeenOut: {
+            /**
+             * Marked
+             * @description Ads marked seen by this call
+             */
+            marked: number;
+            /**
+             * Already Seen
+             * @description Known ads that were seen before
+             */
+            already_seen: number;
+            /**
+             * Unknown
+             * @description Ids with no listing, ignored
+             */
+            unknown: number;
+        };
+        /** SeenIn */
+        SeenIn: {
+            /** Ids */
+            ids: number[];
+        };
         /** CadastralPlotCollection */
         CadastralPlotCollection: {
             /**
@@ -1237,11 +2318,6 @@ export interface components {
             properties: {
                 [key: string]: unknown;
             };
-        };
-        /** ErrorOut */
-        ErrorOut: {
-            /** Detail */
-            detail: string;
         };
         /** HeritageCollection */
         HeritageCollection: {
@@ -1634,7 +2710,9 @@ export interface operations {
     };
     apps_search_api_list_saved_searches: {
         parameters: {
-            query?: never;
+            query?: {
+                include_inactive?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1665,13 +2743,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["SavedSearchOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -1692,7 +2779,62 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["SavedSearchOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    apps_search_api_patch_saved_search: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                search_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedSearchPatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSearchOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
             };
         };
     };
@@ -2088,6 +3230,410 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeveloperOut"];
+                };
+            };
+        };
+    };
+    apps_personal_feed_list_feed: {
+        parameters: {
+            query?: {
+                view?: "all" | "new" | "favourites" | "hidden" | "inactive";
+                /** @description Hidden ads in all/new/inactive too */
+                show_hidden?: boolean;
+                /** @description Inactive in all/new/hidden too */
+                include_inactive?: boolean;
+                min_price?: number | null;
+                max_price?: number | null;
+                /** @description Comma-separated: house,plot */
+                property_types?: string | null;
+                min_area_sqm?: number | null;
+                max_area_sqm?: number | null;
+                min_plot_ares?: number | null;
+                max_plot_ares?: number | null;
+                min_rooms?: number | null;
+                /** @description Words that must all start a word of the ad, any order */
+                q?: string | null;
+                /** @description Comma-separated portals; a property matches if any carries it */
+                sources?: string | null;
+                /** @description Only ads with a recent price cut */
+                price_dropped?: boolean;
+                lat?: number | null;
+                lng?: number | null;
+                /** @description Radius in metres */
+                radius_m?: number;
+                /** @description west,south,east,north in degrees */
+                bbox?: string | null;
+                /** @description Apply this saved filter; the other parameters narrow it */
+                saved_search?: number | null;
+                /** @description Absent: the settings limit; 0: no limit */
+                max_home_distance_m?: number | null;
+                sort?: "newest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedPageOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    apps_personal_feed_feed_map: {
+        parameters: {
+            query?: {
+                view?: "all" | "new" | "favourites" | "hidden" | "inactive";
+                /** @description Hidden ads in all/new/inactive too */
+                show_hidden?: boolean;
+                /** @description Inactive in all/new/hidden too */
+                include_inactive?: boolean;
+                min_price?: number | null;
+                max_price?: number | null;
+                /** @description Comma-separated: house,plot */
+                property_types?: string | null;
+                min_area_sqm?: number | null;
+                max_area_sqm?: number | null;
+                min_plot_ares?: number | null;
+                max_plot_ares?: number | null;
+                min_rooms?: number | null;
+                /** @description Words that must all start a word of the ad, any order */
+                q?: string | null;
+                /** @description Comma-separated portals; a property matches if any carries it */
+                sources?: string | null;
+                /** @description Only ads with a recent price cut */
+                price_dropped?: boolean;
+                lat?: number | null;
+                lng?: number | null;
+                /** @description Radius in metres */
+                radius_m?: number;
+                /** @description west,south,east,north in degrees */
+                bbox?: string | null;
+                /** @description Apply this saved filter; the other parameters narrow it */
+                saved_search?: number | null;
+                /** @description Absent: the settings limit; 0: no limit */
+                max_home_distance_m?: number | null;
+                sort?: "newest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    apps_personal_feed_feed_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listing_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedListingDetailOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    apps_personal_api_get_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsOut"];
+                };
+            };
+        };
+    };
+    apps_personal_api_patch_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsPatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    apps_personal_api_visit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitOut"];
+                };
+            };
+        };
+    };
+    apps_personal_api_list_disliked_locations: {
+        parameters: {
+            query?: {
+                include_inactive?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DislikedLocationOut"][];
+                };
+            };
+        };
+    };
+    apps_personal_api_create_disliked_location: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DislikedLocationIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DislikedLocationOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    apps_personal_api_patch_disliked_location: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                location_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DislikedLocationPatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DislikedLocationOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    apps_personal_api_put_mark: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listing_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarkOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    apps_personal_api_mark_listings_seen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeenIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeenOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
