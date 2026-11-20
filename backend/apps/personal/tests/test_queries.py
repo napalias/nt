@@ -104,7 +104,9 @@ class TestWithKeywords:
         assert ids(with_keywords(Listing.objects.all(), ["mišk", "Šulin"])) == {both.pk}
 
     def test_address_and_city_are_searched(self):
-        in_city = listing(title="Namas", description="", address_raw="Žalioji g. 5", city="Kretinga")
+        in_city = listing(
+            title="Namas", description="", address_raw="Žalioji g. 5", city="Kretinga"
+        )
 
         assert ids(with_keywords(Listing.objects.all(), ["kreting"])) == {in_city.pk}
         assert ids(with_keywords(Listing.objects.all(), ["zalioj"])) == {in_city.pk}
