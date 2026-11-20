@@ -297,7 +297,7 @@ branch, `main` is at its last fully tested commit, and your real database was ne
 | T11 keyword scoring | 14 | Finished by the agent, **not merged** | `aa0d1804394fa83c0` | Merge, test. Its seed adds 20 rules to every test database: watch for tests that assume none |
 | T7 scan reliability | 16 | Finished by the agent, **not merged** | `ab56c0430381884d2` | Merge, test. Second commit is named "WIP" but is complete |
 | T10 daily digest | 15 | Finished by the agent, **not merged** | `a6172d2b6623ae83e` | One confirming test run (the agent restored files after a mutation check and did not re-run), then merge |
-| T5 removed-ad detection | 4 | 3 commits, **no report yet** | `a83a3aa830c76fa74` | Ask the agent for its report, review, merge |
+| T5 removed-ad detection | 4 | Code finished and tested by the agent (116 focused backend tests, 432 scraper tests), **not merged** | `a83a3aa830c76fa74` | Lint, format and the migration check never ran (Docker went down). Run them, then the full suite, review, merge |
 | T6 cross-source dedup | 2 | **Half done** | `a45b2fabe5b9f8a24` | Scoring module tested (77 tests). The matcher, photo hashing, tasks and API are written but have never been run |
 | T14 land-plot targets | (D1) | **Half done**, no report | `ac7de6897f7cd7f22` | I took the checkpoint commit myself (25 files). Unverified |
 | U2 locations + settings | 7, 9 | **Started** | `aae966c11631b1a61` | Map component and helpers written, not type-checked. Both pages still placeholders |
@@ -313,8 +313,8 @@ branch, `main` is at its last fully tested commit, and your real database was ne
 - **Done and on `main`:** 5 (geocode cache), 17 (research), and the write-up half of 20.
 - **API done on `main`, no screen yet:** 6, 7, 8, 9, 10, 11, 12, 13 and the read side of 2, 3, 4.
   You cannot use any of them yet: there is no page.
-- **Built and tested on a branch, not merged:** 1, 3 (T3), 14 (T11), 15 (T10), 16 (T7), and
-  probably 4 (T5, unreported).
+- **Built and tested on a branch, not merged:** 1, 3 (T3), 4 (T5), 14 (T11), 15 (T10),
+  16 (T7).
 - **Half built:** 2 (T6).
 - **Not built:** 18, 19, the code half of 20, and every screen.
 
