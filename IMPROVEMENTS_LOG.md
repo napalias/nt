@@ -282,6 +282,11 @@ hangs), so no test can run. Nothing was lost: every agent's work is in a commit 
 branch, `main` is at its last fully tested commit, and your real database was never touched
 (no migration has been applied to it; the backup from the start is in `backups/`).
 
+**Final stop, 01:25.** After the first pause you allowed one agent to work, so the four
+screens were written one after another with Docker still down (rows U1 to U4 below: written,
+never run). You then asked for a full stop. At that moment every branch and `main` had no
+uncommitted change. Nothing is running. The table below is the state to resume from.
+
 ### State of every task
 
 | Task | Items | State | Branch (`worktree-agent-…`) | What is left |
