@@ -302,7 +302,7 @@ branch, `main` is at its last fully tested commit, and your real database was ne
 | T14 land-plot targets | (D1) | **Half done**, no report | `ac7de6897f7cd7f22` | I took the checkpoint commit myself (25 files). Unverified |
 | U2 locations + settings | 7, 9 | **Started** | `aae966c11631b1a61` | Map component and helpers written, not type-checked. Both pages still placeholders |
 | U3 filters + keywords | 11, 14 | **Started** | `a2f309d8bd63e57cd` | Tag input and filter form written, not type-checked. Both pages still placeholders |
-| U1 main list page | 2–4, 6, 8–10, 12, 14 | **Not built** (agent only read the code) | `a06de044c9eca4274` | Everything. This is the page you would actually use |
+| U1 main list page | 2–4, 6, 8–10, 12, 14 | **Written, never run** (9 commits, 13 files; done after the pause, when you allowed one agent to work, with Docker down) | `worktree-u1-listings` (not an `agent-…` name) | Type check, build, screenshots, then fixes. The agent listed 6 places where it expects type errors. No click was ever tested |
 | U4 map page | 13 | **Not built** (agent only read the code) | `a5de030fe466d87b8` | Everything |
 | T9 browser sessions, attention queue, CAPTCHA interface | 18, 19, 20 | **Not built** (design settled, nothing written) | `a9732546930e73d75` | Everything. Needs T7 and T10 merged first |
 | U5 health dashboard + attention queue page | 16, 19 | **Never started** | — | Needs T7 and T9 |
