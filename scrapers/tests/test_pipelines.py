@@ -16,15 +16,21 @@ import requests
 from scrapy.exceptions import DropItem
 
 from realestate_spiders.items import ListingItem, PermitItem
+
+# The pipelines module sets Django up, so the backend modules come through it.
 from realestate_spiders.pipelines import (
+    RUN_ID_SETTING,
     DjangoWritePipeline,
     GeocodePipeline,
     NormalizePipeline,
     PermitMatchDeveloperPipeline,
     PermitMatchPlotPipeline,
     ScrubPipeline,
+    ValidatePipeline,
+    normalize,
     precision_from_nominatim,
 )
+from realestate_spiders.spiders.listings import fields
 
 PHONE = "+370 600 00001"
 
@@ -226,126 +232,207 @@ def prepared_item(**overrides):
     return item
 
 
-def existing_row(item, **overrides):
-    row = MagicMock()
-    row.pk = 7
-    row.content_hash = item["_content_hash"]
-    row.is_active = True
-    row.description_raw = item["description"]
-    row.description_clean = ""
-    row.description = item["description"]
-    for key, value in overrides.items():
-        setattr(row, key, value)
-    return row
-
-
 class WritePipelineTest(unittest.TestCase):
+    """The pipeline is thin: it builds Listing fields and hands them to store.save_scraped
+    (tested against a real database in backend apps/listings/tests/test_store.py)."""
+
     def setUp(self):
-        self.pipeline = DjangoWritePipeline()
         self.spider = make_spider()
-        patcher = patch("apps.listings.models.Listing")
-        self.Listing = patcher.start()
+        patcher = patch("realestate_spiders.pipelines.store.save_scraped")
+        self.save = patcher.start()
         self.addCleanup(patcher.stop)
-        self.created_obj = MagicMock(pk=1, title="Namas")
-        self.Listing.objects.update_or_create.return_value = (self.created_obj, True)
+        self.save.return_value = (MagicMock(pk=1, title="Namas"), "created")
 
-    def _existing(self, row):
-        self.Listing.objects.filter.return_value.first.return_value = row
+    def _fields(self):
+        return self.save.call_args.args[0]
 
-    def _defaults(self):
-        return self.Listing.objects.update_or_create.call_args.kwargs["defaults"]
+    def test_outcomes_are_counted_for_the_run_record(self):
+        pipeline = DjangoWritePipeline()
+        for outcome in ("created", "updated", "updated", "unchanged"):
+            self.save.return_value = (MagicMock(pk=1, title="Namas"), outcome)
+            pipeline.process_item(prepared_item(), self.spider)
+        stats = self.spider.crawler.stats
+        self.assertEqual(stats.get_value("nt/items_new"), 1)
+        self.assertEqual(stats.get_value("nt/items_updated"), 2)
+        self.assertEqual(stats.get_value("nt/items_unchanged"), 1)
 
-    def test_new_item_is_created_with_raw_description_and_precision(self):
-        self._existing(None)
+    def test_fields_are_listing_columns(self):
         item = prepared_item()
-        self.pipeline.process_item(item, self.spider)
+        DjangoWritePipeline().process_item(item, self.spider)
 
-        defaults = self._defaults()
-        self.assertEqual(defaults["description"], item["description"])
-        self.assertEqual(defaults["description_raw"], item["description"])
-        self.assertEqual(defaults["description_clean"], "")
-        self.assertEqual(defaults["location_precision"], "exact")
-        self.assertEqual(self.spider.crawler.stats.get_value("nt/items_new"), 1)
-        self.assertIsNone(self.spider.crawler.stats.get_value("nt/items_unchanged"))
+        fields = self._fields()
+        self.assertEqual(fields["source"], "domoplius")
+        self.assertEqual(fields["source_id"], "123")
+        self.assertEqual(fields["source_url"], item["url"])
+        self.assertEqual(fields["content_hash"], item["_content_hash"])
+        self.assertEqual(fields["description_raw"], item["description"])
+        self.assertEqual(fields["price"], 120000.0)
+        self.assertEqual(fields["address_raw"], "Kretinga")
+        self.assertEqual(fields["address_key"], "kretinga||")
+        self.assertEqual(fields["location_precision"], "exact")
+        self.assertEqual((fields["location"].x, fields["location"].y), (21.24, 55.88))
+        self.assertEqual(fields["scraped_at"].isoformat(), "2026-11-15T10:00:00+00:00")
+        self.assertNotIn("description", fields)  # the store derives it from description_raw
 
-    def test_unchanged_item_is_counted_and_not_rewritten(self):
-        item = prepared_item()
-        self._existing(existing_row(item))
+    def test_run_id_comes_from_the_crawl_setting(self):
+        crawler = MagicMock()
+        crawler.settings.getint.return_value = 42
+        pipeline = DjangoWritePipeline.from_crawler(crawler)
+        crawler.settings.getint.assert_called_once_with(RUN_ID_SETTING, 0)
 
-        self.pipeline.process_item(item, self.spider)
+        pipeline.process_item(prepared_item(), self.spider)
+        self.assertEqual(self.save.call_args.kwargs, {"run_id": 42})
 
-        self.Listing.objects.update_or_create.assert_not_called()
-        self.assertEqual(self.spider.crawler.stats.get_value("nt/items_unchanged"), 1)
-        self.assertIsNone(self.spider.crawler.stats.get_value("nt/items_updated"))
-        self.assertIsNone(self.spider.crawler.stats.get_value("nt/items_new"))
-        # the row is only touched to record that it was seen again
-        update = self.Listing.objects.filter.return_value.update
-        update.assert_called_once()
-        self.assertEqual(set(update.call_args.kwargs), {"scraped_at", "last_seen_at", "is_active"})
-
-    def test_changed_item_is_updated_not_unchanged(self):
-        item = prepared_item()
-        self._existing(existing_row(item, content_hash="old-hash"))
-        self.Listing.objects.update_or_create.return_value = (self.created_obj, False)
-
-        self.pipeline.process_item(item, self.spider)
-
-        self.Listing.objects.update_or_create.assert_called_once()
-        self.assertEqual(self.spider.crawler.stats.get_value("nt/items_updated"), 1)
-        self.assertIsNone(self.spider.crawler.stats.get_value("nt/items_unchanged"))
-
-    def test_inactive_row_with_same_hash_is_reactivated_not_unchanged(self):
-        item = prepared_item()
-        self._existing(existing_row(item, is_active=False))
-        self.Listing.objects.update_or_create.return_value = (self.created_obj, False)
-
-        self.pipeline.process_item(item, self.spider)
-
-        self.Listing.objects.update_or_create.assert_called_once()
-        self.assertIsNone(self.spider.crawler.stats.get_value("nt/items_unchanged"))
-
-    def test_clean_description_survives_rescrape_when_raw_is_unchanged(self):
-        item = prepared_item()
-        row = existing_row(
-            item,
-            content_hash="old-hash",
-            description_clean="Švarus tekstas",
-            description="Švarus tekstas",
-        )
-        self._existing(row)
-        self.Listing.objects.update_or_create.return_value = (self.created_obj, False)
-
-        self.pipeline.process_item(item, self.spider)
-
-        defaults = self._defaults()
-        self.assertNotIn("description", defaults)
-        self.assertNotIn("description_clean", defaults)
-        self.assertEqual(defaults["description_raw"], item["description"])
-
-    def test_clean_description_reset_when_raw_changes(self):
-        item = prepared_item(description="Visiškai naujas aprašymas")
-        row = existing_row(
-            item,
-            content_hash="old-hash",
-            description_raw="Senas aprašymas",
-            description_clean="Švarus senas",
-            description="Švarus senas",
-        )
-        self._existing(row)
-        self.Listing.objects.update_or_create.return_value = (self.created_obj, False)
-
-        self.pipeline.process_item(item, self.spider)
-
-        defaults = self._defaults()
-        self.assertEqual(defaults["description"], "Visiškai naujas aprašymas")
-        self.assertEqual(defaults["description_raw"], "Visiškai naujas aprašymas")
-        self.assertEqual(defaults["description_clean"], "")
+    def test_hand_started_crawl_has_no_run(self):
+        crawler = MagicMock()
+        crawler.settings.getint.return_value = 0
+        DjangoWritePipeline.from_crawler(crawler).process_item(prepared_item(), self.spider)
+        self.assertEqual(self.save.call_args.kwargs, {"run_id": None})
 
     def test_raw_data_never_carries_contact_data_into_the_row(self):
-        self._existing(None)
         item = prepared_item(raw_data={"contact": {"phone": PHONE}, "k": "v"})
-        self.pipeline.process_item(item, self.spider)
-        self.assertEqual(self._defaults()["raw_data"], {"k": "v"})
+        DjangoWritePipeline().process_item(item, self.spider)
+        self.assertEqual(self._fields()["raw_data"], {"k": "v"})
+
+    def test_values_are_cut_to_their_columns(self):
+        item = prepared_item(title="N" * 900, city="K" * 300)
+        DjangoWritePipeline().process_item(item, self.spider)
+        self.assertEqual(len(self._fields()["title"]), 500)
+        self.assertEqual(len(self._fields()["city"]), 100)
+
+    def test_other_items_pass_through(self):
+        permit = PermitItem(permit_number="1")
+        self.assertIs(DjangoWritePipeline().process_item(permit, self.spider), permit)
+        self.save.assert_not_called()
+
+
+def normalized(**overrides):
+    spider = make_spider()
+    item = NormalizePipeline().process_item(make_item(**overrides), spider)
+    return item, spider.crawler.stats
+
+
+class NormalizePipelineTest(unittest.TestCase):
+    def test_numbers_become_the_one_schema(self):
+        item, _ = normalized(
+            price="1.250.000 €",
+            area_sqm="134,5 m²",
+            plot_area_ares="0,25 ha",
+            rooms="3 kamb.",
+            year_built="2024 m.",
+            total_floors="2",
+            currency="€",
+        )
+        self.assertEqual(item["price"], 1250000.0)
+        self.assertEqual(item["area_sqm"], 134.5)
+        self.assertEqual(item["plot_area_ares"], 25.0)
+        self.assertEqual(item["rooms"], 3)
+        self.assertEqual(item["year_built"], 2024)
+        self.assertEqual(item["total_floors"], 2)
+        self.assertEqual(item["currency"], "EUR")
+
+    def test_bad_values_become_none_and_are_counted_but_the_ad_stays(self):
+        item, stats = normalized(price="sutartinė", area_sqm="0", rooms="daug", year_built=1066)
+        self.assertIsNone(item["price"])
+        self.assertIsNone(item["area_sqm"])
+        self.assertIsNone(item["rooms"])
+        self.assertIsNone(item["year_built"])
+        for field in ("price", "area_sqm", "rooms", "year_built"):
+            self.assertEqual(stats.get_value(f"nt/normalize/{field}_rejected"), 1, field)
+
+    def test_missing_values_are_not_rejections(self):
+        item, stats = normalized(price=None)
+        self.assertIsNone(item["price"])
+        self.assertEqual(stats.values, {})
+
+    def test_property_and_listing_types_become_choices(self):
+        item, _ = normalized(property_type="Kotedžas", listing_type="Pardavimas")
+        self.assertEqual((item["property_type"], item["listing_type"]), ("house", "sale"))
+
+    def test_unknown_property_type_drops_the_ad_with_a_reason(self):
+        spider = make_spider()
+        with self.assertRaisesRegex(DropItem, "Unknown property type: garažas"):
+            NormalizePipeline().process_item(make_item(property_type="garažas"), spider)
+        self.assertEqual(spider.crawler.stats.get_value("nt/normalize/property_type_rejected"), 1)
+
+    def test_unknown_listing_type_drops_the_ad(self):
+        with self.assertRaisesRegex(DropItem, "Unknown listing type"):
+            NormalizePipeline().process_item(make_item(listing_type="mainai"), make_spider())
+
+    def test_url_is_canonical_and_the_id_stable(self):
+        item, _ = normalized(url="https://domoplius.lt/skelbimai/namas-123.html?utm_source=fb#x")
+        self.assertEqual(item["url"], "https://domoplius.lt/skelbimai/namas-123.html")
+        self.assertEqual(item["source_id"], "123")
+
+    def test_tracking_parameters_do_not_make_a_second_ad(self):
+        a, _ = normalized(url="https://x.lt/skelbimas/namas-kretingoje?utm_campaign=1")
+        b, _ = normalized(url="https://x.lt/skelbimas/namas-kretingoje?fbclid=2#foto")
+        self.assertEqual(a["source_id"], b["source_id"])
+        self.assertEqual(a["_content_hash"], b["_content_hash"])
+
+    def test_spider_id_is_kept(self):
+        item, _ = normalized(source_id="ID-77")
+        self.assertEqual(item["source_id"], "ID-77")
+
+    def test_photos_are_absolute_unique_and_counted(self):
+        item, stats = normalized(
+            photo_urls=["/foto/1.jpg", "https://img.lt/2.jpg", "/foto/1.jpg", "data:x", ""]
+        )
+        self.assertEqual(
+            item["photo_urls"], ["https://domoplius.lt/foto/1.jpg", "https://img.lt/2.jpg"]
+        )
+        self.assertEqual(stats.get_value("nt/normalize/photo_urls_rejected"), 1)
+
+    def test_missing_photos_become_an_empty_list(self):
+        item, _ = normalized()
+        self.assertEqual(item["photo_urls"], [])
+
+    def test_coordinates_outside_lithuania_are_removed_for_the_geocoder(self):
+        item, stats = normalized(latitude=0.0, longitude=0.0, location_precision="exact")
+        for field in ("latitude", "longitude", "location_precision"):
+            self.assertNotIn(field, item)
+        self.assertEqual(stats.get_value("nt/normalize/coordinates_rejected"), 1)
+
+    def test_string_coordinates_inside_lithuania_become_floats(self):
+        item, _ = normalized(latitude="55.88", longitude="21.24")
+        self.assertEqual((item["latitude"], item["longitude"]), (55.88, 21.24))
+
+    def test_address_key_is_added(self):
+        item, _ = normalized(address="Kretingos r. sav., Kretingoje, Trakų g. 5", city="")
+        self.assertEqual(item["address_key"], "kretinga|traku|5")
+
+    def test_item_contract_for_the_later_pipelines(self):
+        item, _ = normalized()
+        for field in ("latitude", "longitude", "_content_hash", "scraped_at", "address_key"):
+            self.assertIn(field, item)
+        del item["scraped_at"]
+        again = NormalizePipeline().process_item(item, make_spider())
+        self.assertTrue(again["scraped_at"])
+
+    def test_lithuania_box_matches_the_spiders_box(self):
+        self.assertEqual(normalize.LT_LAT, fields.LT_LAT)
+        self.assertEqual(normalize.LT_LON, fields.LT_LON)
+
+    def test_number_format_does_not_change_the_hash(self):
+        a, _ = normalized(price="120000")
+        b, _ = normalized(price=120000.0)
+        c, _ = normalized(price="120 000 €")
+        self.assertEqual(a["_content_hash"], b["_content_hash"])
+        self.assertEqual(a["_content_hash"], c["_content_hash"])
+
+
+class ValidatePipelineTest(unittest.TestCase):
+    def test_missing_required_field(self):
+        with self.assertRaisesRegex(DropItem, "Missing required field: title"):
+            ValidatePipeline().process_item(make_item(title=""), make_spider())
+
+    def test_url_must_be_http(self):
+        with self.assertRaisesRegex(DropItem, "Not an http"):
+            ValidatePipeline().process_item(make_item(url="/skelbimai/1.html"), make_spider())
+
+    def test_good_item_passes(self):
+        item = make_item()
+        self.assertIs(ValidatePipeline().process_item(item, make_spider()), item)
 
 
 class PermitItemTest(unittest.TestCase):
