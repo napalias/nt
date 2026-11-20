@@ -16,9 +16,14 @@ here is input to judging (Jev), never training or fine-tuning data.
 
 Start URL and args: the `capital` entry in `apps/listings/sources.py`.
 
+Two targets. `house` (the default) is the above. `plot` starts at `.../kretingos-r-sav/sklypai`
+(14 plots on one page on 2026-11-21). Plot card slugs do not say "sklypas" reliably, so every
+card there is followed and a page counts only when its facts say "Tipas: Sklypas".
+
 Usage:
     scrapy crawl capital
     scrapy crawl capital -a max_pages=1
+    scrapy crawl capital -a target=plot
 """
 
 from __future__ import annotations
@@ -32,8 +37,11 @@ from scrapy.http import Response
 from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 
 from realestate_spiders.items import ListingItem
+from realestate_spiders.lt_address import STREET_SUFFIXES
+from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
 from realestate_spiders.spiders.listings.contact_lines import without_contact_lines
+from realestate_spiders.spiders.listings.fields import lt_point
 
 # Substring of the building-type text -> Listing building type.
 BUILDING_TYPES = (
@@ -50,6 +58,10 @@ NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
 ENERGY_CLASS = re.compile(r"^[A-G]\+{0,2}$")
 # A house sale page: ".../lt/parduodamas-namas-<slug>-p<id>".
 HOUSE_PATH = "/lt/parduodamas-namas-"
+# "Tipas: Sklypas" on a plot page.
+PLOT_KIND = "sklyp"
+# The page's map script: `var point = {lat: 55.8885, lng: 21.2405};`.
+MAP_POINT = re.compile(r"\bvar\s+point\s*=\s*\{\s*lat:\s*(?P<lat>[\d.]+),\s*lng:\s*(?P<lng>[\d.]+)")
 
 
 def to_number(text: str | None) -> float | None:
@@ -90,6 +102,11 @@ class CapitalSpider(ListingSpider):
     def index_links(self, response: Response) -> Iterator[IndexLink]:
         for href in response.css("a.realty-item::attr(href)").getall():
             url = response.urljoin(href)
+            if self.target == plots.PROPERTY_TYPE:
+                # Plot slugs vary ("parduodamas-1223-aru-sklypas-...", one even says "namai"):
+                # follow every listing on the plots page and let the page's "Tipas" decide.
+                yield IndexLink(url, bool(SOURCE_ID.search(url.split("?")[0])))
+                continue
             # Counted as seen, not followed, when it is not a for-sale house page.
             yield IndexLink(url, HOUSE_PATH in url)
 
@@ -119,6 +136,9 @@ class CapitalSpider(ListingSpider):
             for td in response.css("table.realty-main-info tr.realty-main-info-top td")
         ]
         summary = dict(zip(headers, cells, strict=False))
+        if self.target == plots.PROPERTY_TYPE:
+            yield from self._parse_plot(response, title, id_match.group(1), facts, summary)
+            return
 
         building_text = facts.get("Statinio tipas", "").lower()
         item = ListingItem(
@@ -150,6 +170,52 @@ class CapitalSpider(ListingSpider):
         for label, value in facts.items():
             if "energ" in label.lower() and ENERGY_CLASS.match(value):
                 item["energy_class"] = value
+        yield item
+
+    # --- one plot page (target "plot") ----------------------------------------------------
+    def _parse_plot(
+        self, response: Response, title: str, source_id: str, facts: dict, summary: dict
+    ):
+        """A land plot: the facts table says "Tipas: Sklypas" and "Paskirtis: Namų valdos", the
+        summary row's "Plotas" is the size ("12.23 a"), and a `var point = {lat, lng}` script
+        holds the map pin (house pages are not read for it). No structured utilities field."""
+        kind = facts.get("Tipas", "").lower()
+        if PLOT_KIND not in kind:
+            self.logger.info("Not a plot (%r), skipped: %s", kind, response.url)
+            self.crawler.stats.inc_value("nt/details_skipped")
+            return
+        address = facts.get("Adresas", "")
+        item = ListingItem(
+            url=response.url.split("?")[0],
+            source=self.name,
+            source_id=source_id,
+            title=title,
+            description=self._description(response),
+            price=digits(response.css(".realty-price-info strong::text").get()),
+            property_type=plots.PROPERTY_TYPE,
+            listing_type="sale",
+            plot_area_ares=plots.plot_ares(summary.get("Plotas") or facts.get("Plotas")),
+            address=address,
+            photo_urls=self._photos(response),
+            raw_data={
+                "facts": facts,
+                "price_per_are": clean(
+                    " ".join(response.css(".realty-price-info-square ::text").getall())
+                ),
+                **plots.land_facts(facts.get("Paskirtis"), None),
+            },
+            scraped_at=datetime.now(UTC).isoformat(),
+        )
+        pin = MAP_POINT.search(response.text)
+        point = lt_point(pin["lat"], pin["lng"]) if pin else None
+        if point:
+            item["latitude"], item["longitude"] = point
+            # Whether the agency placed the pin on the plot is not known; a street in the
+            # address at least means it is not a village centre.
+            has_street = any(
+                part.strip().lower().endswith(STREET_SUFFIXES) for part in address.split(",")
+            )
+            item["location_precision"] = "street" if has_street else "city"
         yield item
 
     @staticmethod

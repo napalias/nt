@@ -10,9 +10,14 @@ Cards (`div.item.desktop2`, each with a `mobile2` twin) are not links: the targe
 table, the description and the agent's box (name, phone, email), which is not read here.
 The page `<title>` says "butas" for houses, so the title is built from the table instead.
 
+Two targets on the same search. `house` (the default) is `itemType=namas`; `plot` is
+`itemType=sklypas&region=25` (one plot on 2026-11-21), whose pages carry the plot size, the
+purpose and a structured "Ypatybės" list that names utilities ("Elektra, Vanduo, ...").
+
 Usage:
     scrapy crawl alginosnt
     scrapy crawl alginosnt -a max_pages=1
+    scrapy crawl alginosnt -a target=plot
 """
 
 from __future__ import annotations
@@ -25,6 +30,7 @@ from scrapy.http import Response
 from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 
 from realestate_spiders.items import ListingItem
+from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
 from realestate_spiders.spiders.listings.text import clean_lines, to_number, with_sav
 
@@ -83,6 +89,9 @@ class AlginosntSpider(ListingSpider):
         municipality = facts.get("Savivaldybė", "")
         kind = facts.get("Tipas", "")
         description = response.css("div.desc p").xpath("string(.)").get("")
+        if self.target == plots.PROPERTY_TYPE:
+            yield self._plot_item(response, facts, clean_lines(description.split("\n")))
+            return
 
         item = ListingItem(
             url=response.url,
@@ -111,6 +120,40 @@ class AlginosntSpider(ListingSpider):
         if floors:
             item["total_floors"] = int(floors.group(1))
         yield item
+
+    def _plot_item(
+        self, response: Response, facts: dict[str, str], description: str
+    ) -> ListingItem:
+        """A land plot: "Sklypo plotas" ("38 a."), the purpose (the site's row is labelled
+        "Patalpų paskirtis" even on plots) and the "Ypatybės" list ("Elektra, Vanduo, ...").
+        The table has no "Tipas" row for a plot, so the title names it. No map pin."""
+        street = facts.get("Gatvė", "")
+        city = facts.get("Miestas", "")
+        municipality = with_sav(facts.get("Savivaldybė", ""))
+        features = facts.get("Ypatybės")
+        purpose = facts.get("Sklypo paskirtis") or facts.get("Patalpų paskirtis")
+        return ListingItem(
+            url=response.url,
+            source=self.name,
+            source_id=facts["Skelbimo ID"],
+            title=", ".join(part for part in ("Sklypas", street, city) if part),
+            description=description,
+            price=to_number(facts.get("Kaina")) or None,
+            property_type=plots.PROPERTY_TYPE,
+            listing_type="sale",
+            plot_area_ares=plots.plot_ares(facts.get("Sklypo plotas")),
+            address=", ".join(part for part in (street, city, municipality) if part),
+            city=city,
+            municipality=municipality,
+            photo_urls=self._photos(response),
+            raw_data={
+                "facts": facts,
+                **plots.land_facts(
+                    purpose, plots.split_features(features) if features is not None else None
+                ),
+            },
+            scraped_at=datetime.now(UTC).isoformat(),
+        )
 
     @staticmethod
     def _facts(response: Response) -> dict[str, str]:

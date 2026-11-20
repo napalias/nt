@@ -10,9 +10,14 @@ mount the backend at /backend) can import it too. A spider finds its own config 
 `get_source(self.name)`; `run_spider` passes the target's property type as `-a target=...`.
 
 Scope (principal, 2026-11-15): Kretinga district plus the HOUSE_CRITERIA.md villages,
-houses for sale only. Each source lists one `Target` per property type it can scan; the
+houses for sale. Each source lists one `Target` per property type it can scan; the
 `SCAN_PROPERTY_TYPES` setting picks which run, so flats or plots are switched on by adding
 a target here and the type to that setting. Every listing target is for-sale ads.
+
+Land plots (T14, 2026-11-21): the six plain-HTTP agency and portal sources with no mixed feed
+also carry a `plot` target. It is built and tested but not scanned until the owner adds
+`plot` to `SCAN_PROPERTY_TYPES` (default `["house"]`). The mixed-feed sources (alio, skelbiu,
+kretingosskelbimai) have no plot target: their "is this a house ad?" screen is house-specific.
 
 Rekvizitai (a company directory behind Cloudflare) and Facebook (login required, scraping
 forbidden) are deliberately not sources.
@@ -33,6 +38,8 @@ DEFAULT_TIMEOUT_S = 3600
 # Mirrors Listing.PropertyType values (a test keeps them in step); kept here so this
 # module needs no Django import.
 PROPERTY_TYPES = ("house", "flat", "plot", "commercial", "cottage", "part_of_house")
+# The scope's own type: what a crawl with no `-a target` scans on a source that has it.
+DEFAULT_PROPERTY_TYPE = "house"
 
 RUN_SPIDER_TASK = "apps.listings.tasks.run_spider"
 
@@ -193,11 +200,15 @@ class Source:
         return State.SCHEDULED if self.enabled else State.PAUSED
 
     def target(self, property_type: str | None) -> Target:
-        """The target for `property_type`; None means the only one (error if several)."""
+        """The target for `property_type`. None means the only one, or the house target beside
+        others, so a bare `scrapy crawl domoplius` stays the house scan; with several targets
+        and no house, None is an error."""
         if property_type is None:
             if len(self.targets) == 1:
                 return self.targets[0]
-            raise ValueError(f"{self.spider} has several targets; name a property type")
+            if DEFAULT_PROPERTY_TYPE not in (t.property_type for t in self.targets):
+                raise ValueError(f"{self.spider} has several targets; name a property type")
+            property_type = DEFAULT_PROPERTY_TYPE
         for target in self.targets:
             if target.property_type == property_type:
                 return target
@@ -249,6 +260,12 @@ def _houses(*urls: str, **args: str) -> tuple[Target, ...]:
     return (Target("house", urls, args),)
 
 
+def _plots(*urls: str, **args: str) -> Target:
+    """A for-sale land-plot target. Start URLs verified by T14 on 2026-11-21 (one fetch each,
+    robots.txt read first); what each site's plot list looked like is in the source's note."""
+    return Target("plot", urls, args)
+
+
 SOURCES: tuple[Source, ...] = (
     Source(
         spider="aruodas",
@@ -272,14 +289,16 @@ SOURCES: tuple[Source, ...] = (
         fetch_mode=FetchMode.PLAIN,
         delay_s=3,
         schedule=Schedule(hour=7, minute=10),
-        targets=_houses(
-            "https://www.realu.lt/nekilnojamasis-turtas/pirkti/namas/kretingos-r-sav",
+        targets=(
+            *_houses("https://www.realu.lt/nekilnojamasis-turtas/pirkti/namas/kretingos-r-sav"),
+            _plots("https://www.realu.lt/nekilnojamasis-turtas/pirkti/sklypas/kretingos-r-sav"),
         ),
         spider_args={**_REGION, "max_pages": "10"},
         note=(
             "Plain HTTP, no browser: reads the search form on the start URL, then POSTs the "
             "site's own getEstates endpoint (JSON, 31 houses a page; 110 houses, 4 pages on "
-            "2026-11-16)."
+            "2026-11-16). Plots: the same form with estate_type 'site' (98 plots, 4 pages on "
+            "2026-11-21; page 1 and two plot pages checked, later pages not)."
         ),
     ),
     Source(
@@ -289,13 +308,21 @@ SOURCES: tuple[Source, ...] = (
         fetch_mode=FetchMode.PLAIN,
         delay_s=3,
         schedule=Schedule(hour=6, minute=0),
-        targets=_houses(
-            # Page 1 is the bare URL (`?page=1` redirects to it); the spider adds `?page=N`.
-            "https://domoplius.lt/skelbimai/namai-kotedzai-sodai/kretinga",
-            property_type="namai",
+        targets=(
+            *_houses(
+                # Page 1 is the bare URL (`?page=1` redirects to it); the spider adds `?page=N`.
+                "https://domoplius.lt/skelbimai/namai-kotedzai-sodai/kretinga",
+                property_type="namai",
+            ),
+            # Kretinga town, like the houses URL: 23 plots, 2 pages of 20 on 2026-11-21.
+            _plots("https://domoplius.lt/skelbimai/sklypai/kretinga", property_type="sklypai"),
         ),
         spider_args={**_REGION, "max_pages": "10"},
-        note="Plain HTTP, no browser: reads the JSON embedded in div#app[data-page].",
+        note=(
+            "Plain HTTP, no browser: reads the JSON embedded in div#app[data-page]. Plots: same "
+            "JSON (details.landSizeA, details.purpose); page 1 and one plot page checked "
+            "2026-11-21."
+        ),
     ),
     Source(
         spider="alio",
@@ -361,14 +388,20 @@ SOURCES: tuple[Source, ...] = (
         fetch_mode=FetchMode.PLAIN,
         delay_s=3,
         schedule=Schedule(hour=7, minute=20),
-        targets=_houses(
-            # Page 1 is the bare URL; all 12 results fit on it ("rezultatai (12)", no pager).
-            "https://www.capital.lt/lt/nekilnojamas-turtas/pirkti/kretingos-r-sav/namai",
+        targets=(
+            *_houses(
+                # Page 1 is the bare URL; all 12 results fit on it ("rezultatai (12)", no pager).
+                "https://www.capital.lt/lt/nekilnojamas-turtas/pirkti/kretingos-r-sav/namai",
+            ),
+            # 14 plots on one page on 2026-11-21, no pager.
+            _plots("https://www.capital.lt/lt/nekilnojamas-turtas/pirkti/kretingos-r-sav/sklypai"),
         ),
         spider_args={**_REGION, "max_pages": "3"},
         note=(
             "Plain HTTP. Declares ai-train=no: the text is input to judging, never training. "
-            "No pager seen at 12 results (?page=2 is empty), so the walk stops after page 1."
+            "No pager seen at 12 results (?page=2 is empty), so the walk stops after page 1. "
+            "Plots: 14 on one page, card slugs vary (one says 'namai'), so every card is followed "
+            "and the page's own 'Tipas: Sklypas' decides; one plot page checked 2026-11-21."
         ),
     ),
     Source(
@@ -378,11 +411,17 @@ SOURCES: tuple[Source, ...] = (
         fetch_mode=FetchMode.PLAIN,
         delay_s=3,
         schedule=Schedule(hour=7, minute=40),
-        targets=_houses("https://meguvosbustas.lt/paieska"),
+        targets=(
+            *_houses("https://meguvosbustas.lt/paieska"),
+            # The site has no plots-only list (/sklypai is a 404 on 2026-11-21): the same mixed
+            # agency list, keeping /sklypai/ cards.
+            _plots("https://meguvosbustas.lt/paieska"),
+        ),
         spider_args={**_REGION, "max_pages": "10"},
         note=(
             "Plain HTML, 9 cards a page, /paieska/puslapis-N. Keeps /parduodami-namai/ cards "
-            "whose region is Kretinga. Card hrefs hold spaces: sent as '+', a '%20' gets a 403."
+            "whose region is Kretinga. Card hrefs hold spaces: sent as '+', a '%20' gets a 403. "
+            "Plots: /sklypai/ cards of the same list; one plot page checked 2026-11-21."
         ),
     ),
     Source(
@@ -392,12 +431,17 @@ SOURCES: tuple[Source, ...] = (
         fetch_mode=FetchMode.PLAIN,
         delay_s=10,
         schedule=Schedule(hour=7, minute=50),
-        targets=_houses("https://www.pamario-nt.lt/lt/kretinga/namai---"),
+        targets=(
+            *_houses("https://www.pamario-nt.lt/lt/kretinga/namai---"),
+            # The site's own Kretinga > Sklypai link: "Rasti: 0" on 2026-11-21.
+            _plots("https://www.pamario-nt.lt/lt/kretinga/sklypai-"),
+        ),
         spider_args={**_REGION, "max_pages": "10"},
         note=(
             "robots.txt Crawl-delay 10. With one house the start URL redirects straight to "
             "that listing (/lt/nta/<id>-...) and the spider reads it as the detail page; the "
-            "multi-house list shape comes from the agency's Klaipeda houses page."
+            "multi-house list shape comes from the agency's Klaipeda houses page. Plots: the "
+            "Kretinga list was empty on 2026-11-21; the plot page shape comes from a Gargzdai plot."
         ),
     ),
     Source(
@@ -427,11 +471,15 @@ SOURCES: tuple[Source, ...] = (
         schedule=Schedule(hour=8, minute=10),
         # The site's own district filter (region 25 = Kretingos r.). A text search for
         # "Kretinga" also returns Kretingale, which is in Klaipeda district.
-        targets=_houses("https://alginosnt.lt/search?itemType=namas&region=25"),
+        targets=(
+            *_houses("https://alginosnt.lt/search?itemType=namas&region=25"),
+            _plots("https://alginosnt.lt/search?itemType=sklypas&region=25"),
+        ),
         spider_args={**_REGION, "max_pages": "5"},
         note=(
             "Plain HTML. Cards navigate by onclick, not links; the spider reads the target "
-            "from it. Pages are &page=N (3 houses on 2026-11-16: one page)."
+            "from it. Pages are &page=N (3 houses on 2026-11-16: one page). Plots: "
+            "itemType=sklypas, 1 plot on 2026-11-21 (list and plot page checked)."
         ),
     ),
     Source(

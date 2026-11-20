@@ -187,6 +187,16 @@ class TestHouseAdAndNewBuild:
             ingest.ScreenVerdict()
         )
 
+    @pytest.mark.parametrize("jev_mode", ["shadow", "on"])
+    def test_a_plot_is_never_asked_whether_it_is_a_new_build(self, mode, jev_mode):
+        # A plot has no building (T14): no question, no log row, the item is left alone.
+        fake = mode(jev_mode, {NEW_BUILD: 0.97})
+        plot = item(source="domoplius", property_type="plot", title="Sklypas Kretingoje")
+        verdict = ingest.screen_listing(plot, mixed_feed=False, house_heuristic=None)
+        assert verdict == ingest.ScreenVerdict()
+        assert fake.calls == []
+        assert JudgmentLog.objects.count() == 0
+
     def test_unmixed_feed_asks_only_about_new_build(self, mode):
         fake = mode("shadow", {NEW_BUILD: 0.5})
         ingest.screen_listing(item(source="domoplius"), mixed_feed=False, house_heuristic=None)

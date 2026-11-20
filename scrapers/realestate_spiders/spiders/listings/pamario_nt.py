@@ -13,9 +13,15 @@ were seen, so a next page is requested only when N is more than the cards on the
 The detail page holds the broker's name, email and phone in a contact box. This spider does not
 read it, and `clean_lines` drops the contact lines in the description.
 
+Two targets. `house` (the default) is the above. `plot` starts at the site's own Kretinga >
+Sklypai link (`/lt/kretinga/sklypai-`), which listed no object on 2026-11-21 ("Rasti: 0",
+"Objektų nerasta"), so a scan finds nothing until the agency lists one. The plot page shape
+(and the one-object redirect) was taken from a Gargzdai plot (`/lt/nta/37262-...`).
+
 Usage:
     scrapy crawl pamario-nt
     scrapy crawl pamario-nt -a max_pages=1
+    scrapy crawl pamario-nt -a target=plot
 """
 
 from __future__ import annotations
@@ -29,8 +35,12 @@ from scrapy.http import Response
 from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 
 from realestate_spiders.items import ListingItem
+from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
 from realestate_spiders.spiders.listings.text import clean_lines, to_number
+
+# "Sklypas pardavimui": the heading of a plot page.
+PLOT_KIND = "sklyp"
 
 BUILDING_TYPE_MAP = {
     "mūrinis": "brick",
@@ -99,6 +109,9 @@ class PamarioNtSpider(ListingSpider):
         if "pardavimui" not in kind.lower():  # "Namas nuomai" and the like
             self.logger.info("Not a sale ad (%r): %s", kind, response.url)
             return
+        if self.target == plots.PROPERTY_TYPE:
+            yield from self._parse_plot(response, kind)
+            return
 
         facts = self._facts(response)
         place = facts.get("Adresas", "").strip(" ,")
@@ -138,6 +151,54 @@ class PamarioNtSpider(ListingSpider):
         floors = to_number(facts.get("Aukštų"))
         if floors:
             item["total_floors"] = int(floors)
+        if not item["source_id"]:
+            match = re.search(r"/nta/(\d+)", response.url)
+            item["source_id"] = match.group(1) if match else ""
+        yield item
+
+    # --- one plot page (target "plot") ----------------------------------------------------
+    def _parse_plot(self, response: Response, kind: str):
+        """A land plot ("Sklypas pardavimui"): "Sklypo plotas" ("13 a."), "Sklypo paskirtis"
+        ("Namo statybai"), the address and the municipality. No structured utilities field and
+        no map pin. An object the agency has marked sold ("Parduotas" on the photo) is skipped:
+        the site keeps sold plots online with the same "pardavimui" heading."""
+        if PLOT_KIND not in kind.lower():
+            self.logger.info("Not a plot (%r), skipped: %s", kind, response.url)
+            self.crawler.stats.inc_value("nt/details_skipped")
+            return
+        if response.css("div.btn_parduotas_vidus"):
+            self.logger.info("Marked sold, skipped: %s", response.url)
+            self.crawler.stats.inc_value("nt/details_skipped")
+            return
+        facts = self._facts(response)
+        place = facts.get("Adresas", "").strip(" ,")
+        municipality = facts.get("Savivaldybė", "").strip()
+        raw_description = response.css("div.obj-description").get() or ""
+        lines = [
+            re.sub(r"<[^>]+>", "", part)
+            for part in re.split(r"<br\s*/?>", raw_description)
+            if not BOILERPLATE.search(part)
+        ]
+        item = ListingItem(
+            url=response.url,
+            source=self.name,
+            source_id=(response.css("span.obj_name_other_color::text").get() or "").strip(),
+            title=f"{kind}, {place}" if place else kind,
+            description=clean_lines(lines),
+            price=to_number(response.css("span.obj_price b::text").get()) or None,
+            property_type=plots.PROPERTY_TYPE,
+            listing_type="sale",
+            plot_area_ares=plots.plot_ares(facts.get("Sklypo plotas")),
+            address=", ".join(part for part in (place, municipality) if part),
+            city=place.split(",")[0].strip(),
+            municipality=municipality,
+            photo_urls=[
+                response.urljoin(src)
+                for src in response.css("#product_slider img::attr(src)").getall()
+            ],
+            raw_data={"facts": facts, **plots.land_facts(facts.get("Sklypo paskirtis"), None)},
+            scraped_at=datetime.now(UTC).isoformat(),
+        )
         if not item["source_id"]:
             match = re.search(r"/nta/(\d+)", response.url)
             item["source_id"] = match.group(1) if match else ""

@@ -12,9 +12,14 @@ Index pages are `<start url>?page=N` (page 1 is the bare URL). The walk, registr
 stats are in `base.ListingSpider`. Start URL and args: the `domoplius` entry in
 `apps/listings/sources.py`.
 
+Two targets. `house` (the default) reads houses. `plot` walks `/skelbimai/sklypai/kretinga`
+(same index JSON) and reads plot pages, whose `props.property` has `type: "sites"` and a
+`details` block (size in ares and hectares, purpose, water, gas, sewer) instead of `overview`.
+
 Usage:
     scrapy crawl domoplius
     scrapy crawl domoplius -a max_pages=1
+    scrapy crawl domoplius -a target=plot
 """
 
 from __future__ import annotations
@@ -29,6 +34,7 @@ from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 
 from realestate_spiders.items import ListingItem
 from realestate_spiders.lt_address import STREET_SUFFIXES
+from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
 
 BUILDING_TYPE_MAP = {
@@ -48,6 +54,10 @@ TITLE_PLACE = re.compile(
 ENERGY_CLASS = re.compile(r"^[A-G]\+{0,2}$")
 # Rough box around Lithuania; a coordinate outside it is a bad value, not a location.
 LT_LAT, LT_LON = (53.8, 56.6), (20.9, 26.9)
+# `props.property.type` of a land plot (houses are "buildings").
+PLOT_TYPE = "sites"
+# A plot page's utility fields under `details`, and the label each gets in raw_data.
+PLOT_UTILITY_FIELDS = (("waterSupply", "Vanduo"), ("gas", "Dujos"), ("sewerage", "Nuotekos"))
 
 
 def embedded_json(response: Response) -> dict:
@@ -101,6 +111,9 @@ class DomopliusSpider(ListingSpider):
         if not prop:
             self.logger.warning("No embedded listing data on %s", response.url)
             return
+        if self.target == plots.PROPERTY_TYPE:
+            yield from self._parse_plot(prop, response)
+            return
 
         overview = prop.get("overview") or {}
         details = prop.get("details") or {}
@@ -142,20 +155,92 @@ class DomopliusSpider(ListingSpider):
         if ENERGY_CLASS.match(str(details.get("energyCertificate") or "")):
             item["energy_class"] = details["energyCertificate"]
 
-        point = lt_point(location.get("coordinates"))
-        if point:
-            item["latitude"], item["longitude"] = point
-            # With no street the pin is the town (about 450 m from Kretinga's centre on the
-            # saved page), so say so rather than let the geocoder pipeline call it exact.
-            has_street = bool(location.get("street")) or any(
-                part.strip().lower().endswith(STREET_SUFFIXES) for part in address.split(",")
-            )
-            item["location_precision"] = "street" if has_street else "city"
+        self._set_point(item, location, address)
 
         if not item["source_id"]:
             match = re.search(r"-(\d+)\.html", response.url)
             item["source_id"] = match.group(1) if match else ""
         yield item
+
+    # --- one plot page (target "plot") -------------------------------------------------
+    def _parse_plot(self, prop: dict, response: Response):
+        """A land plot: `details` holds the size (landSizeA, or landSizeHa), the purpose
+        ("Namų valda") and the water, gas and sewer fields; there is no `overview`."""
+        if prop.get("type") != PLOT_TYPE:
+            self.logger.info("Not a plot (%r), skipped: %s", prop.get("type"), response.url)
+            self.crawler.stats.inc_value("nt/details_skipped")
+            return
+        details = prop.get("details") or {}
+        location = prop.get("location") or {}
+        price = prop.get("price") or {}
+        stats = prop.get("stats") or {}
+        # landSizeHa is rounded to two places (4.31 a is "0.04"): only a fallback.
+        size = plots.plot_ares(details.get("landSizeA"))
+        if size is None and details.get("landSizeHa") is not None:
+            size = plots.plot_ares(f"{details['landSizeHa']} ha")
+
+        address = self._address(prop.get("title") or "", location)
+        item = ListingItem(
+            url=response.url,
+            source=self.name,
+            source_id=str(prop.get("id") or ""),
+            title=prop.get("title") or "",
+            description=(prop.get("description") or "").strip(),
+            price=price.get("total"),
+            property_type=plots.PROPERTY_TYPE,
+            listing_type="sale",
+            plot_area_ares=size,
+            address=address,
+            city=location.get("city") or "",
+            photo_urls=[u.split("?")[0] for u in prop.get("images") or []],
+            raw_data={
+                "details": details,
+                "price_per_are": price.get("perAra"),
+                "listed_at": stats.get("addTime"),
+                "edited_at": stats.get("editTime"),
+                **plots.land_facts(details.get("purpose"), self._plot_features(details)),
+            },
+            scraped_at=datetime.now(UTC).isoformat(),
+        )
+        self._set_point(item, location, address)
+        if not item["source_id"]:
+            match = re.search(r"-(\d+)\.html", response.url)
+            item["source_id"] = match.group(1) if match else ""
+        yield item
+
+    @staticmethod
+    def _plot_features(details: dict) -> list[str]:
+        """The plot's structured utility and feature fields as one list of labels.
+
+        The water, gas and sewer fields were all null on the one plot checked (2026-11-21),
+        so their filled-in shape is a guess: a text value is kept as "<label>: <text>", a true
+        flag as the label, a list as its texts; `features` entries are kept as they are."""
+        out: list[str] = []
+        for key, label in PLOT_UTILITY_FIELDS:
+            value = details.get(key)
+            if isinstance(value, bool):
+                if value:
+                    out.append(label)
+            elif isinstance(value, str) and value.strip():
+                out.append(f"{label}: {value.strip()}")
+            elif isinstance(value, list):
+                out.extend(f"{label}: {v}" for v in value if isinstance(v, str) and v.strip())
+        out.extend(f for f in details.get("features") or [] if isinstance(f, str) and f.strip())
+        return out
+
+    @staticmethod
+    def _set_point(item: ListingItem, location: dict, address: str) -> None:
+        """The portal's own pin, and how exact it is. With no street the pin is the town
+        (about 450 m from Kretinga's centre on the saved house page), so say so rather than
+        let the geocoder pipeline call it exact."""
+        point = lt_point(location.get("coordinates"))
+        if not point:
+            return
+        item["latitude"], item["longitude"] = point
+        has_street = bool(location.get("street")) or any(
+            part.strip().lower().endswith(STREET_SUFFIXES) for part in address.split(",")
+        )
+        item["location_precision"] = "street" if has_street else "city"
 
     def _address(self, title: str, location: dict) -> str:
         """Address for the geocoder: the title's place part, plus the street if it is only in
