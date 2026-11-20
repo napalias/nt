@@ -173,10 +173,12 @@ def _mark_out(mark: ListingMark) -> MarkOut:
 
 @router.put("/listings/{listing_id}/mark", response={200: MarkOut, 404: ErrorOut, 422: ErrorOut})
 def put_mark(request, listing_id: int, payload: MarkIn):
-    """Partial: only the fields sent change. The mark row is made on first use."""
+    """Partial: only the fields sent change. The mark row is made on first use. The change
+    goes to every listing of the same property (cross-source duplicates), because the feed
+    shows them as one row."""
     listing = get_object_or_404(Listing, pk=listing_id)
     sent = payload.model_fields_set
-    mark = services.apply_mark(
+    mark = services.apply_mark_to_property(
         listing,
         is_favourite=payload.is_favourite if "is_favourite" in sent else None,
         note=payload.note if "note" in sent else None,

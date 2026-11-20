@@ -9,7 +9,8 @@ has no "empty" state. A field typed `X | None = None` may be sent as null to cle
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from enum import Enum
+from typing import Annotated, Any
 
 from django.conf import settings
 from ninja import Field, Schema
@@ -171,3 +172,174 @@ class SeenOut(Schema):
     marked: int = Field(description="Ads marked seen by this call")
     already_seen: int = Field(description="Known ads that were seen before")
     unknown: int = Field(description="Ids with no listing, ignored")
+
+
+# --- The listing feed (/api/listings/) ---
+
+NonNegative = Annotated[float, Field(ge=0)]
+
+
+class FeedView(str, Enum):
+    ALL = "all"
+    NEW = "new"
+    FAVOURITES = "favourites"
+    HIDDEN = "hidden"
+    INACTIVE = "inactive"
+
+
+class FeedSort(str, Enum):
+    NEWEST = "newest"
+    SCORE = "score"
+    PRICE_ASC = "price_asc"
+    PRICE_DESC = "price_desc"
+    PRICE_DROP = "price_drop"
+    DISTANCE = "distance"
+    PLOT_DESC = "plot_desc"
+
+
+class FeedFilters(Schema):
+    """Query parameters shared by the list and the map. Comma-separated lists are strings;
+    an unknown value in one is a 422."""
+
+    view: FeedView = FeedView.ALL
+    show_hidden: bool = Field(default=False, description="Hidden ads in all/new/inactive too")
+    include_inactive: bool = Field(default=False, description="Inactive in all/new/hidden too")
+    min_price: NonNegative | None = None
+    max_price: NonNegative | None = None
+    property_types: str | None = Field(default=None, description="Comma-separated: house,plot")
+    min_area_sqm: NonNegative | None = None
+    max_area_sqm: NonNegative | None = None
+    min_plot_ares: NonNegative | None = None
+    max_plot_ares: NonNegative | None = None
+    min_rooms: Annotated[int, Field(ge=0)] | None = None
+    q: Annotated[str, Field(max_length=200)] | None = Field(
+        default=None, description="Words that must all start a word of the ad, any order"
+    )
+    sources: str | None = Field(
+        default=None, description="Comma-separated portals; a property matches if any carries it"
+    )
+    price_dropped: bool = Field(default=False, description="Only ads with a recent price cut")
+    lat: Lat | None = None
+    lng: Lng | None = None
+    radius_m: AreaRadius = settings.DEFAULT_SEARCH_RADIUS_M
+    bbox: str | None = Field(default=None, description="west,south,east,north in degrees")
+    saved_search: int | None = Field(
+        default=None, description="Apply this saved filter; the other parameters narrow it"
+    )
+    max_home_distance_m: Annotated[int, Field(ge=0, le=settings.HOME_DISTANCE_MAX_M)] | None = (
+        Field(default=None, description="Absent: the settings limit; 0: no limit")
+    )
+    sort: FeedSort = FeedSort.NEWEST
+
+
+class FeedPageParams(FeedFilters):
+    page: Annotated[int, Field(ge=1)] = 1
+    page_size: Annotated[int, Field(ge=1, le=settings.FEED_MAX_PAGE_SIZE)] = settings.FEED_PAGE_SIZE
+
+
+class FeedSourceOut(Schema):
+    listing_id: int
+    source: str
+    source_label: str = Field(description="From the source registry; the raw name if unknown")
+    source_url: str
+    price: float | None
+    first_seen_at: datetime
+    last_seen_at: datetime
+    is_active: bool
+
+
+class PriceDropOut(Schema):
+    previous_price: float
+    price: float
+    amount: float
+    percent: float = Field(description="Drop as a percentage of the previous price, 1 decimal")
+    changed_at: datetime
+
+
+class FeedListingOut(Schema):
+    id: int = Field(description="The listing that stands for the property")
+    title: str
+    property_type: str
+    listing_type: str
+    price: float | None
+    currency: str
+    price_per_sqm: float | None
+    area_sqm: float | None
+    plot_area_ares: float | None
+    rooms: int | None
+    year_built: int | None
+    is_new_construction: bool
+    address_raw: str
+    city: str
+    municipality: str
+    lat: float
+    lng: float
+    location_precision: str
+    photo_urls: list[str] = Field(description="The first 5 here; all of them in the detail")
+    photo_count: int
+    first_seen_at: datetime
+    last_seen_at: datetime
+    is_active: bool
+    inactive_since: datetime | None
+    inactive_reason: str
+    sources: list[FeedSourceOut] = Field(description="Every portal carrying it, this one first")
+    price_drop: PriceDropOut | None
+    is_new: bool
+    seen_at: datetime | None = Field(description="Earliest seen mark on any of its listings")
+    is_favourite: bool = Field(description="A favourite on any of its listings")
+    note: str = Field(description="The most recently edited note on any of its listings")
+    keyword_score: float
+    keyword_hits: list[Any] = Field(description="As stored by keyword scoring")
+    is_hidden: bool
+    hidden_by: list[int] = Field(description="Ids of the active disliked locations hiding it")
+    home_distance_m: float | None = Field(description="None while no home point is set")
+
+
+class FeedCountsOut(Schema):
+    all: int
+    new: int
+    favourites: int
+    hidden: int
+    inactive: int
+
+
+class FeedPageOut(Schema):
+    count: int
+    page: int
+    page_size: int
+    pages: int
+    results: list[FeedListingOut]
+    counts: FeedCountsOut = Field(description="What each view tab returns under these filters")
+    previous_visit_at: datetime | None
+
+
+class MapPointOut(Schema):
+    id: int
+    lat: float
+    lng: float
+    price: float | None
+    property_type: str
+    title: str
+    is_new: bool
+    is_favourite: bool
+    is_hidden: bool
+    is_active: bool
+    price_dropped: bool
+    location_precision: str
+
+
+class MapOut(Schema):
+    points: list[MapPointOut]
+    truncated: bool = Field(description="True when more ads matched than `limit`")
+    limit: int
+
+
+class PriceHistoryOut(Schema):
+    old_price: float | None
+    new_price: float | None
+    changed_at: datetime
+
+
+class FeedListingDetailOut(FeedListingOut):
+    description: str
+    price_history: list[PriceHistoryOut] = Field(description="Newest first")

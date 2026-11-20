@@ -22,6 +22,7 @@ from apps.cadastre.models import CadastralPlot, HeritageObject, SpecialLandUseCo
 from apps.developers.models import Developer
 from apps.listings.models import ExcludedListing, Listing
 from apps.permits.models import BuildingPermit
+from apps.personal.feed import match_count
 from apps.personal.schemas import AreaRadius, ErrorOut, HomeDistance, Lat, Lng
 from apps.planning.models import PlanningDocument
 from apps.search.models import SavedSearch
@@ -283,6 +284,9 @@ class SavedSearchOut(Schema):
     created_at: datetime
     updated_at: datetime
     last_notified_at: datetime
+    match_count: int = Field(
+        description="Ads GET /api/listings/?saved_search=<id> lists now (the 'all' view)"
+    )
 
 
 _SAVED_SEARCH_DECIMALS = frozenset(
@@ -396,6 +400,8 @@ def _saved_search_to_out(search: SavedSearch) -> SavedSearchOut:
         created_at=search.created_at,
         updated_at=search.updated_at,
         last_notified_at=search.last_notified_at,
+        # A few queries per filter; there are a handful of filters, not hundreds.
+        match_count=match_count(search),
     )
 
 

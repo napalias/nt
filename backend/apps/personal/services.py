@@ -28,6 +28,7 @@ from django.utils import timezone
 
 from apps.listings.models import Listing
 from apps.personal.models import DislikedLocation, ListingMark, UserSettings
+from apps.personal.queries import sources_for
 
 
 @dataclass(frozen=True)
@@ -162,6 +163,28 @@ def apply_mark(
         if changed:
             mark.save()
     return mark
+
+
+def apply_mark_to_property(
+    listing: Listing,
+    *,
+    is_favourite: bool | None,
+    note: str | None,
+    seen: bool | None,
+    now: datetime | None = None,
+) -> ListingMark:
+    """Apply a mark change to the listing and every listing clustered with it.
+
+    The feed shows one row per property and reads its marks from all of its listings
+    (favourite if any is), so an unfavourite or a cleared note must reach all of them, or
+    the row would keep showing the old value. Returns the given listing's mark."""
+    now = now or timezone.now()
+    with transaction.atomic():
+        members = sources_for([listing])[listing.pk]
+        for member in members:
+            if member.pk != listing.pk:
+                apply_mark(member, is_favourite=is_favourite, note=note, seen=seen, now=now)
+        return apply_mark(listing, is_favourite=is_favourite, note=note, seen=seen, now=now)
 
 
 @dataclass(frozen=True)
