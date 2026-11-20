@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
@@ -87,7 +88,7 @@ def _decimal(value: Any) -> Decimal | None:
         raise ValueError(f"Not a decimal value: {value!r}") from exc
 
 
-def _sighting(fields: Mapping[str, Any], now) -> dict[str, Any]:
+def _sighting(fields: Mapping[str, Any], now: datetime) -> dict[str, Any]:
     """What every sighting writes, changed or not."""
     return {
         "last_seen_at": now,
@@ -135,7 +136,13 @@ def _run(run_id: int | None) -> ScrapeRun | None:
     return ScrapeRun.objects.filter(pk=run_id).first()
 
 
-def _record_price(listing: Listing, old, new, now, run_id: int | None) -> PriceChange:
+def _record_price(
+    listing: Listing,
+    old: Decimal | None,
+    new: Decimal | None,
+    now: datetime,
+    run_id: int | None,
+) -> PriceChange:
     return PriceChange.objects.create(
         listing=listing,
         old_price=old,

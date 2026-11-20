@@ -87,8 +87,15 @@ _NUMBER_TOKEN = re.compile(r"\d(?:[\d.,]|\s(?=\d))*")
 _GROUPS_TAIL = re.compile(r"^\d{3}(?:[.,]\d+)?$")
 
 
-def _quantize(value: Decimal) -> Decimal:
-    return value.quantize(_TWO_PLACES, rounding=ROUND_HALF_UP)
+def _quantize(value: Decimal) -> Decimal | None:
+    """Two decimal places, or None for NaN, infinity and numbers too long to hold that way
+    (more than the 28 digits Decimal works with by default)."""
+    if not value.is_finite():
+        return None
+    try:
+        return value.quantize(_TWO_PLACES, rounding=ROUND_HALF_UP)
+    except InvalidOperation:
+        return None
 
 
 def _join_space_groups(token: str) -> str:
@@ -158,10 +165,7 @@ def parse_number(value: object, *, ambiguous: Ambiguous = "thousands") -> Decima
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, Decimal)):
-        try:
-            return _quantize(Decimal(value))
-        except InvalidOperation:  # Decimal NaN / infinity
-            return None
+        return _quantize(Decimal(value))
     if isinstance(value, float):
         if not math.isfinite(value):
             return None

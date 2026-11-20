@@ -105,6 +105,11 @@ class TestParseNumber:
     def test_space_groups_that_are_not_thousands_keep_the_first_number(self):
         assert parse_number("95000 2") == Decimal("95000")
 
+    @pytest.mark.parametrize("raw", [10**40, 1e300, "9" * 40, Decimal("NaN"), Decimal("Infinity")])
+    def test_numbers_too_long_to_hold_are_none_not_an_error(self, raw):
+        assert parse_number(raw) is None
+        assert parse_price(raw) is None
+
 
 class TestParseArea:
     @pytest.mark.parametrize(
