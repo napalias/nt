@@ -185,7 +185,7 @@
 				});
 
 				map.on('error', (e) => {
-					const sourceId = (e as { sourceId?: string }).sourceId;
+					const sourceId = (e as unknown as { sourceId?: string }).sourceId;
 					if (sourceId === 'osm') tilesFailed = true;
 				});
 				map.on('sourcedata', (e) => {
