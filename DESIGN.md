@@ -1,0 +1,74 @@
+# Design system
+
+Law for every page. Product context is in `PRODUCT.md`. Everything here is built: tokens in `frontend/tailwind.config.js` and `frontend/src/app.css`, primitives in `frontend/src/lib/ui/` (import `from '$lib/ui'`), every one shown in its states on the `/ui` route. If a primitive is missing, add it there and to `/ui`; do not style one-offs in a page.
+
+Mode: Operate (a tool used daily to triage). Familiar over clever. Light theme only. Restrained colour: neutrals plus one blue.
+
+## Rules
+
+Do:
+- One primary (`variant="primary"`) Button per screen, in `PageHeader` actions or the form's footer. Everything else is `secondary` or `quiet`.
+- Use semantic colours (`bg-surface`, `bg-canvas`, `border-line`, `text-ink`, `text-ink-muted`, `text-ink-subtle`, `brand-*`, `status-*`), never raw `gray-*`, `blue-*` or hex in new code.
+- Show every failed load with `ErrorNotice` plus a retry. Never swallow an error into an empty list. Show loading with `Skeleton` shaped like the content.
+- Put view/filter state in the URL (`SegmentedControl param="view"`).
+- Stick header-like and footer-like bars with `top-header` / `ActionBar`; content scrolls under them.
+- Text in Lithuanian; use `format.ts` for prices, areas, plots, distances, dates and `plural`.
+
+Don't:
+- No cards inside cards, no boxes around things that need no box, no hover fills on non-interactive things, no decorative icons (an icon must add meaning), no gradients, no coloured side borders, no shadows on cards (shadows are for overlays only).
+- No modal when an inline control will do. Dialogs are for confirmations and the note editor.
+- No new fonts, no CDN, no component library.
+- No second copy of a status colour: a status is always the same `Badge tone`.
+
+## Tokens
+
+Colour (Tailwind names):
+- Neutral `gray-50..950` (cool grey). Roles: `canvas` page background (#f7f8fa), `surface` white (cards, header, inputs), `line` borders (#e3e6ec; `line-strong` #cdd2db on controls), `ink` text (#151a24), `ink-muted` secondary (#4f5667), `ink-subtle` hints (#6b7385, the lightest allowed for text, 4.7:1).
+- Brand `brand-50..900` (blue, `brand-600` #2a58c4): primary buttons, selection, links, focus. The legacy `blue-*` and `gray-*` utilities map onto these scales on purpose.
+- Status, each with `DEFAULT` (text/icon), `soft` (fill), `line` (ring), all 4.5:1 or better: `status-new` blue, `status-drop` green (price drop), `status-inactive` grey (ad gone), `status-hidden` muted violet, `status-favourite` gold, `status-warning` orange, `status-error` red, `status-success` green. Use through `Badge tone` or `bg-status-x-soft text-status-x ring-status-x-line`.
+
+Type: system font stack (`font-sans`), Tailwind's scale used by role. `text-2xl semibold tracking-tight` page title (PageHeader), `text-lg semibold` section title, `text-base` reading text, `text-sm` body, controls and lists (the default for UI), `text-xs` captions and badges. Numbers that are compared use `tabular-nums`. Body copy max `max-w-prose`.
+
+Spacing: Tailwind 4 px steps. Gaps 2 / 3 / 4 between related things, 6 / 8 between sections, `py-5 sm:py-6` page header, card padding `p-4 sm:p-5`. Page column: `.page-container` (max 72 rem, `px-4 sm:px-6`). Header height token `h-header` / `top-header` (3.5 rem).
+
+Radii: `rounded-control` 8 px (buttons, inputs, selects, menu items), `rounded-card` 12 px (cards, dialogs, toasts), `rounded-full` (badges, chips). Shadows: `shadow-raised` (the active segment, switch knob), `shadow-overlay` (menus, dialogs, toasts). Focus: one global ring, 2 px `brand-500` outline with 2 px offset on `:focus-visible`; do not restyle it. Motion: 150 ms colour transitions only; reduced motion is honoured.
+
+Controls are 40 px tall (`md`), 32 px (`sm`, dense toolbars only). Touch targets stay at 40 px.
+
+## Shell (`routes/+layout.svelte`)
+
+Sticky header, 56 px: brand "NT Paieška" ("NT" on a phone), primary nav Skelbimai `/listings`, Žemėlapis `/map`, Filtrai `/filters` (active = ink text plus 2 px brand underline), then `AttentionIndicator`, then "Daugiau" (a menu button on a phone) holding Nemėgstamos vietos, Raktažodžiai, Nuskaitymai, Nustatymai and the legacy pages. `/search` hides the header (full-screen map). Pages render inside `<div id="content">`; do not add another `<main>` wrapper in new pages beyond one per page.
+
+Needs-attention indicator: set `attention.count` (from `$lib/ui`) and the header shows a warning pill linking to `attention.href` (`/scans`). It renders nothing at 0.
+
+Page skeleton:
+
+```svelte
+<PageHeader title="Skelbimai" description="..."> {#snippet actions()}<Button variant="primary">...</Button>{/snippet} </PageHeader>
+<div class="page-container pb-12"> ...content... </div>
+```
+
+Sticky toolbar under the header (filters, view switch): `<ActionBar position="top">`. Sticky save/bulk bar: `<ActionBar>` (bottom).
+
+## Primitives (`$lib/ui`)
+
+- `Button` variant `primary|secondary|quiet|danger`, size `md|sm`, `loading`, `disabled`, `icon`, `href` (renders a link), `block`, `type`, `onclick`.
+- `Badge` tone `neutral|new|drop|inactive|hidden|favourite|warning|error|success`, `icon`.
+- `Chip` bindable `pressed`, `count`, `disabled`, `onclick` (toggle chip, `aria-pressed`).
+- `SegmentedControl` `options` (`{value,label,count?}`), `label`, bindable `value`, or URL mode `param` + `defaultValue` (options are links; keeps other query params, drops `page`), `onchange`.
+- `Field` `label`, `hint`, `error`, `required`; its child snippet gets `a` to spread onto the control: `{#snippet children(a)}<TextInput {...a} bind:value />{/snippet}`.
+- `TextInput` bindable `value`, `invalid`, any input attribute. `NumberInput` bindable `value: number|null`, `unit` ("€", "m²", "a", "km"), `min`, `max`, `step`, `invalid`. `Select` `options` (`{value,label,disabled?}`), bindable `value`, `placeholder`, `invalid`.
+- `Checkbox` bindable `checked`, `label`, `description`. `Switch` bindable `checked`, `label`, `description`, `disabled`, `onchange`.
+- `Card` `as`, `padding` `md|none`, `muted` (inactive or hidden items).
+- `PageHeader` `title`, `description`, `back` (`{href,label}`), `actions` snippet, `sticky`.
+- `EmptyState` `title`, `description`, `icon`, `actions` snippet.
+- `ErrorNotice` `title`, `error` (any thrown value) or `message`, `onretry` (return the promise; the button spins).
+- `Skeleton` `variant` `line|block|circle`, `width`, `height`, `lines`.
+- `Dialog` bindable `open`, `title`, `description`, `size` `md|lg`, `onclose`, children, `actions` snippet (bottom sheet on a phone). `ConfirmDialog` bindable `open`, `title`, `message`, `confirmLabel`, `cancelLabel`, `tone` `primary|danger`, `onconfirm` (async; a throw shows an error inside and keeps it open).
+- `toast.show|success|error(message, { actionLabel, onaction, duration })` from `$lib/ui`; `<Toaster/>` is mounted in the layout. Use an `actionLabel: 'Atšaukti'` toast for undo.
+- `ActionBar` `position` `bottom|top`. `Icon` `name`, `size`, `filled`, `label`. `AttentionIndicator` (layout only).
+- Helpers: `cx`, `formatPrice`, `formatNumber`, `formatArea`, `formatPlot`, `formatDistance`, `formatDate`, `formatRelativeDate`, `plural`. API: `lib/api/http.ts` `getJson`, `sendJson`, `buildQuery`, `ApiError`, `errorMessage`.
+
+## Status vocabulary
+
+new = `Naujas` blue; drop = `Kaina krito` green; inactive = `Neaktualus` grey and the card uses `muted`; hidden = `Paslėptas` violet with `eye-off`; favourite = `Mėgstamas` gold with a filled `star`; warning = orange; error = red. Do not invent other colours for these meanings.
