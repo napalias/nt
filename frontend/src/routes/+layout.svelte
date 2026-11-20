@@ -1,39 +1,163 @@
 <script lang="ts">
-    import '../app.css';
-    import { page } from '$app/stores';
-    let { children } = $props();
+	import '../app.css';
+	import { page } from '$app/stores';
+	import { AttentionIndicator, Icon, Toaster, cx } from '$lib/ui';
 
-    let isSearchPage = $derived($page.url.pathname === '/search');
+	let { children } = $props();
 
-    const navLinks = [
-        { href: '/', label: 'Pradžia' },
-        { href: '/finder', label: 'Atranka' },
-        { href: '/search', label: 'Paieška' },
-        { href: '/searches', label: 'Paieškos' },
-        { href: '/preferences', label: 'Prioritetai' },
-        { href: '/scans', label: 'Nuskaitymai' }
-    ];
+	// /search is a full-screen map with its own controls: no app header there.
+	const isSearchPage = $derived($page.url.pathname === '/search');
+
+	// Primary: what the owner uses every visit.
+	const primary = [
+		{ href: '/listings', label: 'Skelbimai' },
+		{ href: '/map', label: 'Žemėlapis' },
+		{ href: '/filters', label: 'Filtrai' }
+	];
+
+	// Secondary: setup and upkeep, kept quiet behind "Daugiau".
+	const secondary = [
+		{
+			heading: 'Nustatymai ir duomenys',
+			links: [
+				{ href: '/locations', label: 'Nemėgstamos vietos' },
+				{ href: '/keywords', label: 'Raktažodžiai' },
+				{ href: '/scans', label: 'Nuskaitymai' },
+				{ href: '/settings', label: 'Nustatymai' }
+			]
+		},
+		{
+			heading: 'Ankstesni puslapiai',
+			links: [
+				{ href: '/', label: 'Pradžia' },
+				{ href: '/finder', label: 'Atranka' },
+				{ href: '/search', label: 'Paieška' },
+				{ href: '/searches', label: 'Paieškos' },
+				{ href: '/preferences', label: 'Prioritetai' }
+			]
+		}
+	];
+
+	let menuOpen = $state(false);
+	let menuRoot = $state<HTMLElement>();
+
+	function isActive(href: string): boolean {
+		const path = $page.url.pathname;
+		return href === '/' ? path === '/' : path === href || path.startsWith(href + '/');
+	}
+
+	// "Daugiau" is highlighted when the current page lives inside it.
+	const secondaryActive = $derived(
+		secondary.some((group) => group.links.some((link) => isActive(link.href)))
+	);
+
+	// Close the menu after navigating.
+	$effect(() => {
+		$page.url.pathname;
+		menuOpen = false;
+	});
+
+	function onWindowClick(event: MouseEvent) {
+		if (menuOpen && menuRoot && !menuRoot.contains(event.target as Node)) menuOpen = false;
+	}
+
+	function onWindowKeydown(event: KeyboardEvent) {
+		if (event.key === 'Escape' && menuOpen) {
+			menuOpen = false;
+			menuRoot?.querySelector('button')?.focus();
+		}
+	}
 </script>
 
+<svelte:window onclick={onWindowClick} onkeydown={onWindowKeydown} />
+
 {#if !isSearchPage}
-    <nav class="border-b border-gray-200 bg-white shadow-sm">
-        <div class="mx-auto flex max-w-5xl items-center gap-6 px-4 py-3">
-            <a href="/" class="flex-shrink-0 text-lg font-bold text-gray-900">NT Paieška</a>
-            <div class="flex items-center gap-1">
-                {#each navLinks as link}
-                    <a
-                        href={link.href}
-                        class="rounded-md px-3 py-1.5 text-sm font-medium transition
-                            {$page.url.pathname === link.href
-                                ? 'bg-blue-50 text-blue-700'
-                                : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'}"
-                    >
-                        {link.label}
-                    </a>
-                {/each}
-            </div>
-        </div>
-    </nav>
+	<a
+		href="#content"
+		class="sr-only z-50 rounded-control bg-surface px-3 py-2 text-sm font-medium text-ink shadow-overlay focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+	>
+		Pereiti prie turinio
+	</a>
+
+	<header class="sticky top-0 z-40 h-header border-b border-line bg-surface">
+		<div class="page-container flex h-full items-center gap-3 sm:gap-6">
+			<a href="/listings" class="shrink-0 text-base font-semibold tracking-tight text-ink">
+				NT<span class="hidden sm:inline">&nbsp;Paieška</span>
+			</a>
+
+			<nav aria-label="Pagrindinė" class="flex h-full min-w-0 flex-1 items-stretch gap-0.5 sm:gap-1">
+				{#each primary as link (link.href)}
+					<a
+						href={link.href}
+						aria-current={isActive(link.href) ? 'page' : undefined}
+						class={cx(
+							'relative inline-flex items-center px-2.5 text-sm font-medium transition-colors duration-150 sm:px-3',
+							isActive(link.href) ? 'text-ink' : 'text-ink-muted hover:text-ink'
+						)}
+					>
+						{link.label}
+						{#if isActive(link.href)}
+							<span class="absolute inset-x-2.5 bottom-0 h-0.5 rounded-full bg-brand-600 sm:inset-x-3"></span>
+						{/if}
+					</a>
+				{/each}
+			</nav>
+
+			<!-- Slot for the small "needs attention" indicator. It renders nothing until
+			     `attention.count` (lib/ui/attention.svelte.ts) is above 0. -->
+			<AttentionIndicator />
+
+			<div bind:this={menuRoot} class="sm:relative">
+				<button
+					type="button"
+					aria-expanded={menuOpen}
+					aria-controls="more-nav"
+					aria-label="Daugiau"
+					onclick={() => (menuOpen = !menuOpen)}
+					class={cx(
+						'inline-flex h-9 items-center gap-1 rounded-control px-2.5 text-sm font-medium hover:bg-gray-100 hover:text-ink',
+						secondaryActive || menuOpen ? 'text-ink' : 'text-ink-muted'
+					)}
+				>
+					<span class="hidden sm:inline">Daugiau</span>
+					<Icon name="menu" size={18} class="sm:hidden" />
+					<Icon name="chevron-down" class="hidden sm:block" />
+				</button>
+
+				{#if menuOpen}
+					<nav
+						id="more-nav"
+						aria-label="Daugiau"
+						class="absolute inset-x-0 top-header z-50 max-h-[calc(100dvh-var(--header-h))] overflow-y-auto border-b border-line bg-surface p-3 shadow-overlay sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:max-h-[80dvh] sm:w-64 sm:rounded-card sm:border"
+					>
+						{#each secondary as group, i (group.heading)}
+							<p class={cx('px-3 pb-1 text-xs font-medium text-ink-subtle', i > 0 && 'mt-3 border-t border-line pt-3')}>
+								{group.heading}
+							</p>
+							{#each group.links as link (link.href)}
+								<a
+									href={link.href}
+									aria-current={isActive(link.href) ? 'page' : undefined}
+									class={cx(
+										'flex h-10 items-center rounded-control px-3 text-sm',
+										isActive(link.href)
+											? 'bg-brand-50 font-medium text-brand-800'
+											: 'text-ink-muted hover:bg-gray-100 hover:text-ink'
+									)}
+								>
+									{link.label}
+								</a>
+							{/each}
+						{/each}
+					</nav>
+				{/if}
+			</div>
+		</div>
+	</header>
 {/if}
 
-{@render children()}
+<div id="content">
+	{@render children()}
+</div>
+
+<Toaster />

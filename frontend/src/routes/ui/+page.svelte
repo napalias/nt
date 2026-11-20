@@ -1,0 +1,442 @@
+<script lang="ts">
+	// Kitchen sink: every token and primitive in its states. Not linked from the nav.
+	// Open /ui to check the design system by eye; add a primitive here when you add one.
+	import {
+		ActionBar,
+		Badge,
+		Button,
+		Card,
+		Checkbox,
+		Chip,
+		ConfirmDialog,
+		Dialog,
+		EmptyState,
+		ErrorNotice,
+		Field,
+		Icon,
+		NumberInput,
+		PageHeader,
+		SegmentedControl,
+		Select,
+		Skeleton,
+		Switch,
+		TextInput,
+		attention,
+		formatArea,
+		formatDate,
+		formatDistance,
+		formatPlot,
+		formatPrice,
+		formatRelativeDate,
+		plural,
+		toast
+	} from '$lib/ui';
+	import { iconNames } from '$lib/ui/Icon.svelte';
+	import type { BadgeTone } from '$lib/ui';
+
+	const neutral = ['50', '100', '200', '300', '400', '500', '600', '700', '800', '900'];
+	const neutralBg: Record<string, string> = {
+		'50': 'bg-gray-50', '100': 'bg-gray-100', '200': 'bg-gray-200', '300': 'bg-gray-300', '400': 'bg-gray-400',
+		'500': 'bg-gray-500', '600': 'bg-gray-600', '700': 'bg-gray-700', '800': 'bg-gray-800', '900': 'bg-gray-900'
+	};
+	const brandBg: Record<string, string> = {
+		'50': 'bg-brand-50', '100': 'bg-brand-100', '200': 'bg-brand-200', '300': 'bg-brand-300', '400': 'bg-brand-400',
+		'500': 'bg-brand-500', '600': 'bg-brand-600', '700': 'bg-brand-700', '800': 'bg-brand-800', '900': 'bg-brand-900'
+	};
+	const tones: { tone: BadgeTone; label: string; use: string }[] = [
+		{ tone: 'new', label: 'Naujas', use: 'new ad since last visit' },
+		{ tone: 'drop', label: 'Kaina krito', use: 'price drop' },
+		{ tone: 'inactive', label: 'Neaktualus', use: 'ad is gone from the source' },
+		{ tone: 'hidden', label: 'Paslėptas', use: 'hidden by the owner' },
+		{ tone: 'favourite', label: 'Mėgstamas', use: 'favourite' },
+		{ tone: 'warning', label: 'Dėmesio', use: 'needs a look' },
+		{ tone: 'error', label: 'Klaida', use: 'failed' },
+		{ tone: 'success', label: 'Sėkminga', use: 'worked' },
+		{ tone: 'neutral', label: 'Aruodas', use: 'plain label (source, type)' }
+	];
+	const toneChip: Record<string, string> = {
+		new: 'bg-status-new-soft border-status-new-line',
+		drop: 'bg-status-drop-soft border-status-drop-line',
+		inactive: 'bg-status-inactive-soft border-status-inactive-line',
+		hidden: 'bg-status-hidden-soft border-status-hidden-line',
+		favourite: 'bg-status-favourite-soft border-status-favourite-line',
+		warning: 'bg-status-warning-soft border-status-warning-line',
+		error: 'bg-status-error-soft border-status-error-line',
+		success: 'bg-status-success-soft border-status-success-line',
+		neutral: 'bg-gray-100 border-line'
+	};
+
+	// Demo state
+	let view = $state('all');
+	let chipA = $state(true);
+	let chipB = $state(false);
+	let text = $state('Kretinga');
+	let emptyText = $state('');
+	let price = $state<number | null>(150000);
+	let plot = $state<number | null>(null);
+	let kind = $state('');
+	let agree = $state(true);
+	let notes = $state(false);
+	let showHidden = $state(false);
+	let dialogOpen = $state(false);
+	let confirmOpen = $state(false);
+	let dangerOpen = $state(false);
+	let saving = $state(false);
+	let attempts = $state(0);
+
+	const views = [
+		{ value: 'all', label: 'Visi', count: 128 },
+		{ value: 'new', label: 'Nauji', count: 12 },
+		{ value: 'fav', label: 'Mėgstami', count: 3 },
+		{ value: 'hidden', label: 'Paslėpti', count: 41 }
+	];
+	const kinds = [
+		{ value: 'house', label: 'Namas' },
+		{ value: 'plot', label: 'Sklypas' },
+		{ value: 'farm', label: 'Sodyba', disabled: true }
+	];
+
+	async function fakeSave() {
+		saving = true;
+		await new Promise((r) => setTimeout(r, 1200));
+		saving = false;
+		toast.success('Išsaugota');
+	}
+
+	// ErrorNotice retry: fails twice, then the "load" works.
+	async function retry() {
+		attempts += 1;
+		await new Promise((r) => setTimeout(r, 700));
+		if (attempts < 3) throw new Error('still failing');
+		toast.success('Pavyko užkrauti');
+	}
+
+	const now = new Date();
+	const ago = (ms: number) => new Date(now.getTime() - ms);
+	const MIN = 60_000;
+	const HOUR = 60 * MIN;
+	const DAY = 24 * HOUR;
+</script>
+
+<svelte:head>
+	<title>UI — NT Paieška</title>
+</svelte:head>
+
+<PageHeader
+	title="Dizaino sistema"
+	description="Visi komponentai ir žetonai būsenomis. Vidinis puslapis, neįtrauktas į meniu."
+>
+	{#snippet actions()}
+		<Button variant="primary" onclick={() => toast.show('Pavyzdinis pranešimas')}>Pagrindinis veiksmas</Button>
+	{/snippet}
+</PageHeader>
+
+<div class="page-container flex flex-col gap-12 pb-24 pt-2">
+	<!-- Colour -->
+	<section class="flex flex-col gap-4" aria-labelledby="colour">
+		<h2 id="colour" class="text-lg font-semibold">Spalvos</h2>
+		<div class="grid gap-4 sm:grid-cols-2">
+			<div>
+				<p class="mb-2 text-sm font-medium">Neutral (gray)</p>
+				<div class="flex overflow-hidden rounded-control border border-line">
+					{#each neutral as step}
+						<div class="flex h-14 flex-1 items-end p-1 text-[10px] {neutralBg[step]} {Number(step) >= 500 ? 'text-white' : 'text-ink'}">{step}</div>
+					{/each}
+				</div>
+			</div>
+			<div>
+				<p class="mb-2 text-sm font-medium">Brand (blue)</p>
+				<div class="flex overflow-hidden rounded-control border border-line">
+					{#each neutral as step}
+						<div class="flex h-14 flex-1 items-end p-1 text-[10px] {brandBg[step]} {Number(step) >= 500 ? 'text-white' : 'text-ink'}">{step}</div>
+					{/each}
+				</div>
+			</div>
+		</div>
+		<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+			<div class="rounded-control border border-line bg-canvas p-3 text-sm">canvas<br /><span class="text-xs text-ink-subtle">page background</span></div>
+			<div class="rounded-control border border-line bg-surface p-3 text-sm">surface<br /><span class="text-xs text-ink-subtle">cards, header, inputs</span></div>
+			<div class="rounded-control border-2 border-line p-3 text-sm">line<br /><span class="text-xs text-ink-subtle">borders</span></div>
+			<div class="rounded-control border-2 border-line-strong p-3 text-sm">line-strong<br /><span class="text-xs text-ink-subtle">control borders</span></div>
+			<div class="rounded-control border border-line p-3 text-sm"><span class="text-ink">ink</span> · <span class="text-ink-muted">muted</span> · <span class="text-ink-subtle">subtle</span></div>
+		</div>
+		<div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+			{#each tones as t}
+				<div class="flex items-center gap-3 rounded-control border p-2.5 {toneChip[t.tone]}">
+					<Badge tone={t.tone}>{t.label}</Badge>
+					<span class="text-xs text-ink-muted">status-{t.tone === 'neutral' ? 'neutral (gray)' : t.tone} · {t.use}</span>
+				</div>
+			{/each}
+		</div>
+	</section>
+
+	<!-- Type -->
+	<section class="flex flex-col gap-3" aria-labelledby="type">
+		<h2 id="type" class="text-lg font-semibold">Tipografija</h2>
+		<Card class="flex flex-col gap-3">
+			<p class="text-2xl font-semibold tracking-tight">text-2xl semibold: Puslapio antraštė</p>
+			<p class="text-lg font-semibold">text-lg semibold: Skyriaus antraštė</p>
+			<p class="text-base">text-base: Skaitomas tekstas, aprašymai, pastabos. Ąčęėįšųūž ĄČĘĖĮŠŲŪŽ.</p>
+			<p class="text-sm">text-sm: Valdikliai, lentelės, sąrašai, pagrindinis sąsajos tekstas.</p>
+			<p class="text-sm text-ink-muted">text-sm ink-muted: antrinis tekstas.</p>
+			<p class="text-xs text-ink-subtle">text-xs ink-subtle: antraštės, ženklai, pagalbinis tekstas.</p>
+			<p class="text-sm tabular-nums">tabular-nums: 1 111 € · 8 888 € · 125 000 €</p>
+		</Card>
+	</section>
+
+	<!-- Shape -->
+	<section class="flex flex-col gap-3" aria-labelledby="shape">
+		<h2 id="shape" class="text-lg font-semibold">Kampai, šešėliai, fokusas</h2>
+		<div class="flex flex-wrap gap-4">
+			<div class="flex h-16 w-32 items-center justify-center rounded-control border border-line-strong bg-surface text-xs">rounded-control</div>
+			<div class="flex h-16 w-32 items-center justify-center rounded-card border border-line bg-surface text-xs">rounded-card</div>
+			<div class="flex h-16 w-32 items-center justify-center rounded-full border border-line bg-surface text-xs">rounded-full</div>
+			<div class="flex h-16 w-32 items-center justify-center rounded-control bg-surface text-xs shadow-raised">shadow-raised</div>
+			<div class="flex h-16 w-32 items-center justify-center rounded-card bg-surface text-xs shadow-overlay">shadow-overlay</div>
+			<button type="button" class="h-16 w-32 rounded-control border border-line-strong bg-surface text-xs">Tab čia: fokuso žiedas</button>
+		</div>
+	</section>
+
+	<!-- Buttons -->
+	<section class="flex flex-col gap-3" aria-labelledby="buttons">
+		<h2 id="buttons" class="text-lg font-semibold">Mygtukai</h2>
+		<Card class="flex flex-col gap-4">
+			<div class="flex flex-wrap items-center gap-3">
+				<Button variant="primary">Pagrindinis</Button>
+				<Button variant="secondary">Antrinis</Button>
+				<Button variant="quiet">Tylus</Button>
+				<Button variant="danger">Pavojingas</Button>
+				<Button variant="primary" icon="plus">Su ikona</Button>
+				<Button variant="secondary" href="/scans" icon="external-link">Nuoroda</Button>
+			</div>
+			<div class="flex flex-wrap items-center gap-3">
+				<Button variant="primary" disabled>Išjungtas</Button>
+				<Button variant="secondary" disabled>Išjungtas</Button>
+				<Button variant="quiet" disabled>Išjungtas</Button>
+				<Button variant="primary" loading={saving} onclick={fakeSave}>{saving ? 'Saugoma' : 'Išsaugoti (spustelėkite)'}</Button>
+				<Button variant="secondary" loading>Kraunama</Button>
+			</div>
+			<div class="flex flex-wrap items-center gap-3">
+				<Button size="sm" variant="primary">sm pagrindinis</Button>
+				<Button size="sm">sm antrinis</Button>
+				<Button size="sm" variant="quiet">sm tylus</Button>
+				<Button size="sm" variant="danger">sm pavojingas</Button>
+			</div>
+			<Button block variant="primary" class="sm:hidden">block (tik telefone)</Button>
+		</Card>
+	</section>
+
+	<!-- Badges & chips -->
+	<section class="flex flex-col gap-3" aria-labelledby="badges">
+		<h2 id="badges" class="text-lg font-semibold">Ženklai, žetonai, rodiniai</h2>
+		<Card class="flex flex-col gap-5">
+			<div class="flex flex-wrap items-center gap-2">
+				{#each tones as t}<Badge tone={t.tone}>{t.label}</Badge>{/each}
+				<Badge tone="favourite" icon="star">Mėgstamas</Badge>
+				<Badge tone="hidden" icon="eye-off">Paslėptas</Badge>
+				<Badge tone="drop">−12 000 €</Badge>
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				<Chip bind:pressed={chipA} count={12}>Nauji</Chip>
+				<Chip bind:pressed={chipB}>Rodyti paslėptus</Chip>
+				<Chip disabled>Išjungtas</Chip>
+			</div>
+			<div class="flex flex-col gap-2">
+				<p class="text-xs text-ink-subtle">SegmentedControl, vidinė būsena (bind:value)</p>
+				<SegmentedControl options={views} label="Skelbimų rodinys" bind:value={view} />
+				<p class="mt-2 text-xs text-ink-subtle">SegmentedControl, URL režimas (?view=...): paspauskite ir pažiūrėkite į adresą</p>
+				<SegmentedControl options={views} label="Skelbimų rodinys, URL" param="view" defaultValue="all" />
+			</div>
+		</Card>
+	</section>
+
+	<!-- Forms -->
+	<section class="flex flex-col gap-3" aria-labelledby="forms">
+		<h2 id="forms" class="text-lg font-semibold">Formos</h2>
+		<Card>
+			<div class="grid gap-5 sm:grid-cols-2">
+				<Field label="Vietovė" hint="Miestas, rajonas ar adresas">
+					{#snippet children(a)}<TextInput {...a} bind:value={text} placeholder="Pvz. Kretinga" />{/snippet}
+				</Field>
+				<Field label="Raktažodis" required error="Įveskite bent vieną raktažodį">
+					{#snippet children(a)}<TextInput {...a} bind:value={emptyText} placeholder="Pvz. ežeras" />{/snippet}
+				</Field>
+				<Field label="Didžiausia kaina">
+					{#snippet children(a)}<NumberInput {...a} bind:value={price} unit="€" min={0} step={1000} />{/snippet}
+				</Field>
+				<Field label="Sklypo plotas nuo" hint="Arais; 100 a = 1 ha">
+					{#snippet children(a)}<NumberInput {...a} bind:value={plot} unit="a" min={0} placeholder="Bet koks" />{/snippet}
+				</Field>
+				<Field label="Atstumas nuo namų" error="Per didelis atstumas">
+					{#snippet children(a)}<NumberInput {...a} value={900} unit="km" />{/snippet}
+				</Field>
+				<Field label="Plotas">
+					{#snippet children(a)}<NumberInput {...a} value={null} unit="m²" disabled />{/snippet}
+				</Field>
+				<Field label="Tipas">
+					{#snippet children(a)}<Select {...a} bind:value={kind} options={kinds} placeholder="Visi tipai" />{/snippet}
+				</Field>
+				<Field label="Tipas (klaida)" error="Pasirinkite tipą">
+					{#snippet children(a)}<Select {...a} value="" options={kinds} placeholder="Pasirinkite" />{/snippet}
+				</Field>
+			</div>
+			<div class="mt-6 flex flex-col gap-4 border-t border-line pt-5">
+				<Checkbox bind:checked={agree} label="Rodyti tik aktualius" description="Slėpti skelbimus, kurių šaltinyje nebėra" />
+				<Checkbox checked={false} label="Neįjungta" />
+				<Checkbox checked disabled label="Išjungta" />
+				<Switch bind:checked={showHidden} label="Rodyti paslėptus" />
+				<Switch bind:checked={notes} label="Pastabos" description="Rodyti mano pastabas kortelėse" />
+				<Switch checked disabled label="Išjungtas jungiklis" />
+			</div>
+		</Card>
+	</section>
+
+	<!-- Feedback -->
+	<section class="flex flex-col gap-3" aria-labelledby="feedback">
+		<h2 id="feedback" class="text-lg font-semibold">Būsenos ir atsiliepimas</h2>
+		<ErrorNotice
+			title="Nepavyko užkrauti skelbimų"
+			error={new Error('Nepavyko susisiekti su serveriu')}
+			onretry={retry}
+		/>
+		<ErrorNotice title="Nepavyko išsaugoti" message="Kaina turi būti teigiama." />
+		<Card class="flex flex-col gap-3">
+			<p class="text-xs text-ink-subtle">Skeleton: tos pačios formos kaip turinys, ne apskritimas viduryje</p>
+			<div class="flex gap-4">
+				<Skeleton variant="block" width="8rem" height="6rem" />
+				<div class="flex flex-1 flex-col gap-2">
+					<Skeleton width="40%" />
+					<Skeleton lines={3} />
+				</div>
+			</div>
+		</Card>
+		<div class="flex flex-wrap gap-2">
+			<Button onclick={() => toast.show('Informacija')}>Toast</Button>
+			<Button onclick={() => toast.success('Išsaugota')}>Toast: pavyko</Button>
+			<Button onclick={() => toast.error('Nepavyko paslėpti vietos')}>Toast: klaida</Button>
+			<Button onclick={() => toast.show('Vieta paslėpta', { actionLabel: 'Atšaukti', onaction: () => toast.success('Atšaukta') })}>Toast su atšaukimu</Button>
+			<Button onclick={() => (attention.count = attention.count ? 0 : 3)}>Antraštės indikatorius</Button>
+		</div>
+		<Card padding="none">
+			<EmptyState title="Nieko nerasta" description="Pakeiskite filtrus arba rodykite paslėptus skelbimus.">
+				{#snippet actions()}<Button>Išvalyti filtrus</Button>{/snippet}
+			</EmptyState>
+		</Card>
+	</section>
+
+	<!-- Overlays -->
+	<section class="flex flex-col gap-3" aria-labelledby="overlays">
+		<h2 id="overlays" class="text-lg font-semibold">Dialogai</h2>
+		<div class="flex flex-wrap gap-2">
+			<Button onclick={() => (dialogOpen = true)}>Dialogas (pastaba)</Button>
+			<Button onclick={() => (confirmOpen = true)}>Patvirtinimas</Button>
+			<Button onclick={() => (dangerOpen = true)}>Patvirtinimas, nepavyksta</Button>
+		</div>
+		<p class="text-xs text-ink-subtle">Telefone dialogas yra apatinis lapas.</p>
+	</section>
+
+	<!-- Cards -->
+	<section class="flex flex-col gap-3" aria-labelledby="cards">
+		<h2 id="cards" class="text-lg font-semibold">Kortelės</h2>
+		<div class="grid gap-3 sm:grid-cols-2">
+			<Card>
+				<div class="flex items-start justify-between gap-3">
+					<div>
+						<p class="font-medium">Sodyba su 1,5 ha sklypu</p>
+						<p class="text-sm text-ink-muted">Kretingos r., Pryšmančių sen.</p>
+					</div>
+					<Badge tone="new">Naujas</Badge>
+				</div>
+				<p class="mt-3 text-lg font-semibold tabular-nums">{formatPrice(139000)}</p>
+			</Card>
+			<Card muted>
+				<div class="flex items-start justify-between gap-3">
+					<div>
+						<p class="font-medium text-ink-muted">Namas Palangoje</p>
+						<p class="text-sm text-ink-subtle">Palangos m.</p>
+					</div>
+					<Badge tone="inactive">Neaktualus</Badge>
+				</div>
+				<p class="mt-3 text-lg font-semibold tabular-nums text-ink-subtle">{formatPrice(210000)}</p>
+			</Card>
+		</div>
+	</section>
+
+	<!-- Format -->
+	<section class="flex flex-col gap-3" aria-labelledby="format">
+		<h2 id="format" class="text-lg font-semibold">Formatavimas (format.ts)</h2>
+		<Card>
+			<dl class="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[14rem_1fr]">
+				<dt class="text-ink-muted">formatPrice(125000)</dt><dd class="tabular-nums">{formatPrice(125000)}</dd>
+				<dt class="text-ink-muted">formatArea(85.5)</dt><dd>{formatArea(85.5)}</dd>
+				<dt class="text-ink-muted">formatPlot(12)</dt><dd>{formatPlot(12)}</dd>
+				<dt class="text-ink-muted">formatPlot(100)</dt><dd>{formatPlot(100)}</dd>
+				<dt class="text-ink-muted">formatPlot(150)</dt><dd>{formatPlot(150)}</dd>
+				<dt class="text-ink-muted">formatDistance(850)</dt><dd>{formatDistance(850)}</dd>
+				<dt class="text-ink-muted">formatDistance(1200)</dt><dd>{formatDistance(1200)}</dd>
+				<dt class="text-ink-muted">formatDistance(12400)</dt><dd>{formatDistance(12400)}</dd>
+				<dt class="text-ink-muted">formatRelativeDate (-30 s, -5 min, -3 val., -2 d., -3 sav.)</dt>
+				<dd>{[30_000, 5 * MIN, 3 * HOUR, 2 * DAY, 21 * DAY, 90 * DAY].map((ms) => formatRelativeDate(ago(ms), now)).join(' · ')}</dd>
+				<dt class="text-ink-muted">formatDate(now)</dt><dd>{formatDate(now)}</dd>
+				<dt class="text-ink-muted">plural(n, skelbimas…)</dt>
+				<dd>{[1, 2, 10, 11, 21, 32].map((n) => `${n} ${plural(n, 'skelbimas', 'skelbimai', 'skelbimų')}`).join(' · ')}</dd>
+				<dt class="text-ink-muted">missing value</dt><dd>“{formatPrice(null)}” “{formatPlot(undefined)}”</dd>
+			</dl>
+		</Card>
+	</section>
+
+	<!-- Icons -->
+	<section class="flex flex-col gap-3" aria-labelledby="icons">
+		<h2 id="icons" class="text-lg font-semibold">Ikonos</h2>
+		<Card class="flex flex-wrap gap-5">
+			{#each iconNames as name}
+				<div class="flex w-20 flex-col items-center gap-1.5 text-xs text-ink-muted">
+					<Icon {name} size={20} class="text-ink" />
+					{name}
+				</div>
+			{/each}
+		</Card>
+	</section>
+</div>
+
+<!-- Pinned bottom bar: stays while the page scrolls. -->
+<ActionBar>
+	<span class="text-sm text-ink-muted">ActionBar: prisegta apačioje</span>
+	<div class="ml-auto flex gap-2">
+		<Button variant="quiet">Atšaukti</Button>
+		<Button variant="primary" loading={saving} onclick={fakeSave}>Išsaugoti</Button>
+	</div>
+</ActionBar>
+
+<Dialog bind:open={dialogOpen} title="Pastaba skelbimui" description="Matote tik jūs.">
+	<Field label="Pastaba">
+		{#snippet children(a)}<TextInput {...a} bind:value={text} />{/snippet}
+	</Field>
+	{#snippet actions()}
+		<Button variant="quiet" onclick={() => (dialogOpen = false)}>Atšaukti</Button>
+		<Button variant="primary" onclick={() => { dialogOpen = false; toast.success('Pastaba išsaugota'); }}>Išsaugoti</Button>
+	{/snippet}
+</Dialog>
+
+<ConfirmDialog
+	bind:open={confirmOpen}
+	title="Paslėpti šią vietą?"
+	message="Skelbimai iš čia bus paslėpti. Galėsite grąžinti puslapyje „Nemėgstamos vietos“."
+	confirmLabel="Paslėpti"
+	onconfirm={async () => {
+		await new Promise((r) => setTimeout(r, 600));
+		toast.success('Vieta paslėpta');
+	}}
+/>
+
+<ConfirmDialog
+	bind:open={dangerOpen}
+	title="Pašalinti filtrą?"
+	message="Filtro atkurti nepavyks."
+	confirmLabel="Pašalinti"
+	tone="danger"
+	onconfirm={async () => {
+		await new Promise((r) => setTimeout(r, 600));
+		throw new Error('Serveris neatsakė');
+	}}
+/>
