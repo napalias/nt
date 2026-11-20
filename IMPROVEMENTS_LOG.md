@@ -189,6 +189,22 @@ D1. Each branch is reviewed, tested (`scripts/wt.sh`), then merged into `main` o
 - **D2. `HOUSE_CRITERIA.md` says new builds only, 95–120 m², 8–12 a.** The AI evaluator skips
   everything else. That contradicts "home or land plot to live on". *Meanwhile:* untouched;
   the new list does not depend on AI verdicts.
+- **D3. Two portals you scrape forbid it in their terms.** T8 read them: Domoplius ("Draudžiama
+  naudoti automatizuotas sistemas (robotus, programas) Svetainės turinio rinkimui") and
+  Skelbiu (clause 8.2.3). Domoplius is your best-working source, and its robots.txt and
+  sitemap invite crawlers, so the two contradict each other. For a private, single-user tool
+  at a few dozen requests a day the practical risk is small, but it is your risk, not mine.
+  *Meanwhile:* both spiders stay as they were, at the same polite rate; nothing new was
+  pointed at them. *You decide:* keep, pause, or e-mail them for permission (drafts are a
+  five-minute job, ask me).
+- **D4. The cleanest way to get aruodas ads is its own saved-search e-mail alert.** No API,
+  no feed, robots.txt forbids everything. T8 could not verify the alert (aruodas pages are
+  off-limits to us), only that Skelbiu has one ("Gauti naujus skelbimus: El. paštu"). *You
+  do:* create a saved search for Kretinga on aruodas and skelbiu with e-mail alerts, and
+  forward me one sample e-mail of each. A parser can then be built from real text. I did not
+  guess at a format.
+- **D5. RaskNT sells an API that includes aruodas: EUR 484 a month.** Out of proportion for a
+  personal search. Not built, not recommended.
 
 ---
 
@@ -197,3 +213,8 @@ D1. Each branch is reviewed, tested (`scripts/wt.sh`), then merged into `main` o
 | When | Task | Agent / model | Result |
 |---|---|---|---|
 | 20 Nov 23:20 | T0 baseline | Orchestrator (Fable 5.2) | DB backed up to `backups/realestate-pre-improvements-20261120-2324.dump`. Backend baseline: 4 failed, 839 passed (B1). Scrapers: 395 passed. 17 old agent worktrees were all merged and clean: removed. |
+| 20 Nov 23:50 | T0 fixes | Orchestrator | B1, B7, B12 fixed. Found a local Postgres already holding 127.0.0.1:5432, so the container's host port is now 5433. `scripts/wt.sh` added: per-worktree tests, a private app copy and screenshots. |
+| 21 Nov 00:00 | (event) | — | Laptop went onto battery. You raised the cap to 20 agents, then asked for about 20% CPU. `scripts/wt.sh` now lets one checkout run containers at a time, each with a hard `--cpus` limit (about 1.3 to 1.7 of 12 cores in Docker). Tests queue instead of running side by side: slower, cool, quiet. |
+| 21 Nov 00:05 | T1 schema | Orchestrator (Fable 5.2), not Opus as planned | Done by me to unblock nine tasks sooner on battery. One migration set in five apps, new `apps/personal`. 859 fast tests pass. Bug B2 fixed. |
+| 21 Nov 00:15 | T8 research | Sonnet | Merged. `scrapers/recon/OFFICIAL_CHANNELS.md`, `CAPTCHA_OPTIONS.md`. Live checks: robots.txt, sitemaps and feeds only, 8 or fewer requests per host. See D3 to D5. No real feed worth a new spider, so T12 is dropped (reason in the final summary). |
+| 21 Nov 00:15 | U0 design foundation | Sonnet + impeccable | Merged. `PRODUCT.md`, `DESIGN.md`, tokens, sticky app shell, 20 UI primitives, `/ui` kitchen sink. `pnpm check` and `build` pass (agent's run). Not verified by the agent: dialogs, toasts and menus were never clicked, two late layout tweaks were not re-screenshotted. |
