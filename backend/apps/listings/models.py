@@ -1,5 +1,7 @@
 from django.contrib.gis.db import models as gis_models
 from django.db import models
+from django.db.models import Q
+from django.utils import timezone
 
 from apps.listings.blocks import LABELS as BLOCK_KIND_LABELS
 from apps.listings.blocks import BlockKind
@@ -39,6 +41,12 @@ class Listing(models.Model):
         BLOCKED = "blocked", "Užblokuota"
         ERROR = "error", "Klaida"
 
+    class InactiveReason(models.TextChoices):
+        NOT_SEEN = "not_seen", "Neberasta nuskaitant"
+        GONE = "gone", "Pašalintas (404/410)"
+        STALE = "stale", "Nebegalioja"
+        MANUAL = "manual", "Išjungta rankiniu būdu"
+
     # --- Source tracking ---
     source = models.CharField(max_length=32, db_index=True, verbose_name="Šaltinis")
     source_url = models.URLField(max_length=500, verbose_name="Šaltinio nuoroda")
@@ -69,6 +77,14 @@ class Listing(models.Model):
         max_digits=10, decimal_places=2, null=True, blank=True, verbose_name="Kaina už kv.m"
     )
     currency = models.CharField(max_length=3, default="EUR", verbose_name="Valiuta")
+    # The price before the latest change and when it changed (the "price dropped" badge).
+    # The full history is in PriceChange; these two are copies for cheap filtering.
+    previous_price = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True, verbose_name="Ankstesnė kaina"
+    )
+    price_changed_at = models.DateTimeField(
+        null=True, blank=True, db_index=True, verbose_name="Kaina pakeista"
+    )
 
     # --- Size ---
     area_sqm = models.DecimalField(
@@ -101,6 +117,11 @@ class Listing(models.Model):
 
     # --- Location ---
     address_raw = models.CharField(max_length=500, verbose_name="Adresas (originalus)")
+    # The address reduced to what two portals would agree on (lower case, no diacritics, no
+    # "g." / "r. sav." noise): what cross-source matching compares. Blank = not computed yet.
+    address_key = models.CharField(
+        max_length=200, blank=True, default="", db_index=True, verbose_name="Adresas (palyginimui)"
+    )
     city = models.CharField(max_length=100, blank=True, db_index=True, verbose_name="Miestas")
     municipality = models.CharField(
         max_length=100, blank=True, db_index=True, verbose_name="Savivaldybė"
@@ -124,9 +145,25 @@ class Listing(models.Model):
 
     # --- Timestamps ---
     first_seen_at = models.DateTimeField(auto_now_add=True, verbose_name="Pirmas pastebėjimas")
-    last_seen_at = models.DateTimeField(auto_now=True, verbose_name="Paskutinis pastebėjimas")
+    # When a scan last saw the ad on its portal. Only the scrapers' write pipeline moves it:
+    # not auto_now, because an admin edit or a description cleanup is not a sighting.
+    last_seen_at = models.DateTimeField(
+        default=timezone.now, db_index=True, verbose_name="Paskutinis pastebėjimas"
+    )
     scraped_at = models.DateTimeField(verbose_name="Nuskaityta")
     is_active = models.BooleanField(default=True, db_index=True, verbose_name="Aktyvus")
+    # Complete, healthy scans of this ad's source that did not find it, in a row. At
+    # settings.INACTIVE_AFTER_MISSED_SCANS the ad goes inactive (never deleted); a sighting
+    # resets the count. See apps/listings/lifecycle.py.
+    missed_scans = models.PositiveSmallIntegerField(default=0, verbose_name="Praleisti nuskaitymai")
+    inactive_since = models.DateTimeField(null=True, blank=True, verbose_name="Neaktyvus nuo")
+    inactive_reason = models.CharField(
+        max_length=16,
+        choices=InactiveReason.choices,
+        blank=True,
+        default="",
+        verbose_name="Neaktyvumo priežastis",
+    )
     # The validity checker (tasks.check_listing_validity) stamps both on every attempt, so
     # it rotates through all active listings: never-checked first, then the longest ago.
     # The result says what the attempt found; "blocked" and "error" are not a verification.
@@ -136,6 +173,12 @@ class Listing(models.Model):
     last_check_result = models.CharField(
         max_length=8, choices=CheckResult.choices, blank=True, verbose_name="Patikros rezultatas"
     )
+
+    # --- Personal ranking ---
+    # Sum of the weights of the keyword rules this ad matches (apps/personal/scoring.py), and
+    # which rules matched. Stored so the list can sort and page by it in the database.
+    keyword_score = models.FloatField(default=0, db_index=True, verbose_name="Raktažodžių balas")
+    keyword_hits = models.JSONField(default=list, blank=True, verbose_name="Rasti raktažodžiai")
 
     # --- Raw data ---
     raw_data = models.JSONField(default=dict, blank=True, verbose_name="Neapdoroti duomenys")
@@ -214,6 +257,23 @@ class ScrapeRun(models.Model):
     start_url = models.URLField(
         max_length=START_URL_MAX_LENGTH, blank=True, verbose_name="Pradinis URL"
     )
+    # The Listing.PropertyType this crawl scanned ("" for gov sources and old rows).
+    property_type = models.CharField(max_length=16, blank=True, verbose_name="Turto tipas")
+    # 1 for a first try; run_spider's automatic retries count up and point at the first run.
+    attempt = models.PositiveSmallIntegerField(default=1, verbose_name="Bandymas")
+    retry_of = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="retries",
+        verbose_name="Kartoja nuskaitymą",
+    )
+    # Did every index walk reach its natural end (not max_pages, not an error)? Only then does
+    # "this ad was not in the scan" mean anything. None = unknown (old rows, gov sources).
+    walk_complete = models.BooleanField(
+        null=True, blank=True, verbose_name="Sąrašas pereitas visas"
+    )
     started_at = models.DateTimeField(db_index=True, verbose_name="Pradėta")
     finished_at = models.DateTimeField(null=True, blank=True, verbose_name="Baigta")
     finish_reason = models.CharField(max_length=64, blank=True, verbose_name="Pabaigos priežastis")
@@ -247,3 +307,184 @@ class ScrapeRun(models.Model):
 
     def __str__(self) -> str:
         return f"{self.spider} {self.started_at:%Y-%m-%d %H:%M} ({self.status})"
+
+
+class PriceChange(models.Model):
+    """One observed price of a listing: the first sighting (old_price is None) and every change
+    after it. Written by the scrapers' write pipeline; never edited, never deleted."""
+
+    listing = models.ForeignKey(
+        Listing, on_delete=models.CASCADE, related_name="price_changes", verbose_name="Skelbimas"
+    )
+    old_price = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True, verbose_name="Sena kaina"
+    )
+    new_price = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True, verbose_name="Nauja kaina"
+    )
+    currency = models.CharField(max_length=3, default="EUR", verbose_name="Valiuta")
+    changed_at = models.DateTimeField(default=timezone.now, db_index=True, verbose_name="Pastebėta")
+    scrape_run = models.ForeignKey(
+        ScrapeRun,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="price_changes",
+        verbose_name="Nuskaitymas",
+    )
+
+    class Meta:
+        verbose_name = "Kainos pokytis"
+        verbose_name_plural = "Kainų pokyčiai"
+        ordering = ["-changed_at", "-pk"]
+        indexes = [models.Index(fields=["listing", "-changed_at"])]
+
+    def __str__(self) -> str:
+        return f"{self.listing_id}: {self.old_price} → {self.new_price}"
+
+
+class ListingPhotoHash(models.Model):
+    """A perceptual hash of one listing photo, for cross-source matching. The image itself is
+    fetched once, hashed and thrown away (CLAUDE.md: link photos, never re-host). A row with
+    `error` set records a photo that could not be hashed, so it is not fetched again."""
+
+    listing = models.ForeignKey(
+        Listing, on_delete=models.CASCADE, related_name="photo_hashes", verbose_name="Skelbimas"
+    )
+    url = models.URLField(max_length=1000, verbose_name="Nuotraukos nuoroda")
+    # 64-bit difference hash as 16 hex characters; blank when `error` is set.
+    dhash = models.CharField(max_length=16, blank=True, db_index=True, verbose_name="dHash")
+    error = models.CharField(max_length=100, blank=True, verbose_name="Klaida")
+    fetched_at = models.DateTimeField(default=timezone.now, verbose_name="Gauta")
+
+    class Meta:
+        verbose_name = "Nuotraukos maiša"
+        verbose_name_plural = "Nuotraukų maišos"
+        constraints = [
+            models.UniqueConstraint(fields=["listing", "url"], name="unique_listing_photo_url"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.listing_id}: {self.dhash or self.error}"
+
+
+class SourceState(models.Model):
+    """The current health of one source, kept up to date after every run
+    (apps/listings/health.py).
+
+    ScrapeRun is the history; this is the one-row-per-source answer to "is it working, and
+    when may it be tried again?" shown on the /scans dashboard."""
+
+    class Health(models.TextChoices):
+        UNKNOWN = "unknown", "Nežinoma"
+        HEALTHY = "healthy", "Veikia"
+        DEGRADED = "degraded", "Veikia iš dalies"
+        FAILING = "failing", "Neveikia"
+        BLOCKED = "blocked", "Užblokuota"
+        PAUSED = "paused", "Sustabdyta"
+
+    class Session(models.TextChoices):
+        NONE = "none", "Nenaudojama"
+        OK = "ok", "Galioja"
+        EXPIRED = "expired", "Pasibaigusi"
+        NEEDS_HUMAN = "needs_human", "Reikia žmogaus"
+
+    spider = models.CharField(max_length=32, unique=True, verbose_name="Šaltinis")
+    health = models.CharField(
+        max_length=16, choices=Health.choices, default=Health.UNKNOWN, verbose_name="Būklė"
+    )
+    consecutive_failures = models.PositiveSmallIntegerField(
+        default=0, verbose_name="Nesėkmės iš eilės"
+    )
+    last_run_at = models.DateTimeField(null=True, blank=True, verbose_name="Paskutinis nuskaitymas")
+    last_ok_at = models.DateTimeField(
+        null=True, blank=True, verbose_name="Paskutinis sėkmingas nuskaitymas"
+    )
+    # No automatic run or retry before this time (exponential backoff after failures).
+    backoff_until = models.DateTimeField(null=True, blank=True, verbose_name="Nebandyti iki")
+    last_error = models.CharField(max_length=200, blank=True, verbose_name="Paskutinė klaida")
+    # The persistent browser profile of a source that needs one (apps/listings/attention.py).
+    session_status = models.CharField(
+        max_length=16,
+        choices=Session.choices,
+        default=Session.NONE,
+        verbose_name="Naršyklės sesija",
+    )
+    session_checked_at = models.DateTimeField(null=True, blank=True, verbose_name="Sesija tikrinta")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="Atnaujinta")
+
+    class Meta:
+        verbose_name = "Šaltinio būklė"
+        verbose_name_plural = "Šaltinių būklės"
+        ordering = ["spider"]
+
+    def __str__(self) -> str:
+        return f"{self.spider}: {self.health}"
+
+
+class AttentionItem(models.Model):
+    """Something only the owner can fix: a CAPTCHA, a login wall, a source that keeps failing.
+
+    Opened when a run needs a person, shown as a queue on /scans, and closed by the owner
+    ("resolved" asks for the scan to resume, "dismissed" does not). At most one open item per
+    source and kind, so a daily blocked scan does not pile up rows. Never deleted."""
+
+    class Kind(models.TextChoices):
+        CAPTCHA = "captcha", "Captcha"
+        CHALLENGE = "challenge", "Roboto patikra"
+        LOGIN = "login", "Reikia prisijungti"
+        ROBOTS = "robots", "Draudžia robots.txt"
+        FORBIDDEN = "forbidden", "Draudžiama (403)"
+        RATE_LIMITED = "rate_limited", "Per dažnai (429)"
+        FAILING = "failing", "Nuolat nepavyksta"
+        OTHER = "other", "Kita"
+
+    class Status(models.TextChoices):
+        OPEN = "open", "Laukia"
+        RESOLVED = "resolved", "Išspręsta"
+        DISMISSED = "dismissed", "Atmesta"
+
+    spider = models.CharField(max_length=32, db_index=True, verbose_name="Šaltinis")
+    kind = models.CharField(max_length=16, choices=Kind.choices, verbose_name="Rūšis")
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.OPEN,
+        db_index=True,
+        verbose_name="Būsena",
+    )
+    # The page the owner should open to solve it (the blocked URL), and what to do there.
+    url = models.URLField(max_length=1000, blank=True, verbose_name="Nuoroda")
+    message = models.TextField(blank=True, verbose_name="Ką daryti")
+    scrape_run = models.ForeignKey(
+        ScrapeRun,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="attention_items",
+        verbose_name="Nuskaitymas",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Sukurta")
+    last_seen_at = models.DateTimeField(default=timezone.now, verbose_name="Paskutinį kartą matyta")
+    notified_at = models.DateTimeField(null=True, blank=True, verbose_name="Pranešta")
+    resolved_at = models.DateTimeField(null=True, blank=True, verbose_name="Uždaryta")
+    resolution_note = models.CharField(max_length=200, blank=True, verbose_name="Pastaba")
+    # Set when the owner says "solved, carry on": the resume task then queues a new scan.
+    resume_requested_at = models.DateTimeField(
+        null=True, blank=True, verbose_name="Paprašyta tęsti"
+    )
+
+    class Meta:
+        verbose_name = "Reikia dėmesio"
+        verbose_name_plural = "Reikia dėmesio"
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["spider", "kind"],
+                condition=Q(status="open"),
+                name="one_open_attention_item_per_source_kind",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.spider}: {self.kind} ({self.status})"

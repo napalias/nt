@@ -140,8 +140,9 @@ class TestScrapeRunsApi:
             started_at=timezone.now() - timedelta(minutes=1),
             finished_at=timezone.now() + timedelta(minutes=1),
         )
-        baker.make(Listing, source="domoplius", title="Naujas namas",
-                   location=Point(21.2, 55.9, srid=4326))
+        baker.make(
+            Listing, source="domoplius", title="Naujas namas", location=Point(21.2, 55.9, srid=4326)
+        )
         baker.make(Listing, source="skelbiu", location=Point(21.2, 55.9, srid=4326))
         data = Client().get(f"/api/scrapes/runs/{run.id}/new").json()
         assert [d["title"] for d in data] == ["Naujas namas"]

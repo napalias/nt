@@ -1,6 +1,14 @@
 from django.contrib.gis import admin as gis_admin
 
-from apps.listings.models import ExcludedListing, Listing, ScrapeRun
+from apps.listings.models import (
+    AttentionItem,
+    ExcludedListing,
+    Listing,
+    ListingPhotoHash,
+    PriceChange,
+    ScrapeRun,
+    SourceState,
+)
 
 
 @gis_admin.register(Listing)
@@ -91,6 +99,22 @@ class ListingAdmin(gis_admin.GISModelAdmin):
             "Laikas",
             {"fields": ("scraped_at", "first_seen_at", "last_seen_at")},
         ),
+        (
+            "Kainos istorija ir būsena",
+            {
+                "fields": (
+                    "previous_price",
+                    "price_changed_at",
+                    "missed_scans",
+                    "inactive_since",
+                    "inactive_reason",
+                    "address_key",
+                    "keyword_score",
+                    "keyword_hits",
+                ),
+                "classes": ("collapse",),
+            },
+        ),
     ]
 
 
@@ -106,8 +130,58 @@ class ExcludedListingAdmin(gis_admin.ModelAdmin):
 @gis_admin.register(ScrapeRun)
 class ScrapeRunAdmin(gis_admin.ModelAdmin):
     list_display = [
-        "spider", "status", "started_at", "finished_at", "pages_crawled",
-        "items_found", "items_new", "items_updated", "items_dropped", "errors",
+        "spider",
+        "status",
+        "started_at",
+        "finished_at",
+        "pages_crawled",
+        "items_found",
+        "items_new",
+        "items_updated",
+        "items_dropped",
+        "errors",
     ]
     list_filter = ["spider", "status"]
     readonly_fields = [f.name for f in ScrapeRun._meta.fields]
+
+
+@gis_admin.register(PriceChange)
+class PriceChangeAdmin(gis_admin.ModelAdmin):
+    list_display = ["listing", "old_price", "new_price", "currency", "changed_at"]
+    raw_id_fields = ["listing", "scrape_run"]
+    readonly_fields = [f.name for f in PriceChange._meta.fields]
+
+    def has_delete_permission(self, request, obj=None) -> bool:
+        return False  # history is never deleted
+
+
+@gis_admin.register(ListingPhotoHash)
+class ListingPhotoHashAdmin(gis_admin.ModelAdmin):
+    list_display = ["listing", "dhash", "error", "fetched_at"]
+    search_fields = ["dhash", "url"]
+    raw_id_fields = ["listing"]
+
+
+@gis_admin.register(SourceState)
+class SourceStateAdmin(gis_admin.ModelAdmin):
+    list_display = [
+        "spider",
+        "health",
+        "consecutive_failures",
+        "last_ok_at",
+        "backoff_until",
+        "session_status",
+    ]
+    list_filter = ["health", "session_status"]
+    readonly_fields = ["updated_at"]
+
+
+@gis_admin.register(AttentionItem)
+class AttentionItemAdmin(gis_admin.ModelAdmin):
+    list_display = ["spider", "kind", "status", "created_at", "notified_at", "resolved_at"]
+    list_filter = ["status", "kind", "spider"]
+    raw_id_fields = ["scrape_run"]
+    readonly_fields = ["created_at"]
+
+    def has_delete_permission(self, request, obj=None) -> bool:
+        return False

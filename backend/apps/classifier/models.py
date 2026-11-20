@@ -84,11 +84,22 @@ class LearnedPreference(models.Model):
 class ListingCluster(models.Model):
     """A group of listings from different portals that represent the same property."""
 
+    class Method(models.TextChoices):
+        FUZZY = "fuzzy", "Automatinis palyginimas"
+        AI = "ai", "AI sprendimas"
+        MANUAL = "manual", "Rankinis"
+
     listings = models.ManyToManyField(
         Listing, related_name="clusters", verbose_name="Skelbimai klasteryje"
     )
     confidence = models.FloatField(verbose_name="AI pasitikėjimas")
     reasoning = models.TextField(verbose_name="AI paaiškinimas")
+    # How the cluster's strongest match was decided, and the score breakdown behind it
+    # (address, price, area, plot, photos). "ai" is the default: every older cluster was.
+    method = models.CharField(
+        max_length=8, choices=Method.choices, default=Method.AI, verbose_name="Nustatymo būdas"
+    )
+    signals = models.JSONField(default=dict, blank=True, verbose_name="Sutapimo požymiai")
     canonical = models.ForeignKey(
         Listing,
         on_delete=models.SET_NULL,
@@ -108,6 +119,58 @@ class ListingCluster(models.Model):
     def __str__(self) -> str:
         count = self.listings.count()
         return f"Cluster #{self.pk} ({count} listings, {self.confidence:.0%})"
+
+
+class DedupPair(models.Model):
+    """The verdict on one pair of listings: same property, different, or unsure.
+
+    The pair cache and the audit trail of cross-source matching (apps/classifier/dedup.py).
+    `listing_a` is always the lower primary key. A fuzzy or AI verdict is stale once
+    `content_key` (a digest of both content hashes when it was judged) no longer matches the
+    listings, and the pair is judged again. A manual verdict is the owner's and is final:
+    "different" keeps two ads apart for good, "same" keeps them together."""
+
+    class Decision(models.TextChoices):
+        SAME = "same", "Tas pats objektas"
+        DIFFERENT = "different", "Skirtingi objektai"
+        UNSURE = "unsure", "Neaišku"
+
+    class DecidedBy(models.TextChoices):
+        FUZZY = "fuzzy", "Automatinis palyginimas"
+        AI = "ai", "AI"
+        MANUAL = "manual", "Savininkas"
+
+    listing_a = models.ForeignKey(
+        Listing, on_delete=models.CASCADE, related_name="+", verbose_name="Skelbimas A"
+    )
+    listing_b = models.ForeignKey(
+        Listing, on_delete=models.CASCADE, related_name="+", verbose_name="Skelbimas B"
+    )
+    content_key = models.CharField(max_length=64, db_index=True, verbose_name="Turinio raktas")
+    # 0..1 fuzzy score and what it was made of; None for a manual verdict.
+    score = models.FloatField(null=True, blank=True, verbose_name="Panašumo balas")
+    signals = models.JSONField(default=dict, blank=True, verbose_name="Požymiai")
+    decision = models.CharField(
+        max_length=12, choices=Decision.choices, db_index=True, verbose_name="Sprendimas"
+    )
+    decided_by = models.CharField(max_length=8, choices=DecidedBy.choices, verbose_name="Nusprendė")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Sukurta")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="Atnaujinta")
+
+    class Meta:
+        verbose_name = "Skelbimų poros sprendimas"
+        verbose_name_plural = "Skelbimų porų sprendimai"
+        ordering = ["-updated_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["listing_a", "listing_b"], name="unique_dedup_pair"),
+            models.CheckConstraint(
+                condition=models.Q(listing_a__lt=models.F("listing_b")),
+                name="dedup_pair_a_before_b",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.listing_a_id} ↔ {self.listing_b_id}: {self.decision} ({self.decided_by})"
 
 
 class JudgmentLog(models.Model):

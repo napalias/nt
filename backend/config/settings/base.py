@@ -33,6 +33,7 @@ INSTALLED_APPS = [
     # Local apps
     "apps.listings",
     "apps.geo",
+    "apps.personal",
     "apps.search",
     "apps.classifier",
     "apps.developers",
@@ -124,6 +125,33 @@ SCAN_PROPERTY_TYPES = env.list("SCAN_PROPERTY_TYPES", default=["house"])
 # Saved-search digest recipient. Empty means digest emails are skipped.
 NOTIFY_EMAIL = env("NOTIFY_EMAIL", default="")
 NOMINATIM_URL = env("NOMINATIM_URL", default="http://nominatim:8080")
+
+# Each block below belongs to one feature. Add a setting inside its own block, never at the
+# end of the file: parallel branches that all append to the end conflict on merge.
+
+# --- Personal layer (apps/personal): disliked areas, home point, visits ---
+# Radius of a new "don't like this location" entry, until the owner changes it in settings.
+DEFAULT_DISLIKE_RADIUS_M = 3000
+# A visit counts as a new one after this long away; reloads inside it keep "new" ads new.
+VISIT_GAP_MINUTES = 30
+
+# --- Listing lifecycle (apps/listings/lifecycle.py): price history, removed ads ---
+# Complete, healthy scans in a row that must miss an ad before it is marked inactive.
+INACTIVE_AFTER_MISSED_SCANS = env.int("INACTIVE_AFTER_MISSED_SCANS", default=3)
+# How long after a price cut the "price dropped" badge stays on an ad.
+PRICE_DROP_BADGE_DAYS = 30
+
+# --- Geocoding (apps/geo/geocoder.py) ---
+# A "not found" answer is trusted this long, then the geocoder is asked again.
+GEOCODE_NEGATIVE_TTL_DAYS = 7
+
+# --- Keyword scoring (apps/personal/scoring.py) ---
+
+# --- Scan reliability (apps/listings/health.py, tasks.run_spider) ---
+
+# --- Browser sessions and the needs-attention queue (apps/listings/attention.py) ---
+
+# --- Daily digest (apps/search/digest.py) ---
 
 # --- AI Classification ---
 ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY", default="")

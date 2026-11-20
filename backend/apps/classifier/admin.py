@@ -1,6 +1,7 @@
 from django.contrib import admin
 
 from apps.classifier.models import (
+    DedupPair,
     LearnedPreference,
     ListingCluster,
     ListingEvaluation,
@@ -44,9 +45,17 @@ class LearnedPreferenceAdmin(admin.ModelAdmin):
     list_editable = ["is_active", "weight"]
 
 
+@admin.register(DedupPair)
+class DedupPairAdmin(admin.ModelAdmin):
+    list_display = ["listing_a", "listing_b", "decision", "decided_by", "score", "updated_at"]
+    list_filter = ["decision", "decided_by"]
+    raw_id_fields = ["listing_a", "listing_b"]
+    readonly_fields = ["created_at", "updated_at"]
+
+
 @admin.register(ListingCluster)
 class ListingClusterAdmin(admin.ModelAdmin):
-    list_display = ["id", "confidence", "canonical", "created_at", "listing_count"]
+    list_display = ["id", "method", "confidence", "canonical", "created_at", "listing_count"]
     readonly_fields = ["created_at", "updated_at"]
     filter_horizontal = ["listings"]
 

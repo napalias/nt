@@ -207,8 +207,8 @@ class SavedSearchIn(Schema):
 class SavedSearchOut(Schema):
     id: int
     name: str
-    lat: float
-    lng: float
+    lat: float | None  # None: the filter has no location limit
+    lng: float | None
     radius_m: int
     min_price: float | None
     max_price: float | None

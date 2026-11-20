@@ -8,6 +8,9 @@ from apps.classifier.api import router as classifier_router
 from apps.developers.api import router as developers_router
 from apps.listings.api import router as scrapes_router
 from apps.permits.api import router as permits_router
+from apps.personal.api import router as personal_router
+from apps.personal.feed import router as feed_router
+from apps.personal.keywords_api import router as keywords_router
 from apps.planning.api import router as planning_router
 from apps.search.api import router as search_router
 
@@ -15,6 +18,9 @@ api = NinjaAPI(title="Real Estate API", urls_namespace="api")
 api.add_router("/", search_router)
 api.add_router("/classifier/", classifier_router)
 api.add_router("/developers/", developers_router)
+api.add_router("/keywords/", keywords_router)
+api.add_router("/listings/", feed_router)
+api.add_router("/me/", personal_router)
 api.add_router("/layers/", cadastre_router)
 api.add_router("/permits/", permits_router)
 api.add_router("/planning/", planning_router)

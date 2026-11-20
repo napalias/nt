@@ -100,23 +100,27 @@ def summary(request):
         last_ok = runs.filter(status=ScrapeRun.Status.OK).first()
         is_listing = source.kind == Kind.LISTING
         listings = Listing.objects.filter(source=source.spider)
-        rows.append({
-            "spider": source.spider,
-            "label": source.label,
-            "kind": source.kind.value,
-            "state": source.state.value,
-            "enabled": source.enabled,
-            "fetch_mode": source.fetch_mode.value,
-            "delay_s": source.delay_s,
-            "schedule": str(source.schedule),
-            "start_urls": list(source.start_urls),
-            "note": source.note,
-            "last_run": runs.first(),
-            "last_ok_at": last_ok.started_at if last_ok else None,
-            "runs_7d": runs.filter(started_at__gte=week_ago).count(),
-            "listings_total": listings.count() if is_listing else None,
-            "new_7d": listings.filter(first_seen_at__gte=week_ago).count() if is_listing else None,
-        })
+        rows.append(
+            {
+                "spider": source.spider,
+                "label": source.label,
+                "kind": source.kind.value,
+                "state": source.state.value,
+                "enabled": source.enabled,
+                "fetch_mode": source.fetch_mode.value,
+                "delay_s": source.delay_s,
+                "schedule": str(source.schedule),
+                "start_urls": list(source.start_urls),
+                "note": source.note,
+                "last_run": runs.first(),
+                "last_ok_at": last_ok.started_at if last_ok else None,
+                "runs_7d": runs.filter(started_at__gte=week_ago).count(),
+                "listings_total": listings.count() if is_listing else None,
+                "new_7d": listings.filter(first_seen_at__gte=week_ago).count()
+                if is_listing
+                else None,
+            }
+        )
     return rows
 
 

@@ -430,6 +430,8 @@ class DjangoWritePipeline:
             "cadastral_number": item.get("cadastral_number", ""),
             "photo_urls": item.get("photo_urls", []),
             "scraped_at": datetime.fromisoformat(item["scraped_at"]),
+            # Listing.last_seen_at is not auto_now: this pipeline is what records a sighting.
+            "last_seen_at": timezone.now(),
             "is_active": True,
             "raw_data": scrub_raw_data(dict(item.get("raw_data") or {})),
         }

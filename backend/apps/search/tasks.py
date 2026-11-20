@@ -30,13 +30,14 @@ def notify_saved_searches() -> dict:
 
     for search in SavedSearch.objects.filter(is_active=True):
         total_searches += 1
-        center = Point(search.lng, search.lat, srid=4326)
-
         qs = Listing.objects.filter(
             is_active=True,
-            location__dwithin=(center, D(m=search.radius_m)),
             first_seen_at__gt=search.last_notified_at,
         )
+        # A saved filter without a point has no location limit.
+        if search.lat is not None and search.lng is not None:
+            center = Point(search.lng, search.lat, srid=4326)
+            qs = qs.filter(location__dwithin=(center, D(m=search.radius_m)))
 
         if search.min_price is not None:
             qs = qs.filter(price__gte=search.min_price)
