@@ -40,12 +40,22 @@ _PHONE_PATTERNS = (
     # national format: 8 then 8 more digits (8 6xx xxxxx, 8 5 xxx xxxx, 861234567)
     rf"(?<![\d.,+])8(?:{_SEP}\d){{8}}(?!\d)",
 )
-# An optional "tel.:" style label is removed with the number it introduced.
-_LABEL = r"(?:\b(?:tel|mob|telefonas|tel\.?\s*nr|kontaktai|kreiptis)\b\.?\s*:?\s*)?"
+# An optional "tel.:" style label is removed with the number it introduced. The tail is
+# ``\s*(?::\s*)?`` and not ``\s*:?\s*``: two blank runs around an optional colon can split one
+# long run of blanks n ways, which is quadratic when no number follows the label.
+_LABEL = r"(?:\b(?:tel|mob|telefonas|tel\.?\s*nr|kontaktai|kreiptis)\b\.?\s*(?::\s*)?)?"
 PHONE_RE = re.compile(
     _LABEL + "(?:" + "|".join(f"(?:{p})" for p in _PHONE_PATTERNS) + ")", re.IGNORECASE
 )
-EMAIL_RE = re.compile(r"[\w.+\-]+\s?@\s?[\w\-]+(?:\.[\w\-]+)+")
+# Local part, optional blank, "@", optional blank, dotted domain.
+_EMAIL_CORE = r"[\w.+\-]+\s?@\s?[\w\-]+(?:\.[\w\-]+)+"
+# The bare core retried the long local part from every character of a long word, so a line of
+# 200 kB without an "@" cost n^2/2 steps. The lookbehind lets a match start only at the start of
+# a run of local-part characters, the one start that can succeed when any can.
+# A match can end on a character that is also a local-part character ("+", or a "." that no
+# domain label follows); the bare core then began its next match right there, mid-run. The
+# trailing group does the same, so sub("") removes exactly what the bare core removed.
+EMAIL_RE = re.compile(rf"(?<![\w.+\-]){_EMAIL_CORE}(?:[.+][\w.+\-]*\s?@\s?[\w\-]+(?:\.[\w\-]+)+)*")
 
 MAX_RAW_DATA_BYTES = 20_000
 TRUNCATED_KEY = "_truncated_keys"
@@ -91,15 +101,35 @@ def cap_size(data: dict, max_bytes: int = MAX_RAW_DATA_BYTES) -> dict:
     """Drop the largest top-level keys until the JSON fits in max_bytes.
 
     The dropped key names are kept under ``_truncated_keys`` so the loss is visible.
+    Every value is serialised once: re-serialising the whole dict per dropped key was
+    quadratic in the number of keys. A JSON object is ``{`` + items joined by ``, `` + ``}``,
+    so its size is the sum of its item sizes plus a fixed overhead.
     """
     if _size(data) <= max_bytes:
         return data
     kept = dict(data)
     dropped = list(kept.pop(TRUNCATED_KEY, []))
-    while kept and _size({**kept, TRUNCATED_KEY: dropped}) > max_bytes:
-        largest = max(kept, key=lambda k: _size(kept[k]))
-        kept.pop(largest)
-        dropped.append(str(largest))
+    value_size = {key: _size(value) for key, value in kept.items()}
+    # an item is '"key": value'; _size({key: None}) is '{"key": null}', hence the 6
+    item_size = {key: _size({key: None}) - 6 + value_size[key] for key in kept}
+    items_total = sum(item_size.values())
+    count = len(kept)
+    trunc_key_size = _size({TRUNCATED_KEY: None}) - 6
+    dropped_total = sum(_size(name) for name in dropped)
+
+    def total() -> int:
+        names = 2 + dropped_total + 2 * max(len(dropped) - 1, 0)  # '[' names joined by ', ' ']'
+        return 2 + items_total + trunc_key_size + names + 2 * count  # count + 1 items
+
+    # largest first; the stable sort keeps insertion order among equals, like max() did
+    for key in sorted(kept, key=lambda k: -value_size[k]):
+        if total() <= max_bytes:
+            break
+        kept.pop(key)
+        items_total -= item_size[key]
+        count -= 1
+        dropped.append(str(key))
+        dropped_total += _size(str(key))
     kept[TRUNCATED_KEY] = dropped
     return kept
 
