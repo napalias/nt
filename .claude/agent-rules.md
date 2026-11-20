@@ -26,7 +26,9 @@ containers, and never touch the real `realestate` database.
 bash scripts/wt.sh backend pytest -q apps/<app>/tests/test_x.py      # focused, fast
 bash scripts/wt.sh backend pytest -q --deselect apps/listings/tests/test_scrub_migration.py \
      -k "not ScrubRawData and not huge_line"                         # whole suite minus 6 min of slow tests
-bash scripts/wt.sh backend pytest -q                                 # everything (6+ min): once, at the end
+# The full suite (bash scripts/wt.sh backend pytest -q) takes 6+ min of CPU, almost all of it in
+# the scrub tests skipped above. The laptop is on battery: run the full suite only if you
+# changed apps/listings/scrub.py or its migration. The orchestrator runs it after merging.
 bash scripts/wt.sh backend ruff check . && bash scripts/wt.sh backend ruff format .
 bash scripts/wt.sh backend python manage.py makemigrations --check --dry-run
 bash scripts/wt.sh scrapers                                          # scraper unit tests (stdlib unittest)
