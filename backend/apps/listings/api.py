@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from ninja import Router, Schema
 
-from apps.listings.models import Listing, ScrapeRun
+from apps.listings.health import next_retry_at, sync_states
+from apps.listings.models import AttentionItem, Listing, ScrapeRun, SourceState
 from apps.listings.notify import open_problems
 from apps.listings.sources import SOURCES, Kind
 
@@ -71,6 +73,26 @@ class SpiderSummaryOut(Schema):
     runs_7d: int
     listings_total: int | None
     new_7d: int | None
+    # Added by T7; the full picture is /api/scrapes/health.
+    health: str  # unknown | healthy | degraded | failing | blocked | paused
+
+
+class SourceHealthOut(Schema):
+    spider: str
+    # From the source registry, so never-run and not-built sources still show.
+    label: str
+    state: str  # scheduled | paused | not_built | needs_login
+    enabled: bool
+    health: str  # unknown | healthy | degraded | failing | blocked | paused
+    health_label: str  # the same in Lithuanian, for the UI
+    last_run_at: datetime | None  # when the latest finished run ended
+    last_ok_at: datetime | None
+    consecutive_failures: int  # failed, empty or blocked runs in a row
+    backoff_until: datetime | None  # no automatic run before this (a retry or catch-up waits)
+    next_retry_at: datetime | None  # when the queued automatic retry runs, if one is queued
+    last_error: str  # short, contact data scrubbed; "" after an ok run
+    session_status: str  # none | ok | expired | needs_human (browser profile, if any)
+    open_attention: int  # open AttentionItem rows (the needs-attention queue)
 
 
 class NewListingOut(Schema):
@@ -94,6 +116,7 @@ def list_runs(request, spider: str | None = None, limit: int = 50):
 @router.get("/summary", response=list[SpiderSummaryOut])
 def summary(request):
     week_ago = timezone.now() - timedelta(days=7)
+    states = sync_states()
     rows = []
     for source in SOURCES:
         runs = ScrapeRun.objects.filter(spider=source.spider)
@@ -119,6 +142,51 @@ def summary(request):
                 "new_7d": listings.filter(first_seen_at__gte=week_ago).count()
                 if is_listing
                 else None,
+                "health": states[source.spider].health,
+            }
+        )
+    return rows
+
+
+@router.get("/health", response=list[SourceHealthOut])
+def source_health(request):
+    """One row per registry source: is it working, and when will it be tried again.
+
+    Reading it also catches up runs the stored state has not seen (crawls started by hand
+    with `scrapy crawl` never update it themselves)."""
+    now = timezone.now()
+    states = sync_states()
+    open_counts = dict(
+        AttentionItem.objects.filter(status=AttentionItem.Status.OPEN)
+        .order_by()
+        .values_list("spider")
+        .annotate(n=Count("pk"))
+    )
+    rows = []
+    for source in SOURCES:
+        state = states[source.spider]
+        latest = (
+            ScrapeRun.objects.filter(spider=source.spider)
+            .exclude(status=ScrapeRun.Status.RUNNING)
+            .order_by("-started_at", "-pk")
+            .first()
+        )
+        rows.append(
+            {
+                "spider": source.spider,
+                "label": source.label,
+                "state": source.state.value,
+                "enabled": source.enabled,
+                "health": state.health,
+                "health_label": SourceState.Health(state.health).label,
+                "last_run_at": state.last_run_at,
+                "last_ok_at": state.last_ok_at,
+                "consecutive_failures": state.consecutive_failures,
+                "backoff_until": state.backoff_until,
+                "next_retry_at": next_retry_at(state, latest, now),
+                "last_error": state.last_error,
+                "session_status": state.session_status,
+                "open_attention": open_counts.get(source.spider, 0),
             }
         )
     return rows

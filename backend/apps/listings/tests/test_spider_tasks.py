@@ -8,14 +8,27 @@ consumed by `scraper_worker`, where the scrapers project is mounted at /app.
 import dataclasses
 import importlib
 import subprocess
+from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
+from celery.exceptions import SoftTimeLimitExceeded
+from celery.schedules import crontab
+from celery.signals import worker_ready
 from django.conf import settings as django_settings
+from django.utils import timezone
+from model_bakery import baker
 
-from apps.listings.models import ScrapeRun
-from apps.listings.sources import get_source
-from apps.listings.tasks import LOG_TAIL_CHARS, LOG_TAIL_LINES, run_spider
+from apps.listings import tasks
+from apps.listings.models import ScrapeRun, SourceState
+from apps.listings.sources import Target, get_source, scheduled_sources
+from apps.listings.tasks import (
+    LOG_TAIL_CHARS,
+    LOG_TAIL_LINES,
+    catch_up_missed_scans,
+    run_spider,
+)
+from config.celery import CATCH_UP_ON_START_DELAY_S
 from config.celery import app as celery_app
 
 # run_spider writes the ScrapeRun row itself (#8), so every crawl test needs the database.
@@ -27,6 +40,13 @@ LEGACY_TASKS = (
     "apps.permits.tasks.run_infostatyba_spider",
     "apps.planning.tasks.scrape_tpdris",
 )
+
+
+@pytest.fixture(autouse=True)
+def queued():
+    """Celery's publish, mocked: a failed crawl queues its retry, and no test reaches Redis."""
+    with patch.object(run_spider, "apply_async") as apply_async:
+        yield apply_async
 
 
 def _done() -> MagicMock:
@@ -261,16 +281,15 @@ class TestRunRow:
         assert row.finished_at is not None
         assert row.log_tail == "INFO: Crawled 3 pages"
 
-    def test_crawl_that_cannot_start_is_failed_and_raised(self) -> None:
-        with (
-            patch("subprocess.run", side_effect=FileNotFoundError("scrapy")),
-            pytest.raises(FileNotFoundError),
-        ):
-            run_spider("domoplius")
+    def test_crawl_that_cannot_start_is_failed_and_reported(self) -> None:
+        # T7: one target's error no longer ends the task (the next target still runs).
+        with patch("subprocess.run", side_effect=FileNotFoundError("scrapy")):
+            result = run_spider("domoplius")
         row = ScrapeRun.objects.get()
         assert row.status == ScrapeRun.Status.FAILED
         assert row.finish_reason == "error: FileNotFoundError"
         assert row.finished_at is not None
+        assert result["crawls"][0]["error"].startswith("FileNotFoundError")
 
     def test_long_start_url_is_cut_to_the_column(self, settings) -> None:
         settings.SCAN_PROPERTY_TYPES = ["house"]
@@ -286,3 +305,343 @@ class TestRunRow:
         ):
             run_spider("domoplius")
         assert ScrapeRun.objects.get().start_url == long_url[: ScrapeRun.START_URL_MAX_LENGTH]
+
+
+# --- T7: isolation, run-level retries, catch-up of missed schedules ----------------------
+
+
+def _failed_exit() -> MagicMock:
+    return MagicMock(returncode=1, stdout="", stderr="Traceback ... KeyError: 'boom'")
+
+
+def _closes(status: str, **fields: object):
+    """A crawl whose recorder closes its row with `status` (what ScrapeRunRecorder does)."""
+
+    def crawl(cmd: list[str], **kwargs: object) -> MagicMock:
+        run_id = int(cmd[-1].split("=", 1)[1])
+        ScrapeRun.objects.filter(pk=run_id).update(
+            status=status, finish_reason="finished", finished_at=timezone.now(), **fields
+        )
+        return MagicMock(returncode=0, stdout="", stderr="")
+
+    return crawl
+
+
+@pytest.fixture
+def two_targets(settings):
+    """domoplius with a second (plot) target switched on, so one call makes two crawls."""
+    settings.SCAN_PROPERTY_TYPES = ["house", "plot"]
+    source = get_source("domoplius")
+    plot = Target("plot", ("https://domoplius.lt/skelbimai/sklypai/kretinga",))
+    widened = dataclasses.replace(source, targets=(*source.targets, plot))
+    with patch("apps.listings.tasks.get_source", return_value=widened):
+        yield
+
+
+def _backoff(spider: str = "domoplius"):
+    return SourceState.objects.get(spider=spider).backoff_until
+
+
+class TestIsolation:
+    def test_new_rows_record_target_and_first_attempt(self) -> None:
+        with patch("subprocess.run", side_effect=_closes(ScrapeRun.Status.OK)):
+            run_spider("domoplius")
+        row = ScrapeRun.objects.get()
+        assert (row.property_type, row.attempt, row.retry_of) == ("house", 1, None)
+
+    def test_a_target_that_cannot_start_does_not_stop_the_next(self, two_targets) -> None:
+        with patch("subprocess.run", side_effect=[OSError("fork failed"), _done()]) as run:
+            result = run_spider("domoplius")
+        assert run.call_count == 2
+        house, plot = ScrapeRun.objects.order_by("pk")
+        assert house.finish_reason == "error: OSError"
+        assert plot.property_type == "plot"
+        assert result["crawls"][0]["error"] == "OSError: fork failed"
+        assert result["crawls"][1]["exit_code"] == 0
+
+    def test_a_timed_out_target_does_not_stop_the_next(self, two_targets) -> None:
+        timeout = subprocess.TimeoutExpired(cmd=["scrapy"], timeout=3600)
+        with patch("subprocess.run", side_effect=[timeout, _done()]) as run:
+            result = run_spider("domoplius")
+        assert run.call_count == 2
+        assert [c["timed_out"] for c in result["crawls"]] == [True, False]
+
+    def test_an_error_outside_the_subprocess_does_not_stop_the_next(self, two_targets) -> None:
+        # The database refusing the first row, for example.
+        real_crawl = tasks._crawl
+        calls = []
+
+        def crawl(source, target, *args, **kwargs):
+            calls.append(target.property_type)
+            if target.property_type == "house":
+                raise RuntimeError("db is gone")
+            return real_crawl(source, target, *args, **kwargs)
+
+        with (
+            patch("apps.listings.tasks._crawl", side_effect=crawl),
+            patch("subprocess.run", return_value=_done()),
+        ):
+            result = run_spider("domoplius")
+        assert calls == ["house", "plot"]
+        assert result["crawls"][0]["error"] == "RuntimeError: db is gone"
+        assert result["crawls"][0]["run_id"] is None
+        assert result["crawls"][1]["run_id"] == ScrapeRun.objects.get().pk
+
+    def test_health_bookkeeping_errors_never_fail_the_crawl(self, two_targets) -> None:
+        with (
+            patch("apps.listings.health.record_run", side_effect=RuntimeError("bug")),
+            patch("subprocess.run", side_effect=_closes(ScrapeRun.Status.OK)) as run,
+        ):
+            result = run_spider("domoplius")
+        assert run.call_count == 2
+        assert [c["error"] for c in result["crawls"]] == ["", ""]
+
+    @pytest.mark.parametrize("stop", [KeyboardInterrupt, SystemExit, SoftTimeLimitExceeded])
+    def test_worker_shutdown_or_time_limit_stops_the_task(self, two_targets, queued, stop) -> None:
+        with patch("subprocess.run", side_effect=stop()) as run, pytest.raises(stop):
+            run_spider("domoplius")
+        assert run.call_count == 1  # the plot target never started
+        row = ScrapeRun.objects.get()
+        assert row.status == ScrapeRun.Status.FAILED
+        assert row.finish_reason == f"error: {stop.__name__}"
+        # The interrupted scan comes back by itself once the worker is up again.
+        queued.assert_called_once_with(
+            args=["domoplius"], kwargs={"retry_of": row.pk}, countdown=600
+        )
+
+
+class TestRunRetries:
+    def test_failed_run_queues_a_retry_in_ten_minutes(self, queued) -> None:
+        before = timezone.now()
+        with patch("subprocess.run", return_value=_failed_exit()):
+            result = run_spider("domoplius")
+        row = ScrapeRun.objects.get()
+        queued.assert_called_once_with(
+            args=["domoplius"], kwargs={"retry_of": row.pk}, countdown=600
+        )
+        assert result["crawls"][0]["retry_in_s"] == 600
+        ten = timedelta(minutes=10)
+        assert before + ten <= _backoff() <= timezone.now() + ten
+
+    def test_timeout_queues_a_retry_too(self, queued) -> None:
+        timeout = subprocess.TimeoutExpired(cmd=["scrapy"], timeout=3600)
+        with patch("subprocess.run", side_effect=timeout):
+            run_spider("domoplius")
+        assert queued.call_args.kwargs["countdown"] == 600
+
+    def test_retries_count_up_back_off_and_stop(self, queued) -> None:
+        with patch("subprocess.run", return_value=_failed_exit()):
+            run_spider("domoplius")
+            countdowns = [queued.call_args.kwargs["countdown"]]
+            for _ in range(3):
+                retry_kwargs = queued.call_args.kwargs["kwargs"]
+                queued.reset_mock()
+                run_spider("domoplius", **retry_kwargs)
+                if queued.called:
+                    countdowns.append(queued.call_args.kwargs["countdown"])
+        assert countdowns == [600, 1800, 5400]  # 10, 30, 90 minutes; none after the 4th try
+        first, *retries = ScrapeRun.objects.order_by("pk")
+        assert [r.attempt for r in (first, *retries)] == [1, 2, 3, 4]
+        assert all(r.retry_of_id == first.pk for r in retries)
+        assert first.retry_of_id is None
+
+    def test_retry_repeats_the_call_s_own_args(self) -> None:
+        with patch("subprocess.run", return_value=_failed_exit()) as run:
+            run_spider("domoplius", max_pages=1)
+            failed = ScrapeRun.objects.get()
+            run_spider("domoplius", retry_of=failed.pk)
+        pairs = _a_args(run.call_args.args[0])
+        assert "max_pages=1" in pairs
+        assert "max_pages=10" not in pairs
+        assert ScrapeRun.objects.latest("pk").args == failed.args
+
+    def test_retry_keeps_the_trigger(self) -> None:
+        with patch("subprocess.run", return_value=_failed_exit()):
+            run_spider("domoplius", trigger="beat")
+            failed = ScrapeRun.objects.get()
+            run_spider("domoplius", retry_of=failed.pk)
+        assert ScrapeRun.objects.latest("pk").trigger == ScrapeRun.Trigger.BEAT
+
+    def test_retry_is_skipped_when_a_newer_run_already_started(self) -> None:
+        with patch("subprocess.run", return_value=_failed_exit()):
+            run_spider("domoplius")
+        failed = ScrapeRun.objects.get()
+        baker.make(ScrapeRun, spider="domoplius", status="ok", started_at=timezone.now())
+        SourceState.objects.update(backoff_until=timezone.now())  # the retry is due now
+        with patch("subprocess.run") as run:
+            result = run_spider("domoplius", retry_of=failed.pk)
+        run.assert_not_called()
+        assert result["skipped"] == "a newer run of this target already started"
+        assert _backoff() is None
+
+    def test_retry_of_a_missing_run_is_skipped(self) -> None:
+        with patch("subprocess.run") as run:
+            result = run_spider("domoplius", retry_of=999_999)
+        run.assert_not_called()
+        assert "not found" in result["skipped"]
+
+    def test_retry_takes_no_other_arguments(self) -> None:
+        with pytest.raises(ValueError, match="no other arguments"):
+            run_spider("domoplius", retry_of=1, max_pages=2)
+
+    @pytest.mark.parametrize(
+        ("status", "fields"),
+        [
+            (ScrapeRun.Status.BLOCKED, {"block_kind": "forbidden"}),
+            (ScrapeRun.Status.BLOCKED, {"block_kind": "captcha", "needs_human": True}),
+            (ScrapeRun.Status.FAILED, {"needs_human": True}),
+            (ScrapeRun.Status.FAILED, {"block_kind": "rate_limited"}),
+            (ScrapeRun.Status.EMPTY, {"errors": 0}),
+            (ScrapeRun.Status.PARTIAL, {"errors": 3}),
+            (ScrapeRun.Status.OK, {}),
+        ],
+    )
+    def test_no_retry_for_blocked_needs_human_or_good_runs(self, queued, status, fields) -> None:
+        with patch("subprocess.run", side_effect=_closes(status, **fields)):
+            result = run_spider("domoplius")
+        queued.assert_not_called()
+        assert result["crawls"][0]["retry_in_s"] is None
+
+    def test_empty_run_with_errors_is_retried(self, queued) -> None:
+        with patch("subprocess.run", side_effect=_closes(ScrapeRun.Status.EMPTY, errors=2)):
+            run_spider("domoplius")
+        assert queued.call_args.kwargs["countdown"] == 600
+
+    def test_paused_source_run_by_hand_is_not_retried(self, queued) -> None:
+        with patch("subprocess.run", return_value=_failed_exit()):
+            run_spider("aruodas")
+        queued.assert_not_called()
+
+    def test_scheduled_run_waits_for_a_queued_retry(self) -> None:
+        with patch("subprocess.run", return_value=_failed_exit()):
+            run_spider("domoplius")
+        with patch("subprocess.run") as run:
+            result = run_spider("domoplius", trigger="beat")
+        run.assert_not_called()
+        assert result["skipped"].startswith("an automatic retry or catch-up is queued")
+
+    def test_manual_run_is_never_held_back(self) -> None:
+        with patch("subprocess.run", return_value=_failed_exit()):
+            run_spider("domoplius")
+        with patch("subprocess.run", return_value=_done()) as run:
+            run_spider("domoplius")
+        run.assert_called_once()
+
+    def test_scheduled_run_skips_when_an_automatic_run_just_started(self) -> None:
+        _old_run("domoplius", hours=0.5, trigger="beat")
+        with patch("subprocess.run") as run:
+            result = run_spider("domoplius", trigger="beat")
+        run.assert_not_called()
+        assert result["skipped"].startswith("an automatic run started")
+
+    def test_a_recent_manual_run_does_not_hold_back_the_schedule(self) -> None:
+        _old_run("domoplius", hours=0.5, trigger="manual")
+        with patch("subprocess.run", return_value=_done()) as run:
+            run_spider("domoplius", trigger="beat")
+        run.assert_called_once()
+
+    def test_every_crawl_updates_health(self) -> None:
+        with patch("subprocess.run", side_effect=_closes(ScrapeRun.Status.OK)):
+            run_spider("domoplius")
+        state = SourceState.objects.get(spider="domoplius")
+        assert state.health == SourceState.Health.HEALTHY
+        assert state.last_ok_at is not None
+
+
+def _old_run(spider: str, hours: float, status: str = "ok", trigger: str = "beat") -> ScrapeRun:
+    return baker.make(
+        ScrapeRun,
+        spider=spider,
+        status=status,
+        trigger=trigger,
+        started_at=timezone.now() - timedelta(hours=hours),
+    )
+
+
+class TestCatchUp:
+    def test_queues_every_scheduled_source_once_spaced_out(self, queued, settings) -> None:
+        result = catch_up_missed_scans()
+        spiders = [s.spider for s in scheduled_sources()]
+        assert result["queued"] == spiders
+        assert [c.kwargs["args"] for c in queued.call_args_list] == [[s] for s in spiders]
+        assert all(
+            c.kwargs["kwargs"] == {"trigger": "beat", "catch_up": True}
+            for c in queued.call_args_list
+        )
+        spacing = settings.SCAN_CATCH_UP_SPACING_MINUTES * 60
+        assert [c.kwargs["countdown"] for c in queued.call_args_list] == [
+            settings.SCAN_CATCH_UP_FIRST_DELAY_S + i * spacing for i in range(len(spiders))
+        ]
+        assert all(_backoff(s) is not None for s in spiders)
+
+    def test_never_queues_twice(self, queued) -> None:
+        catch_up_missed_scans()
+        first = queued.call_count
+        result = catch_up_missed_scans()
+        assert queued.call_count == first
+        assert result["queued"] == []
+        assert set(result["skipped"].values()) == {"a retry or catch-up is already queued"}
+
+    def test_recently_scanned_or_running_sources_are_left_alone(self, queued) -> None:
+        _old_run("domoplius", hours=2)
+        _old_run("realu", hours=1, status="running")
+        _old_run("alio", hours=30)  # missed
+        catch_up_missed_scans()
+        spiders = [c.kwargs["args"][0] for c in queued.call_args_list]
+        assert "domoplius" not in spiders
+        assert "realu" not in spiders
+        assert "alio" in spiders
+
+    def test_a_weekly_source_waits_a_week(self, queued) -> None:
+        assert get_source("tpdris").schedule.day_of_week == "sun"
+        _old_run("tpdris", hours=3 * 24)
+        catch_up_missed_scans()
+        assert ["tpdris"] not in [c.kwargs["args"] for c in queued.call_args_list]
+        SourceState.objects.update(backoff_until=None)
+        ScrapeRun.objects.update(started_at=timezone.now() - timedelta(days=8))
+        queued.reset_mock()
+        catch_up_missed_scans()
+        assert ["tpdris"] in [c.kwargs["args"] for c in queued.call_args_list]
+
+    def test_paused_and_unbuilt_sources_are_not_caught_up(self, queued) -> None:
+        catch_up_missed_scans()
+        spiders = {c.kwargs["args"][0] for c in queued.call_args_list}
+        assert not spiders & {"aruodas", "rasknt", "ntseptynetas"}
+
+    def test_one_source_s_error_does_not_stop_the_others(self, queued) -> None:
+        queued.side_effect = [RuntimeError("broker"), *[None] * 20]
+        result = catch_up_missed_scans()
+        first = scheduled_sources()[0].spider
+        assert result["skipped"][first] == "RuntimeError: broker"
+        assert first not in result["queued"]
+        assert len(result["queued"]) == len(scheduled_sources()) - 1
+        assert not SourceState.objects.filter(spider=first, backoff_until__isnull=False).exists()
+
+    def test_queued_catch_up_skips_when_the_source_was_scanned_meanwhile(self) -> None:
+        catch_up_missed_scans()
+        SourceState.objects.filter(spider="domoplius").update(backoff_until=timezone.now())
+        _old_run("domoplius", hours=0.5)
+        with patch("subprocess.run") as run:
+            result = run_spider("domoplius", trigger="beat", catch_up=True)
+        run.assert_not_called()
+        assert result["skipped"] == "scanned since the catch-up was queued"
+        assert _backoff() is None
+
+    def test_queued_catch_up_runs_and_lifts_its_backoff(self) -> None:
+        catch_up_missed_scans()
+        SourceState.objects.filter(spider="domoplius").update(backoff_until=timezone.now())
+        with patch("subprocess.run", side_effect=_closes(ScrapeRun.Status.OK)) as run:
+            run_spider("domoplius", trigger="beat", catch_up=True)
+        run.assert_called_once()
+        assert _backoff() is None
+        assert ScrapeRun.objects.get().trigger == ScrapeRun.Trigger.BEAT
+
+    def test_runs_hourly_and_when_a_worker_starts(self) -> None:
+        entry = celery_app.conf.beat_schedule["catch-up-missed-scans"]
+        assert entry["task"] == "apps.listings.tasks.catch_up_missed_scans"
+        assert entry["schedule"] == crontab(minute=15)
+        with patch.object(celery_app, "send_task") as send:
+            worker_ready.send(sender=None)
+        send.assert_called_once_with(
+            "apps.listings.tasks.catch_up_missed_scans", countdown=CATCH_UP_ON_START_DELAY_S
+        )

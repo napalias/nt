@@ -4,13 +4,18 @@ from collections.abc import Iterable
 
 from celery import Celery
 from celery.schedules import crontab
-from celery.signals import beat_init
+from celery.signals import beat_init, worker_ready
 
 from apps.listings.sources import RUN_SPIDER_TASK, beat_entry_name, scheduled_sources
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.dev")
 
 logger = logging.getLogger(__name__)
+
+CATCH_UP_TASK = "apps.listings.tasks.catch_up_missed_scans"
+# A worker that just started waits this long before checking for missed scans, so beat and
+# the other worker are up too.
+CATCH_UP_ON_START_DELAY_S = 60
 
 app = Celery("realestate")
 app.config_from_object("django.conf:settings", namespace="CELERY")
@@ -61,6 +66,11 @@ OTHER_ENTRIES = {
         "task": "apps.listings.tasks.notify_scrape_problems",
         "schedule": crontab(minute=45),
     },
+    # Scans whose time passed while the stack was off get one late run (also on worker start).
+    "catch-up-missed-scans": {
+        "task": CATCH_UP_TASK,
+        "schedule": crontab(minute=15),
+    },
 }
 
 app.conf.beat_schedule = {**SCAN_ENTRIES, **OTHER_ENTRIES}
@@ -99,3 +109,16 @@ def _prune_on_beat_start(sender: object = None, **kwargs: object) -> None:
     except Exception:
         # Beat must keep running the backups and other jobs; say loudly what is left.
         logger.exception("Could not prune stale scan schedules; removed sources may still run")
+
+
+@worker_ready.connect
+def _catch_up_on_worker_start(sender: object = None, **kwargs: object) -> None:
+    """The laptop was off: queue the check for scans whose time passed meanwhile.
+
+    Both workers send it; the check locks each source's state, so the second finds the runs
+    the first queued and adds none."""
+    try:
+        app.send_task(CATCH_UP_TASK, countdown=CATCH_UP_ON_START_DELAY_S)
+    except Exception:
+        # The worker must still start; the hourly beat entry runs the check later.
+        logger.exception("Could not queue the missed-scan check on worker start")

@@ -148,6 +148,26 @@ GEOCODE_NEGATIVE_TTL_DAYS = 7
 # --- Keyword scoring (apps/personal/scoring.py) ---
 
 # --- Scan reliability (apps/listings/health.py, tasks.run_spider) ---
+# A run that failed (crash, timeout, non-zero exit) or came back empty with errors is retried
+# automatically, unless it was blocked or needs a person. The n-th retry waits
+# SCAN_RETRY_BASE_MINUTES * SCAN_RETRY_FACTOR ** (n - 1): 10, 30, 90 minutes by default.
+SCAN_RETRY_BASE_MINUTES = env.int("SCAN_RETRY_BASE_MINUTES", default=10)
+SCAN_RETRY_FACTOR = env.int("SCAN_RETRY_FACTOR", default=3)
+SCAN_RETRY_MAX_RETRIES = env.int("SCAN_RETRY_MAX_RETRIES", default=3)
+# Failures in a row (failed, empty or blocked runs) at which a source counts as failing.
+SCAN_FAILING_AFTER = env.int("SCAN_FAILING_AFTER", default=3)
+# Missed schedules (beat does not run scans whose time passed while the laptop was off): a
+# scheduled source with no run started this long ago gets one catch-up run. Sources that run
+# on some weekdays only wait a week plus SCAN_CATCH_UP_SLACK_HOURS.
+SCAN_CATCH_UP_AFTER_HOURS = env.int("SCAN_CATCH_UP_AFTER_HOURS", default=26)
+SCAN_CATCH_UP_SLACK_HOURS = 2
+# Catch-up runs start this long after the check, then one every SCAN_CATCH_UP_SPACING_MINUTES,
+# so the single scraper worker gets them one by one.
+SCAN_CATCH_UP_FIRST_DELAY_S = 120
+SCAN_CATCH_UP_SPACING_MINUTES = 10
+# A scheduled run is skipped when the same source started a run less than this long ago (a
+# catch-up or a retry got there first).
+SCAN_DUPLICATE_WINDOW_MINUTES = 120
 
 # --- Browser sessions and the needs-attention queue (apps/listings/attention.py) ---
 
