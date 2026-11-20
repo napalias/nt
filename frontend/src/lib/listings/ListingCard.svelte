@@ -1,19 +1,18 @@
 <script lang="ts">
 	import type { FeedListing } from '$lib/api/app';
 	import {
-		Badge,
 		Button,
 		Card,
 		cx,
 		formatArea,
 		formatDate,
 		formatDistance,
-		formatNumber,
 		formatPlot,
 		formatPrice,
 		formatRelativeDate
 	} from '$lib/ui';
-	import { formatScore, readKeywordHits } from './keywords';
+	import Badges from './Badges.svelte';
+	import { readKeywordHits } from './keywords';
 	import { inactiveReasonLabel, placeLine, propertyTypeLabel } from './labels';
 	import { trackSeen, type SeenTracker } from './seen';
 
@@ -42,7 +41,6 @@
 	const others = $derived(item.sources.slice(1));
 
 	const hits = $derived(readKeywordHits(item.keyword_hits));
-	const hasScore = $derived(item.keyword_score !== 0 || hits.length > 0);
 
 	const facts = $derived(
 		[
@@ -102,20 +100,7 @@
 
 		<div class="min-w-0 p-3 sm:p-4">
 			<div class="flex flex-wrap items-center gap-1.5">
-				{#if item.is_new}<Badge tone="new">Naujas</Badge>{/if}
-				{#if item.price_drop}
-					<Badge tone="drop">Kaina krito −{formatNumber(item.price_drop.percent)} %</Badge>
-				{/if}
-				{#if !item.is_active}
-					<Badge tone="inactive">
-						Neaktualus{item.inactive_since ? ` nuo ${formatDate(item.inactive_since)}` : ''}
-					</Badge>
-				{/if}
-				{#if item.is_hidden}<Badge tone="hidden" icon="eye-off">Paslėptas</Badge>{/if}
-				{#if item.is_favourite}<Badge tone="favourite" icon="star">Mėgstamas</Badge>{/if}
-				{#if hasScore}
-					<Badge tone="neutral">Raktažodžiai {formatScore(item.keyword_score)}</Badge>
-				{/if}
+				<Badges {item} />
 			</div>
 
 			<h2 class="mt-1.5 flex items-start gap-2 text-base leading-snug">
