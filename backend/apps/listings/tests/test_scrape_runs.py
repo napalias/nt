@@ -50,6 +50,50 @@ class TestSummarizeStats:
         assert summarize_stats(stats)["status"] == ScrapeRun.Status.FAILED
 
 
+class TestWalkComplete:
+    """ScrapeRun.walk_complete from the ListingSpider walk stats (#4, removed ads)."""
+
+    def _stats(self, finish_reason: str = "finished", **walks: int) -> dict:
+        keys = {"started": "nt/walks_started", "ended": "nt/walks_ended", "cut": "nt/walks_cut"}
+        keys |= {"failed": "nt/walks_failed", "empty": "nt/walks_empty"}
+        return {"finish_reason": finish_reason, **{keys[k]: v for k, v in walks.items()}}
+
+    def test_every_walk_ended_naturally_is_complete(self):
+        assert summarize_stats(self._stats(started=2, ended=2))["walk_complete"] is True
+
+    def test_a_spider_without_walk_stats_is_unknown(self):
+        # aruodas and the gov spiders do not walk with ListingSpider.
+        assert summarize_stats({"finish_reason": "finished"})["walk_complete"] is None
+
+    @pytest.mark.parametrize(
+        "walks",
+        [
+            {"started": 2, "ended": 1, "cut": 1},  # one walk stopped at max_pages
+            {"started": 2, "ended": 1, "failed": 1},  # an index request failed
+            {"started": 1, "empty": 1},  # the first page had no links at all
+            {"started": 2, "ended": 1},  # one walk never reported an end
+            {"started": 1, "ended": 1, "failed": 1},  # an end and a failure: not trusted
+            {"started": 0},  # nothing to walk
+        ],
+    )
+    def test_anything_short_of_every_natural_end_is_not_complete(self, walks):
+        assert summarize_stats(self._stats(**walks))["walk_complete"] is False
+
+    @pytest.mark.parametrize(
+        "reason", ["shutdown", "closespider_timeout", "robotstxt_denied", "cancelled"]
+    )
+    def test_a_crawl_that_did_not_finish_is_not_complete(self, reason):
+        assert summarize_stats(self._stats(reason, started=1, ended=1))["walk_complete"] is False
+
+    @pytest.mark.django_db
+    def test_the_value_fits_the_row(self):
+        run = baker.make(ScrapeRun, started_at=timezone.now())
+        fields = summarize_stats(self._stats(started=1, ended=1))
+        ScrapeRun.objects.filter(pk=run.pk).update(**fields)
+        run.refresh_from_db()
+        assert run.walk_complete is True
+
+
 class TestNormalizeDropReason:
     def test_strips_item_specific_detail(self):
         msg = "Cannot geocode and no fallback for: Klaipėdos r. sav., Stančiuose"

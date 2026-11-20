@@ -16,6 +16,13 @@ Everything else lives here:
   redirect back to page 1) or at `max_pages` (0 means no cap). It never trusts a page count.
 - Stats: `nt/links_seen` counts distinct listing links found on index pages (including those
   not followed) and `nt/links_skipped` those a subclass chose not to follow.
+- Walk outcomes: every start URL's walk ends once, and the `nt/walks_*` stats count how.
+  "ended" is the natural end (a page with no new links, `has_next_page` saying no, or a page
+  redirected back to one already walked); "cut" is `max_pages`; "failed" an index request
+  that errored or was dropped; "empty" a first page with no listing links at all (a changed
+  search URL looks exactly like this). ScrapeRun.walk_complete is True only when every walk
+  ended naturally: only then may removed-ad detection (apps/listings/lifecycle.py) read "not
+  in this scan" as "gone". A walk that never reports an end (a lost request) is not complete.
 
 Pages are `?page=N` by default; override `page_url` for any other scheme, and `has_next_page`
 when the site shows whether another page exists. The first page is
@@ -26,13 +33,32 @@ always the start URL as registered (minus a `page` parameter), because some site
 from __future__ import annotations
 
 from collections.abc import Iterable
+from enum import StrEnum
 from typing import NamedTuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import scrapy
 from apps.classifier import ingest
 from apps.listings.sources import get_source
+from scrapy import signals
+from scrapy.crawler import Crawler
+from scrapy.exceptions import IgnoreRequest
 from scrapy.http import Request, Response
+from scrapy.spidermiddlewares.httperror import HttpError
+from twisted.python.failure import Failure
+
+# Read by apps/listings/scrape_runs.walk_complete_from_stats. Literals, not imports: spiders do
+# not set up Django, and scrape_runs needs it (tests/test_walk_complete.py keeps them in step).
+WALKS_STARTED_STAT = "nt/walks_started"
+
+
+class WalkEnd(StrEnum):
+    """How one start URL's walk ended; the value is the stat that counts it."""
+
+    ENDED = "nt/walks_ended"
+    CUT = "nt/walks_cut"
+    FAILED = "nt/walks_failed"
+    EMPTY = "nt/walks_empty"
 
 
 class IndexLink(NamedTuple):
@@ -56,6 +82,21 @@ class ListingSpider(scrapy.Spider):
         self.start_urls = list(chosen.start_urls)
         self.max_pages = int(getattr(self, "max_pages", 0) or 0)
         self._seen_links: set[str] = set()
+        self._walk_ends: dict[str, WalkEnd] = {}  # start URL -> how its walk ended
+
+    @classmethod
+    def from_crawler(cls, crawler: Crawler, *args, **kwargs):
+        spider = super().from_crawler(crawler, *args, **kwargs)
+        # Stats exist by spider_opened, not necessarily while the spider is being built.
+        crawler.signals.connect(spider._count_walks, signal=signals.spider_opened)
+        crawler.signals.connect(spider._index_request_dropped, signal=signals.request_dropped)
+        return spider
+
+    @property
+    def index_link_urls(self) -> frozenset[str]:
+        """Every listing link seen on this crawl's index pages, followed or not: ads that are
+        on the portal even when no item came of them (the lifecycle step does not miss them)."""
+        return frozenset(self._seen_links)
 
     # --- hooks ---------------------------------------------------------------------
     def index_links(self, response: Response) -> Iterable[IndexLink]:
@@ -106,6 +147,7 @@ class ListingSpider(scrapy.Spider):
         return Request(
             self.page_url(start_url, page),
             callback=self.parse_index,
+            errback=self._index_failed,
             meta={"index_url": start_url, "page": page},
         )
 
@@ -120,17 +162,77 @@ class ListingSpider(scrapy.Spider):
         stats.inc_value("nt/links_skipped", sum(1 for link in new if not link.follow))
         self.logger.info("Page %d of %s: %d new links of %d", page, start_url, len(new), len(links))
 
+        if page == 1 and not links:
+            # Either the site has no such ads right now or the page is not what the spider
+            # expects (a changed search URL, a redesign): no way to tell, so not complete.
+            self.logger.info("No listing links on the first page of %s, stopping", start_url)
+            self._end_walk(start_url, WalkEnd.EMPTY)
+            return
         if not new:
             self.logger.info("No new links on page %d of %s, stopping", page, start_url)
+            self._end_walk(start_url, WalkEnd.ENDED)
             return
         for link in new:
             if link.follow:
                 yield Request(link.url, callback=self.parse_detail)
 
-        if self.max_pages and page >= self.max_pages:
-            self.logger.info("Reached max_pages=%d for %s, stopping", self.max_pages, start_url)
-            return
+        # The site's own "no next page" beats the cap: a walk that ends on page max_pages
+        # because there is no page after it is complete.
         if not self.has_next_page(response):
             self.logger.info("No next page after page %d of %s, stopping", page, start_url)
+            self._end_walk(start_url, WalkEnd.ENDED)
+            return
+        if self.max_pages and page >= self.max_pages:
+            self.logger.info("Reached max_pages=%d for %s, stopping", self.max_pages, start_url)
+            self._end_walk(start_url, WalkEnd.CUT)
             return
         yield self._index_request(start_url, page + 1)
+
+    # --- walk outcomes ---------------------------------------------------------------
+    def _count_walks(self) -> None:
+        self.crawler.stats.set_value(WALKS_STARTED_STAT, len(set(self.start_urls)))
+
+    def _end_walk(self, start_url: str, end: WalkEnd) -> None:
+        """Record how the walk from `start_url` ended. A walk ends once; a later report for the
+        same walk (it cannot normally happen) is ignored, so the first outcome stands."""
+        if start_url in self._walk_ends:
+            return
+        self._walk_ends[start_url] = end
+        self.crawler.stats.inc_value(end.value)
+
+    def _index_failed(self, failure: Failure) -> None:
+        """Errback of index requests: the walk stops here and is not complete.
+
+        Logged at the level Scrapy itself would have used without an errback, so a run's
+        status does not change because of it: an HTTP error answer (a 404 past the last page,
+        say) or an ignored request at INFO, a download error at ERROR (which makes the run
+        partial, as before)."""
+        request = getattr(failure, "request", None)
+        if request is None and isinstance(failure.value, HttpError):
+            request = failure.value.response.request
+        meta = request.meta if request is not None else {}
+        start_url, page = meta.get("index_url"), meta.get("page")
+        if failure.check(HttpError, IgnoreRequest):
+            self.logger.info("Index page %s of %s failed: %s", page, start_url, failure.value)
+        else:
+            self.logger.error(
+                "Index page %s of %s failed: %r", page, start_url, failure.value
+            )
+        if start_url is not None:
+            self._end_walk(start_url, WalkEnd.FAILED)
+
+    def _index_request_dropped(self, request: Request) -> None:
+        """The scheduler dropped a request as a duplicate. For an index page that was
+        redirected, the site sent the walk back to a page it already had (past the last page
+        on some sites): a natural end. Any other dropped index request ends the walk early."""
+        start_url, page = request.meta.get("index_url"), request.meta.get("page")
+        if start_url is None or page is None:
+            return  # a detail page or a subclass's own request: not part of the walk
+        if request.meta.get("redirect_urls"):
+            self.logger.info(
+                "Page %s of %s redirected to a page already walked, stopping", page, start_url
+            )
+            self._end_walk(start_url, WalkEnd.ENDED)
+        else:
+            self.logger.info("Page %s of %s was dropped as a duplicate, stopping", page, start_url)
+            self._end_walk(start_url, WalkEnd.FAILED)
