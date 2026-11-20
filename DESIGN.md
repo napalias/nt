@@ -58,6 +58,7 @@ Sticky toolbar under the header (filters, view switch): `<ActionBar position="to
 - `SegmentedControl` `options` (`{value,label,count?}`), `label`, bindable `value`, or URL mode `param` + `defaultValue` (options are links; keeps other query params, drops `page`), `onchange`.
 - `Field` `label`, `hint`, `error`, `required`; its child snippet gets `a` to spread onto the control: `{#snippet children(a)}<TextInput {...a} bind:value />{/snippet}`.
 - `TextInput` bindable `value`, `invalid`, any input attribute. `NumberInput` bindable `value: number|null`, `unit` ("€", "m²", "a", "km"), `min`, `max`, `step`, `invalid`. `Select` `options` (`{value,label,disabled?}`), bindable `value`, `placeholder`, `invalid`.
+- `TagInput` bindable `value: string[]`, `minLength`, `maxLength`, `maxItems`, `invalid`; use inside `Field` (Enter, comma or space adds a word, Backspace removes the last).
 - `Checkbox` bindable `checked`, `label`, `description`. `Switch` bindable `checked`, `label`, `description`, `disabled`, `onchange`.
 - `Card` `as`, `padding` `md|none`, `muted` (inactive or hidden items).
 - `PageHeader` `title`, `description`, `back` (`{href,label}`), `actions` snippet, `sticky`.

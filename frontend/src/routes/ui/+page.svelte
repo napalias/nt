@@ -20,6 +20,7 @@
 		Select,
 		Skeleton,
 		Switch,
+		TagInput,
 		TextInput,
 		attention,
 		formatArea,
@@ -110,6 +111,8 @@
 		if (attempts < 3) throw new Error('still failing');
 		toast.success('Pavyko užkrauti');
 	}
+
+	let tags = $state(['miško', 'sodyba']);
 
 	const now = new Date();
 	const ago = (ms: number) => new Date(now.getTime() - ms);
@@ -272,6 +275,9 @@
 				</Field>
 				<Field label="Plotas">
 					{#snippet children(a)}<NumberInput {...a} value={null} unit="m²" disabled />{/snippet}
+				</Field>
+				<Field label="Raktažodžiai" hint="Enter, kablelis ar tarpas prideda žodį; Backspace pašalina paskutinį" class="sm:col-span-2">
+					{#snippet children(a)}<TagInput {...a} bind:value={tags} minLength={3} />{/snippet}
 				</Field>
 				<Field label="Tipas">
 					{#snippet children(a)}<Select {...a} bind:value={kind} options={kinds} placeholder="Visi tipai" />{/snippet}
