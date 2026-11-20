@@ -134,6 +134,17 @@ NOMINATIM_URL = env("NOMINATIM_URL", default="http://nominatim:8080")
 DEFAULT_DISLIKE_RADIUS_M = 3000
 # A visit counts as a new one after this long away; reloads inside it keep "new" ads new.
 VISIT_GAP_MINUTES = 30
+# What the personal API and saved filters accept for a radius around a point (metres), for a
+# distance-from-home limit, and for a point at all: Lithuania's rough bounding box
+# (west, south, east, north), so a swapped lat/lng is refused instead of saved.
+AREA_RADIUS_MIN_M = 100
+AREA_RADIUS_MAX_M = 100_000
+HOME_DISTANCE_MAX_M = 500_000
+LITHUANIA_BBOX = (20.9, 53.85, 26.9, 56.5)
+# The listing feed (apps/personal/feed.py): page sizes and the point cap of the map view.
+FEED_PAGE_SIZE = 30
+FEED_MAX_PAGE_SIZE = 200
+FEED_MAP_MAX_POINTS = 2000
 
 # --- Listing lifecycle (apps/listings/lifecycle.py): price history, removed ads ---
 # Complete, healthy scans in a row that must miss an ad before it is marked inactive.

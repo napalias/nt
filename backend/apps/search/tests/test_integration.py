@@ -455,7 +455,7 @@ class TestSavedSearchFlow:
             ),
             content_type="application/json",
         )
-        assert resp.status_code == 200
+        assert resp.status_code == 201
         search_id = resp.json()["id"]
 
         # Push last_notified_at to the past

@@ -1,0 +1,219 @@
+"""The owner's actions on the personal layer: the visit clock, disliked areas and marks.
+
+Kept out of the API module so the rules (what moves the visit clock, which timestamps a mark
+change stamps) are plain functions with their own tests. Nothing here deletes a row."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from django.conf import settings
+from django.contrib.gis.geos import Point
+from django.contrib.gis.measure import D
+from django.db import transaction
+from django.db.models import (
+    BooleanField,
+    Count,
+    F,
+    Func,
+    IntegerField,
+    OuterRef,
+    QuerySet,
+    Subquery,
+    Value,
+)
+from django.db.models.functions import Coalesce
+from django.utils import timezone
+
+from apps.listings.models import Listing
+from apps.personal.models import DislikedLocation, ListingMark, UserSettings
+from apps.personal.queries import sources_for
+
+
+@dataclass(frozen=True)
+class VisitResult:
+    last_visit_at: datetime
+    previous_visit_at: datetime | None
+    started_new_visit: bool
+
+
+def record_visit(now: datetime | None = None) -> VisitResult:
+    """Move the "new since last visit" clock, unless this is a reload inside the gap.
+
+    A visit more than settings.VISIT_GAP_MINUTES after the last one starts a new visit: the
+    old last visit becomes the previous one, which is what "new" is measured from. Inside
+    the gap nothing moves, so reloading the page keeps today's new ads new."""
+    now = now or timezone.now()
+    gap = timedelta(minutes=settings.VISIT_GAP_MINUTES)
+    with transaction.atomic():
+        UserSettings.load()
+        row = UserSettings.objects.select_for_update().get(pk=UserSettings.SINGLETON_PK)
+        if row.last_visit_at is not None and now - row.last_visit_at <= gap:
+            return VisitResult(row.last_visit_at, row.previous_visit_at, False)
+        row.previous_visit_at = row.last_visit_at
+        row.last_visit_at = now
+        row.save(update_fields=["previous_visit_at", "last_visit_at", "updated_at"])
+    return VisitResult(row.last_visit_at, row.previous_visit_at, True)
+
+
+def with_hidden_count(locations: QuerySet[DislikedLocation]) -> QuerySet[DislikedLocation]:
+    """Annotate `hidden_count`: active listings inside each area, in the same query.
+
+    An inactive entry hides nothing, so its count is 0. Counts listing rows: two portals'
+    ads of one property count twice here (the feed folds them into one row)."""
+    # ST_DWithin as a plain function: the dwithin lookup does not resolve an OuterRef radius.
+    within = Func(
+        F("location"),
+        OuterRef("location"),
+        OuterRef("radius_m"),
+        function="ST_DWithin",
+        output_field=BooleanField(),
+    )
+    inside = (
+        Listing.objects.filter(within, is_active=True)
+        .order_by()
+        .annotate(group=Value(1))
+        .values("group")
+        .annotate(n=Count("pk"))
+        .values("n")
+    )
+    return locations.annotate(
+        _inside_count=Coalesce(Subquery(inside, output_field=IntegerField()), 0)
+    )
+
+
+def hidden_count_of(location: DislikedLocation) -> int:
+    """`hidden_count` of one entry, read from the annotation when it is there."""
+    if not location.is_active:
+        return 0
+    annotated = getattr(location, "_inside_count", None)
+    if annotated is not None:
+        return annotated
+    return Listing.objects.filter(
+        is_active=True, location__dwithin=(location.location, D(m=location.radius_m))
+    ).count()
+
+
+def default_label_for(listing: Listing) -> str:
+    """The label a "don't like this location" entry gets from its ad: the place name."""
+    label = listing.city or listing.address_raw or ""
+    return label[:200]
+
+
+def create_disliked_location(
+    *,
+    point: Point,
+    listing: Listing | None,
+    radius_m: int | None,
+    label: str | None,
+    note: str,
+) -> DislikedLocation:
+    if radius_m is None:
+        radius_m = UserSettings.load().default_dislike_radius_m
+    if label is None:
+        label = default_label_for(listing) if listing is not None else ""
+    return DislikedLocation.objects.create(
+        location=point, listing=listing, radius_m=radius_m, label=label, note=note
+    )
+
+
+def set_location_active(location: DislikedLocation, active: bool, now: datetime) -> None:
+    """Undo (`active=False`) stamps when; restore clears it. A repeat keeps the first stamp."""
+    if active:
+        location.deactivated_at = None
+    elif location.is_active or location.deactivated_at is None:
+        location.deactivated_at = now
+    location.is_active = active
+
+
+def apply_mark(
+    listing: Listing,
+    *,
+    is_favourite: bool | None,
+    note: str | None,
+    seen: bool | None,
+    now: datetime | None = None,
+) -> ListingMark:
+    """Apply a partial mark change, stamping each timestamp only when its value changes.
+
+    Unfavouriting clears `favourited_at` (it says when the ad became a favourite); `seen`
+    false clears `seen_at`. A call that changes nothing on an unmarked ad creates no row and
+    returns an unsaved, empty mark."""
+    now = now or timezone.now()
+    with transaction.atomic():
+        mark = ListingMark.objects.select_for_update().filter(listing=listing).first()
+        if mark is None:
+            mark = ListingMark(listing=listing)
+        changed = False
+        if is_favourite is not None and is_favourite != mark.is_favourite:
+            mark.is_favourite = is_favourite
+            mark.favourited_at = now if is_favourite else None
+            changed = True
+        if note is not None and note != mark.note:
+            mark.note = note
+            mark.note_updated_at = now
+            changed = True
+        if seen is True and mark.seen_at is None:
+            mark.seen_at = now
+            changed = True
+        elif seen is False and mark.seen_at is not None:
+            mark.seen_at = None
+            changed = True
+        if changed:
+            mark.save()
+    return mark
+
+
+def apply_mark_to_property(
+    listing: Listing,
+    *,
+    is_favourite: bool | None,
+    note: str | None,
+    seen: bool | None,
+    now: datetime | None = None,
+) -> ListingMark:
+    """Apply a mark change to the listing and every listing clustered with it.
+
+    The feed shows one row per property and reads its marks from all of its listings
+    (favourite if any is), so an unfavourite or a cleared note must reach all of them, or
+    the row would keep showing the old value. Returns the given listing's mark."""
+    now = now or timezone.now()
+    with transaction.atomic():
+        members = sources_for([listing])[listing.pk]
+        for member in members:
+            if member.pk != listing.pk:
+                apply_mark(member, is_favourite=is_favourite, note=note, seen=seen, now=now)
+        return apply_mark(listing, is_favourite=is_favourite, note=note, seen=seen, now=now)
+
+
+@dataclass(frozen=True)
+class SeenResult:
+    marked: int
+    already_seen: int
+    unknown: int
+
+
+def mark_seen(ids: list[int], now: datetime | None = None) -> SeenResult:
+    """Mark many ads seen in a fixed number of queries. Unknown ids are counted, not errors;
+    ads seen before keep their first `seen_at`."""
+    now = now or timezone.now()
+    wanted = set(ids)
+    with transaction.atomic():
+        known = set(Listing.objects.filter(pk__in=wanted).values_list("pk", flat=True))
+        marks = {
+            m.listing_id: m.seen_at
+            for m in ListingMark.objects.select_for_update().filter(listing_id__in=known)
+        }
+        already = {pk for pk, seen_at in marks.items() if seen_at is not None}
+        unseen_marked = [pk for pk, seen_at in marks.items() if seen_at is None]
+        unmarked = known - marks.keys()
+        ListingMark.objects.filter(listing_id__in=unseen_marked).update(seen_at=now, updated_at=now)
+        ListingMark.objects.bulk_create(
+            [ListingMark(listing_id=pk, seen_at=now) for pk in sorted(unmarked)]
+        )
+    return SeenResult(
+        marked=len(unseen_marked) + len(unmarked),
+        already_seen=len(already),
+        unknown=len(wanted - known),
+    )

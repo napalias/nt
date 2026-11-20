@@ -92,7 +92,7 @@ class TestSavedSearchAPI:
             },
             content_type="application/json",
         )
-        assert resp.status_code == 200
+        assert resp.status_code == 201
         data = resp.json()
         assert data["name"] == "Kretinga namai"
         assert data["lat"] == 55.8835
@@ -111,7 +111,7 @@ class TestSavedSearchAPI:
             data={"name": "Minimal", "lat": 55.0, "lng": 21.0},
             content_type="application/json",
         )
-        assert resp.status_code == 200
+        assert resp.status_code == 201
         data = resp.json()
         assert data["min_price"] is None
         assert data["max_price"] is None
@@ -131,13 +131,172 @@ class TestSavedSearchAPI:
         assert resp.status_code == 200
         assert resp.json() == []
 
-    def test_delete_saved_search(self, api_client, saved_search):
+    def test_delete_switches_the_filter_off_and_keeps_the_row(self, api_client, saved_search):
         resp = api_client.delete(f"/api/searches/{saved_search.pk}")
         assert resp.status_code == 200
-        assert SavedSearch.objects.count() == 0
+        assert resp.json()["is_active"] is False
+        saved_search.refresh_from_db()
+        assert saved_search.is_active is False
+        assert SavedSearch.objects.count() == 1
+
+    def test_deleted_filter_leaves_the_default_list_but_not_the_full_one(
+        self, api_client, saved_search
+    ):
+        api_client.delete(f"/api/searches/{saved_search.pk}")
+
+        assert api_client.get("/api/searches").json() == []
+        full = api_client.get("/api/searches?include_inactive=true").json()
+        assert [s["id"] for s in full] == [saved_search.pk]
+
+    def test_patch_is_active_restores_a_deleted_filter(self, api_client, saved_search):
+        api_client.delete(f"/api/searches/{saved_search.pk}")
+
+        resp = api_client.patch(
+            f"/api/searches/{saved_search.pk}",
+            data={"is_active": True},
+            content_type="application/json",
+        )
+
+        assert resp.status_code == 200
+        assert resp.json()["is_active"] is True
 
     def test_delete_nonexistent(self, api_client):
         resp = api_client.delete("/api/searches/999")
+        assert resp.status_code == 404
+        assert resp.json()["detail"]
+
+
+FULL_FILTER = {
+    "name": "Sklypai prie Kretingos",
+    "lat": 55.8835,
+    "lng": 21.2420,
+    "radius_m": 15000,
+    "min_price": 20000,
+    "max_price": 90000,
+    "rooms": 3,
+    "property_types": ["plot", "house"],
+    "listing_type": "sale",
+    "is_new_construction": False,
+    "min_area_sqm": 80,
+    "max_area_sqm": 160,
+    "min_plot_ares": 10,
+    "max_plot_ares": 60,
+    "keywords": [" šulinys ", "miškas"],
+    "max_home_distance_m": 30000,
+    "hide_disliked": False,
+    "include_in_digest": False,
+    "is_active": True,
+}
+
+
+def _post_json(client, url, body):
+    return client.post(url, data=body, content_type="application/json")
+
+
+def _patch_json(client, url, body):
+    return client.patch(url, data=body, content_type="application/json")
+
+
+@pytest.mark.django_db
+class TestSavedFilterContract:
+    def test_create_carries_every_field(self, api_client):
+        resp = _post_json(api_client, "/api/searches", FULL_FILTER)
+
+        assert resp.status_code == 201
+        data = resp.json()
+        expected = dict(FULL_FILTER, keywords=["šulinys", "miškas"])
+        for field, value in expected.items():
+            assert data[field] == value, field
+        stored = SavedSearch.objects.get(pk=data["id"])
+        assert stored.property_types == ["plot", "house"]
+        assert stored.min_plot_ares == Decimal("10")
+        assert stored.keywords == ["šulinys", "miškas"]
+
+    def test_create_without_a_point_means_anywhere(self, api_client):
+        data = _post_json(api_client, "/api/searches", {"name": "Visur"}).json()
+
+        assert data["lat"] is None
+        assert data["lng"] is None
+        assert data["property_types"] == []
+        assert data["keywords"] == []
+        assert data["hide_disliked"] is True
+        assert data["include_in_digest"] is True
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {},
+            {"name": ""},
+            {"name": "x", "lat": 55.88},
+            {"name": "x", "lng": 21.24},
+            {"name": "x", "lat": 21.24, "lng": 55.88},
+            {"name": "x", "min_price": 200, "max_price": 100},
+            {"name": "x", "min_plot_ares": 50, "max_plot_ares": 10},
+            {"name": "x", "min_area_sqm": 200, "max_area_sqm": 100},
+            {"name": "x", "min_price": -1},
+            {"name": "x", "property_types": ["castle"]},
+            {"name": "x", "property_type": "castle"},
+            {"name": "x", "listing_type": "swap"},
+            {"name": "x", "keywords": ["  "]},
+            {"name": "x", "radius_m": 10},
+            {"name": "x", "max_home_distance_m": 10},
+        ],
+    )
+    def test_create_rejects_bad_filters(self, api_client, body):
+        resp = _post_json(api_client, "/api/searches", body)
+
+        assert resp.status_code == 422
+        assert resp.json()["detail"]
+        assert SavedSearch.objects.count() == 0
+
+    def test_patch_changes_only_what_is_sent(self, api_client):
+        created = _post_json(api_client, "/api/searches", FULL_FILTER).json()
+
+        data = _patch_json(
+            api_client, f"/api/searches/{created['id']}", {"max_price": 120000, "keywords": []}
+        ).json()
+
+        assert data["max_price"] == 120000
+        assert data["keywords"] == []
+        assert data["min_price"] == 20000
+        assert data["property_types"] == ["plot", "house"]
+
+    def test_patch_null_clears_a_nullable_condition(self, api_client):
+        created = _post_json(api_client, "/api/searches", FULL_FILTER).json()
+
+        data = _patch_json(
+            api_client,
+            f"/api/searches/{created['id']}",
+            {"lat": None, "lng": None, "max_home_distance_m": None},
+        ).json()
+
+        assert data["lat"] is None
+        assert data["lng"] is None
+        assert data["max_home_distance_m"] is None
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"lat": None},  # leaves lng alone
+            {"min_price": 95000},  # above the stored max
+            {"name": None},
+            {"is_active": None},
+            {"property_types": None},
+        ],
+    )
+    def test_patch_checks_the_merged_filter(self, api_client, body):
+        created = _post_json(api_client, "/api/searches", FULL_FILTER).json()
+
+        resp = _patch_json(api_client, f"/api/searches/{created['id']}", body)
+
+        assert resp.status_code == 422
+        stored = SavedSearch.objects.get(pk=created["id"])
+        assert stored.lat == FULL_FILTER["lat"]
+        assert stored.min_price == Decimal("20000")
+
+    def test_patch_unknown_id_is_404(self, api_client):
+        resp = _patch_json(api_client, "/api/searches/999999", {"name": "x"})
+
         assert resp.status_code == 404
 
 
