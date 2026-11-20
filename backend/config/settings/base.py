@@ -151,7 +151,31 @@ GEOCODE_NEGATIVE_TTL_DAYS = 7
 
 # --- Browser sessions and the needs-attention queue (apps/listings/attention.py) ---
 
-# --- Daily digest (apps/search/digest.py) ---
+# --- Daily digest (apps/search/digest.py, apps/listings/channels.py) ---
+# Where mail goes. The defaults are the local Mailpit container, so with them nothing leaves
+# this machine: read it in the Mailpit inbox at http://localhost:8025. For a real mailbox set
+# all of these in .env (host, port, user, password, TLS, sender).
+EMAIL_HOST = env("EMAIL_HOST", default="mailpit")
+EMAIL_PORT = env.int("EMAIL_PORT", default=1025)
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=False)
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@nt.local")
+# Telegram bot (make one with @BotFather). Both are needed. The token is read from settings at
+# call time and scrubbed from every log line and error text (channels.scrub).
+TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN", default="")
+TELEGRAM_CHAT_ID = env("TELEGRAM_CHAT_ID", default="")
+TELEGRAM_TIMEOUT_S = env.int("TELEGRAM_TIMEOUT_S", default=10)
+# Narrow the channels that are set up to these (comma-separated: email,telegram). Empty = all.
+DIGEST_CHANNELS = env.list("DIGEST_CHANNELS", default=[])
+# Local hour (Europe/Vilnius) from which today's digest goes out.
+DIGEST_HOUR = env.int("DIGEST_HOUR", default=8)
+# Most ads in one digest; the rest are only counted ("dar N skelbimų").
+DIGEST_MAX_ADS = env.int("DIGEST_MAX_ADS", default=30)
+# Look-back of the very first digest on a channel (there is no earlier digest to start from).
+DIGEST_FIRST_RUN_HOURS = env.int("DIGEST_FIRST_RUN_HOURS", default=24)
+# Where the app's pages live, for the links in a digest.
+APP_BASE_URL = env("APP_BASE_URL", default="http://localhost:5173")
 
 # --- AI Classification ---
 ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY", default="")

@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from celery import Celery
 from celery.schedules import crontab
 from celery.signals import beat_init
+from django.conf import settings
 
 from apps.listings.sources import RUN_SPIDER_TASK, beat_entry_name, scheduled_sources
 
@@ -52,9 +53,16 @@ OTHER_ENTRIES = {
         "schedule": crontab(hour=11, minute=0),
         "kwargs": {"batch_size": 100},
     },
-    "notify-saved-searches": {
-        "task": "apps.search.tasks.notify_saved_searches",
-        "schedule": crontab(minute="*/30"),
+    # The daily digest (apps/search/digest.py) replaced the old 30-minute saved-search e-mail.
+    # The first entry fires at DIGEST_HOUR; the hourly one catches up when the laptop was
+    # asleep then. Both are safe to repeat: a channel never gets a second digest in a day.
+    "send-daily-digest": {
+        "task": "apps.search.tasks.send_daily_digest",
+        "schedule": crontab(hour=settings.DIGEST_HOUR, minute=0),
+    },
+    "send-digest-if-due": {
+        "task": "apps.search.tasks.send_digest_if_due",
+        "schedule": crontab(minute=20),
     },
     # Blocked / needs-human / failed / twice-empty scans: e-mail, once per source per 24 h.
     "notify-scrape-problems": {
@@ -65,12 +73,14 @@ OTHER_ENTRIES = {
 
 app.conf.beat_schedule = {**SCAN_ENTRIES, **OTHER_ENTRIES}
 
-# Tasks whose beat rows the registry owns. The two gov tasks were folded into run_spider;
-# their names stay here only so their old rows get pruned.
+# Tasks whose beat rows the registry owns. The two gov tasks were folded into run_spider and
+# notify_saved_searches was replaced by the daily digest; their names stay here only so their
+# old rows get pruned (a row for a task that no longer exists would fail on every run).
 MANAGED_SCAN_TASKS = (
     RUN_SPIDER_TASK,
     "apps.permits.tasks.run_infostatyba_spider",
     "apps.planning.tasks.scrape_tpdris",
+    "apps.search.tasks.notify_saved_searches",
 )
 
 

@@ -18,7 +18,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 from django.contrib.gis.geos import MultiPolygon, Point, Polygon
 from django.test import Client
-from django.utils import timezone
 from model_bakery import baker
 
 from apps.cadastre.models import HeritageObject, SpecialLandUseCondition
@@ -432,149 +431,90 @@ class TestExcludeFlow:
 # ============================================================
 
 
+@pytest.fixture
+def digest_channels(settings):
+    """E-mail only, through Django's test mail backend. No Telegram, no SMTP."""
+    settings.NOTIFY_EMAIL = "digest@example.test"
+    settings.TELEGRAM_BOT_TOKEN = ""
+    settings.TELEGRAM_CHAT_ID = ""
+    settings.DIGEST_CHANNELS = []
+
+
 @pytest.mark.django_db
 class TestSavedSearchFlow:
-    """Create a saved search, add a matching listing, run the notification task."""
+    """Create a saved search through the API, add listings, send the daily digest."""
 
-    def test_create_search_add_listing_notify(self, api_client):
-        """End-to-end: create saved search via API, add listing, run notify task."""
-        # Create saved search via API
+    def _create_search(self, api_client, **fields) -> int:
+        body = {
+            "name": "Kretinga namai",
+            "lat": KRETINGA_LAT,
+            "lng": KRETINGA_LNG,
+            "radius_m": 5000,
+            "property_type": "house",
+            "listing_type": "sale",
+            **fields,
+        }
         resp = api_client.post(
-            "/api/searches",
-            data=json.dumps(
-                {
-                    "name": "Kretinga namai",
-                    "lat": KRETINGA_LAT,
-                    "lng": KRETINGA_LNG,
-                    "radius_m": 5000,
-                    "min_price": 100000,
-                    "max_price": 300000,
-                    "property_type": "house",
-                    "listing_type": "sale",
-                }
-            ),
-            content_type="application/json",
+            "/api/searches", data=json.dumps(body), content_type="application/json"
         )
         assert resp.status_code == 200
-        search_id = resp.json()["id"]
+        return resp.json()["id"]
 
-        # Push last_notified_at to the past
-        past = timezone.now() - timezone.timedelta(hours=1)
-        SavedSearch.objects.filter(pk=search_id).update(last_notified_at=past)
+    def test_create_search_add_listing_digest(self, api_client, digest_channels, mailoutbox):
+        self._create_search(api_client, min_price=100000, max_price=300000)
+        _make_kretinga_listing(title="Puikus namas", price=Decimal("200000"))
 
-        # Add a matching listing
-        _make_kretinga_listing(
-            title="Puikus namas",
-            price=Decimal("200000"),
-            property_type=Listing.PropertyType.HOUSE,
-            listing_type=Listing.ListingType.SALE,
-        )
+        from apps.search.digest import send_digest
 
-        # Run the notification task
-        from apps.search.tasks import notify_saved_searches
+        result = send_digest()
 
-        with patch("apps.search.tasks.send_mail") as mock_send_mail:
-            result = notify_saved_searches()
+        assert result["status"] == "sent"
+        assert result["channels"]["email"]["new"] == 1
+        assert len(mailoutbox) == 1
+        assert "Puikus namas" in mailoutbox[0].body
 
-        assert result["searches_checked"] == 1
-        assert result["notified"] == 1
-        assert result["listings_sent"] == 1
-        mock_send_mail.assert_called_once()
-        assert "Puikus namas" in mock_send_mail.call_args.kwargs["message"]
+    def test_saved_search_filters_exclude_non_matching(
+        self, api_client, digest_channels, mailoutbox
+    ):
+        self._create_search(api_client)
+        _make_kretinga_listing(title="Butas", property_type=Listing.PropertyType.FLAT)
 
-    def test_saved_search_filters_exclude_non_matching(self, api_client):
-        """Saved search filters exclude listings that don't match."""
-        resp = api_client.post(
-            "/api/searches",
-            data=json.dumps(
-                {
-                    "name": "Houses only",
-                    "lat": KRETINGA_LAT,
-                    "lng": KRETINGA_LNG,
-                    "radius_m": 5000,
-                    "property_type": "house",
-                    "listing_type": "sale",
-                }
-            ),
-            content_type="application/json",
-        )
-        search_id = resp.json()["id"]
+        from apps.search.digest import send_digest
 
-        past = timezone.now() - timezone.timedelta(hours=1)
-        SavedSearch.objects.filter(pk=search_id).update(last_notified_at=past)
+        result = send_digest()
 
-        # Add a flat (not a house) — should NOT match
-        _make_kretinga_listing(
-            title="Butas",
-            property_type=Listing.PropertyType.FLAT,
-        )
+        assert result["status"] == "empty"
+        assert mailoutbox == []
 
-        from apps.search.tasks import notify_saved_searches
-
-        with patch("apps.search.tasks.send_mail") as mock_send_mail:
-            result = notify_saved_searches()
-
-        assert result["notified"] == 0
-        mock_send_mail.assert_not_called()
-
-    def test_saved_search_location_filter(self, api_client):
-        """Listing outside the search radius does not trigger notification."""
-        resp = api_client.post(
-            "/api/searches",
-            data=json.dumps(
-                {
-                    "name": "Kretinga area",
-                    "lat": KRETINGA_LAT,
-                    "lng": KRETINGA_LNG,
-                    "radius_m": 5000,
-                }
-            ),
-            content_type="application/json",
-        )
-        search_id = resp.json()["id"]
-
-        past = timezone.now() - timezone.timedelta(hours=1)
-        SavedSearch.objects.filter(pk=search_id).update(last_notified_at=past)
-
-        # Add listing in Vilnius — outside radius
+    def test_saved_search_location_filter(self, api_client, digest_channels, mailoutbox):
+        """A listing outside the search radius does not reach the digest."""
+        self._create_search(api_client, property_type="")
         _make_kretinga_listing(
             title="Vilnius namas",
             city="Vilnius",
             location=Point(VILNIUS_LNG, VILNIUS_LAT, srid=4326),
         )
 
-        from apps.search.tasks import notify_saved_searches
+        from apps.search.digest import send_digest
 
-        with patch("apps.search.tasks.send_mail") as mock_send_mail:
-            result = notify_saved_searches()
+        assert send_digest()["status"] == "empty"
+        assert mailoutbox == []
 
-        assert result["notified"] == 0
-        mock_send_mail.assert_not_called()
+    def test_a_search_left_out_of_the_digest_is_not_used(
+        self, api_client, digest_channels, mailoutbox
+    ):
+        """A filter with include_in_digest off is ignored; with no digest filter at all every
+        new ad that no disliked area hides goes out, even one the filter would not match."""
+        search_id = self._create_search(api_client)
+        SavedSearch.objects.filter(pk=search_id).update(include_in_digest=False)
+        _make_kretinga_listing(title="Butas", property_type=Listing.PropertyType.FLAT)
 
-    def test_delete_saved_search_stops_notifications(self, api_client):
-        """After deleting a saved search, the notification task skips it."""
-        resp = api_client.post(
-            "/api/searches",
-            data=json.dumps(
-                {
-                    "name": "To be deleted",
-                    "lat": KRETINGA_LAT,
-                    "lng": KRETINGA_LNG,
-                    "radius_m": 5000,
-                }
-            ),
-            content_type="application/json",
-        )
-        search_id = resp.json()["id"]
+        from apps.search.digest import send_digest
 
-        # Delete it
-        resp = api_client.delete(f"/api/searches/{search_id}")
-        assert resp.status_code == 200
+        result = send_digest()
 
-        from apps.search.tasks import notify_saved_searches
-
-        result = notify_saved_searches()
-        assert result["searches_checked"] == 0
+        assert result["channels"]["email"]["new"] == 1
+        assert len(mailoutbox) == 1
 
 
 # ============================================================

@@ -17,7 +17,8 @@ NON_SCAN_ENTRIES = {
     "cleanup-descriptions": "apps.classifier.tasks.cleanup_descriptions",
     "dedup-nightly": "apps.classifier.tasks.cluster_listings",
     "check-listing-validity": "apps.listings.tasks.check_listing_validity",
-    "notify-saved-searches": "apps.search.tasks.notify_saved_searches",
+    "send-daily-digest": "apps.search.tasks.send_daily_digest",
+    "send-digest-if-due": "apps.search.tasks.send_digest_if_due",
     "notify-scrape-problems": "apps.listings.tasks.notify_scrape_problems",
 }
 
