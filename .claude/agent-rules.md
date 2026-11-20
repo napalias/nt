@@ -39,9 +39,9 @@ your command may wait for the slot. This is how you work inside it:
 bash scripts/wt.sh backend pytest -q --reuse-db apps/<app>/tests/test_x.py   # focused, fast
 bash scripts/wt.sh backend pytest -q --reuse-db --deselect apps/listings/tests/test_scrub_migration.py \
      -k "not ScrubRawData and not huge_line"                         # whole suite minus the slow tests
-# The full suite (bash scripts/wt.sh backend pytest -q) takes 6+ min of CPU, almost all of it in
-# the scrub tests skipped above. The laptop is on battery: run the full suite only if you
-# changed apps/listings/scrub.py or its migration. The orchestrator runs it after merging.
+# Since the scrub fix (T13) the full suite takes about 10 s: `bash scripts/wt.sh backend pytest -q
+# --reuse-db` with no deselects is fine, once near the end. (A branch cut before that fix still
+# has the slow tests: use the deselect line above there.)
 bash scripts/wt.sh backend ruff check . && bash scripts/wt.sh backend ruff format .
 bash scripts/wt.sh backend python manage.py makemigrations --check --dry-run
 bash scripts/wt.sh scrapers                                          # scraper unit tests (stdlib unittest)
