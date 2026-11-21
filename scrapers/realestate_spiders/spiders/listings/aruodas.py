@@ -52,6 +52,7 @@ BUILDING_TYPE_MAP: dict[str, str] = {
     "kita": "other",
 }
 
+
 class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
     """Crawls aruodas.lt house and flat listings for sale, in a real browser (Playwright)."""
 

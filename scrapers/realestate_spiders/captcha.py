@@ -131,7 +131,9 @@ class NoopHandler:
     name = "noop"
 
     def handle(self, challenge: Challenge) -> Outcome:
-        logger.info("%s met a %s block; noop handler, carrying on", challenge.source, challenge.kind)
+        logger.info(
+            "%s met a %s block; noop handler, carrying on", challenge.source, challenge.kind
+        )
         return Outcome.SOLVED
 
 

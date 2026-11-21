@@ -106,17 +106,13 @@ def _close(item_id: int, action, note: str):
 
 
 # The note is an optional query parameter, so a bare POST (no body) works from any button.
-@router.post(
-    "/{item_id}/resolve", response={200: AttentionItemOut, 404: ErrorOut, 409: ErrorOut}
-)
+@router.post("/{item_id}/resolve", response={200: AttentionItemOut, 404: ErrorOut, 409: ErrorOut})
 def resolve_item(request, item_id: int, note: str = ""):
     """The owner solved it: close the item and queue the scan that resumes the source."""
     return _close(item_id, attention.resolve, note)
 
 
-@router.post(
-    "/{item_id}/dismiss", response={200: AttentionItemOut, 404: ErrorOut, 409: ErrorOut}
-)
+@router.post("/{item_id}/dismiss", response={200: AttentionItemOut, 404: ErrorOut, 409: ErrorOut})
 def dismiss_item(request, item_id: int, note: str = ""):
     """Close the item without a scan."""
     return _close(item_id, attention.dismiss, note)
