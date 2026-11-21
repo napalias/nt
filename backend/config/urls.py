@@ -13,6 +13,7 @@ from apps.permits.api import router as permits_router
 from apps.personal.api import router as personal_router
 from apps.personal.feed import router as feed_router
 from apps.personal.keywords_api import router as keywords_router
+from apps.personal.market_api import router as market_router
 from apps.planning.api import router as planning_router
 from apps.search.api import router as search_router
 from apps.search.digest_api import router as digest_router
@@ -25,6 +26,7 @@ api.add_router("/developers/", developers_router)
 api.add_router("/digest/", digest_router)
 api.add_router("/keywords/", keywords_router)
 api.add_router("/listings/", feed_router)
+api.add_router("/market/", market_router)
 api.add_router("/me/", personal_router)
 api.add_router("/layers/", cadastre_router)
 api.add_router("/permits/", permits_router)
