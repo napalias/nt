@@ -309,6 +309,17 @@ DEDUP_PHOTO_MAX_HAMMING = 4
 DEDUP_PHOTO_COMMON_MAX = 4
 # An AI "same" below this confidence is recorded as unsure and not clustered.
 DEDUP_AI_MIN_CONFIDENCE = 0.7
+# Two ads of one portal (fuzzy.same_portal_verdict): a development of identical houses looks
+# like a repost, so an automatic merge needs at least this many near-identical photos (plus a
+# "same" score, a matching size, no third ad with those photos, not new construction). Under
+# REVIEW_MIN the pair is "different" (both cards stay); between it and a merge, the owner
+# decides. Pinned by test_fuzzy.py (TestSamePortal): the real realu pair (0.78) is unsure,
+# two houses that only share a town and a price band (0.55) are not shown to the owner.
+DEDUP_SAME_SOURCE_MIN_PHOTOS = 2
+DEDUP_SAME_SOURCE_REVIEW_MIN = 0.70
+# Most new same-portal "unsure" pairs one run adds to the owner's queue (most alike first);
+# the rest wait for the next run. They never go to the AI judge.
+DEDUP_MAX_SAME_SOURCE_UNSURE_PER_RUN = 100
 # Canonical ad of a cluster, after active, photos and completeness: earlier source wins.
 DEDUP_SOURCE_PRIORITY = ["aruodas", "domoplius", "skelbiu"]
 # Photo hashing (apps/classifier/photo_hash.py): first N photos per ad, polite fetches.

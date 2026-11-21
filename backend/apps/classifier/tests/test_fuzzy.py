@@ -21,6 +21,7 @@ from apps.classifier.fuzzy import (
     matching_photos,
     normalise_cadastral,
     parse_address,
+    same_portal_verdict,
     score_pair,
     stem,
 )
@@ -66,6 +67,7 @@ def ad(
     precision: str = "",
     photos: tuple[int, ...] = (),
     cadastral: str = "",
+    new: bool = False,
 ) -> ListingFacts:
     """Facts built the way dedup.py builds them: from a Listing-shaped object."""
     listing = SimpleNamespace(
@@ -84,6 +86,7 @@ def ad(
         location=SimpleNamespace(y=pin[0], x=pin[1]) if pin else None,
         location_precision=precision,
         cadastral_number=cadastral,
+        is_new_construction=new,
     )
     return ListingFacts.from_listing(listing, photos)
 
@@ -599,3 +602,130 @@ class TestCadastral:
         assert normalise_cadastral("") == ""
         assert normalise_cadastral("žr. aprašymą") == ""
         assert normalise_cadastral("12345") == ""
+
+
+class TestSamePortal:
+    """Two ads of one portal (same_portal_verdict). A development of identical houses looks
+    exactly like a repost, so only shared photos merge, and never photos a third ad has."""
+
+    MIN_PHOTOS, REVIEW_MIN = 2, 0.70
+    TWIN = {"price": 185_000, "area": 120, "rooms": 4, "year": 2024}
+
+    def verdict(self, a, b, *, shared_elsewhere=False):
+        return same_portal_verdict(
+            score_pair(a, b),
+            a,
+            b,
+            min_photos=self.MIN_PHOTOS,
+            review_min=self.REVIEW_MIN,
+            shared_elsewhere=shared_elsewhere,
+        )
+
+    def twins(self, a_extra=None, b_extra=None, **common):
+        kwargs = {**self.TWIN, **common}
+        return ad("realu", **{**kwargs, **(a_extra or {})}), ad(
+            "realu", **{**kwargs, **(b_extra or {})}
+        )
+
+    def test_defaults_match_the_settings(self):
+        assert (self.MIN_PHOTOS, self.REVIEW_MIN) == (
+            settings.DEDUP_SAME_SOURCE_MIN_PHOTOS,
+            settings.DEDUP_SAME_SOURCE_REVIEW_MIN,
+        )
+
+    def test_the_realu_case_is_unsure(self):
+        # The real realu.lt pair: one ad names the street, the other only the village; area,
+        # rooms and year agree, the prices are 5 % apart, no photos tell them apart.
+        a = ad(
+            "realu",
+            address="Liepų g., Žibininkų k., Kretingos r. sav.",
+            city="",
+            price=95_000,
+            area=64.36,
+            rooms=3,
+            year=1964,
+        )
+        b = ad(
+            "realu",
+            address="Žibininkų k., Kretingos r. sav.",
+            city="",
+            price=90_000,
+            area=64,
+            rooms=3,
+            year=1964,
+        )
+        result = self.verdict(a, b)
+        assert (result.verdict, result.reason) == ("grey", "no_photos")
+        assert result.score >= self.REVIEW_MIN
+
+    def test_identical_development_houses_are_unsure(self):
+        # Same street without a number, same price, area, rooms and year: a project.
+        a, b = self.twins(address="Liepų g., Kretinga")
+        assert self.verdict(a, b).verdict == "grey"
+
+    def test_a_full_address_match_alone_is_not_enough(self):
+        a, b = self.twins(address="Liepų g. 5")
+        assert score_pair(a, b).verdict == "same"  # across portals this would merge
+        result = self.verdict(a, b)
+        assert (result.verdict, result.reason) == ("grey", "no_photos")
+
+    def test_a_cadastral_match_alone_is_not_enough(self):
+        # Houses on one undivided plot share its number.
+        a, b = self.twins(address="Liepų g., Kretinga", cadastral="5531/0004:123")
+        assert score_pair(a, b).verdict == "same"
+        assert self.verdict(a, b).verdict == "grey"
+
+    def test_two_shared_photos_and_a_matching_area_merge(self):
+        a, b = self.twins(
+            {"photos": (H1, H2, H3)},
+            {"photos": (near(H1), near(H2), H4), "price": 180_000},
+            address="Liepų g. 5",
+        )
+        result = self.verdict(a, b)
+        assert (result.verdict, result.reason) == ("same", "photos")
+
+    def test_one_shared_photo_is_not_enough(self):
+        a, b = self.twins({"photos": (H1, H2)}, {"photos": (H1, H3)}, address="Liepų g. 5")
+        result = self.verdict(a, b)
+        assert (result.verdict, result.reason) == ("grey", "no_photos")
+
+    def test_photos_shared_with_a_third_ad_are_a_project(self):
+        a, b = self.twins(address="Liepų g. 5", photos=(H1, H2, H3))
+        result = self.verdict(a, b, shared_elsewhere=True)
+        assert (result.verdict, result.reason) == ("grey", "photos_elsewhere")
+
+    def test_new_construction_photos_are_renders(self):
+        a, b = self.twins({"new": True}, address="Liepų g. 5", photos=(H1, H2, H3))
+        result = self.verdict(a, b)
+        assert (result.verdict, result.reason) == ("grey", "new_construction")
+
+    def test_photos_without_a_known_area_do_not_merge(self):
+        # Photos and an address agree, but nothing says the two ads are the same size.
+        a = ad("realu", address="Liepų g. 5", price=185_000, photos=(H1, H2, H3))
+        b = ad("realu", address="Liepų g. 5", price=185_000, photos=(H1, H2, H3))
+        result = self.verdict(a, b)
+        assert score_pair(a, b).verdict == "same"
+        assert (result.verdict, result.reason) == ("grey", "size")
+
+    def test_a_veto_is_different(self):
+        a, b = self.twins({"address": "Liepų g. 5"}, {"address": "Liepų g. 7"})
+        result = self.verdict(a, b)
+        assert (result.verdict, result.reason) == ("different", "veto")
+
+    def test_two_houses_that_only_share_a_town_are_different(self):
+        # Price and area 5 % apart, another decade: across portals the judge would look at
+        # it; on one portal it is not worth the owner's time.
+        a = ad("realu", price=185_000, area=120, rooms=4, year=1990)
+        b = ad("realu", price=176_000, area=114, rooms=4, year=2008)
+        result = self.verdict(a, b)
+        assert score_pair(a, b).verdict == "grey"
+        assert (result.verdict, result.reason) == ("different", "low_score")
+
+    def test_every_outcome_has_a_lithuanian_label(self):
+        cases = [
+            self.twins(address="Liepų g. 5"),
+            self.twins({"address": "Liepų g. 5"}, {"address": "Liepų g. 7"}),
+            self.twins(address="Liepų g. 5", photos=(H1, H2, H3)),
+        ]
+        for a, b in cases:
+            assert self.verdict(a, b).label
