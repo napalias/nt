@@ -2321,6 +2321,12 @@ export interface components {
              */
             hide_reserved: boolean;
             /**
+             * Hide Rejected
+             * @description Leave out properties the owner gave the stage rejected
+             * @default false
+             */
+            hide_rejected: boolean;
+            /**
              * Land Purpose
              * @description Comma-separated Listing.LandPurpose values; any of them
              */
@@ -2678,6 +2684,12 @@ export interface components {
              * @default false
              */
             hide_reserved: boolean;
+            /**
+             * Hide Rejected
+             * @description Leave out properties the owner gave the stage rejected
+             * @default false
+             */
+            hide_rejected: boolean;
             /**
              * Land Purpose
              * @description Comma-separated Listing.LandPurpose values; any of them
@@ -4674,6 +4686,8 @@ export interface operations {
                 price_dropped?: boolean;
                 /** @description Leave out ads marked reserved */
                 hide_reserved?: boolean;
+                /** @description Leave out properties the owner gave the stage rejected */
+                hide_rejected?: boolean;
                 /** @description Comma-separated Listing.LandPurpose values; any of them */
                 land_purpose?: string | null;
                 /** @description Comma-separated Listing.Utility codes; all of them */
@@ -4745,6 +4759,8 @@ export interface operations {
                 price_dropped?: boolean;
                 /** @description Leave out ads marked reserved */
                 hide_reserved?: boolean;
+                /** @description Leave out properties the owner gave the stage rejected */
+                hide_rejected?: boolean;
                 /** @description Comma-separated Listing.LandPurpose values; any of them */
                 land_purpose?: string | null;
                 /** @description Comma-separated Listing.Utility codes; all of them */

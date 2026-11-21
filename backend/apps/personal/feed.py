@@ -13,6 +13,8 @@ always agree (they all go through `feed_queryset` and `view_q`):
   counts (`is_favourite`, `seen_at`, "new" when there is no previous visit, the `stage`
   filter), PUT mark writes to all of them (apps/personal/services.apply_mark_to_property),
   and a row shows them folded into one (apps/personal/marks.fold_marks).
+- `hide_rejected` leaves out a property whose stage is rejected (asked for by the list and
+  the triage page; off by default).
 - The land filters (`hide_reserved`, `land_purpose`, `utilities`) judge the property by its
   representative, like price and size. Days on market count from the first sighting on any
   of its portals; the price cuts are the representative's own history (apps/personal/facts).
@@ -246,6 +248,10 @@ def _apply_filters(qs: QuerySet[Listing], filters: FeedFilters, ctx: FeedContext
     stages = _known(filters.stage, [*ListingMark.Stage.values, STAGE_ANY], "stage")
     if stages:
         qs = qs.filter(_stage_q(stages))
+    if filters.hide_rejected:
+        # A property is rejected when any of its listings carries that stage (marks are the
+        # property's). The owner's decision, so it is their switch: nothing hides it by default.
+        qs = qs.filter(~_stage_q([ListingMark.Stage.REJECTED]))
     if (filters.lat is None) != (filters.lng is None):
         raise HttpError(422, "lat and lng go together")
     if filters.lat is not None:

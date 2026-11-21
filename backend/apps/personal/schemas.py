@@ -251,6 +251,9 @@ class FeedFilters(Schema):
     )
     price_dropped: bool = Field(default=False, description="Only ads with a recent price cut")
     hide_reserved: bool = Field(default=False, description="Leave out ads marked reserved")
+    hide_rejected: bool = Field(
+        default=False, description="Leave out properties the owner gave the stage rejected"
+    )
     land_purpose: str | None = Field(
         default=None, description="Comma-separated Listing.LandPurpose values; any of them"
     )

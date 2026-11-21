@@ -434,6 +434,20 @@ class TestFilters:
         assert set(ids(feed(client, stage="call,viewed"))) == {called.pk, viewed.pk}
         assert set(ids(feed(client, stage="any"))) == {called.pk, viewed.pk}
 
+    def test_hide_rejected_leaves_out_the_rejected_property(self, client):
+        kept = make()
+        rejected = make()
+        on_two_portals = make()
+        sibling = make(source="skelbiu")
+        cluster(on_two_portals, sibling)
+        services.apply_mark(rejected, is_favourite=None, note=None, seen=None, stage="rejected")
+        services.apply_mark(sibling, is_favourite=None, note=None, seen=None, stage="rejected")
+        services.apply_mark(kept, is_favourite=None, note=None, seen=None, stage="call")
+
+        assert ids(feed(client, hide_rejected="true")) == [kept.pk]
+        assert len(ids(feed(client))) == 3  # off by default: a stage hides nothing
+        assert feed(client, hide_rejected="true")["counts"]["all"] == 1
+
     def test_a_cleared_stage_is_no_stage(self, client):
         listing = make()
         services.apply_mark(listing, is_favourite=True, note=None, seen=None, stage="call")
