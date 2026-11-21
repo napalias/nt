@@ -95,7 +95,7 @@ Settings, all optional, in `.env` (read by `scrapers/realestate_spiders/settings
 ## Solving a block by hand, step by step
 
 1. You get a message "[NT] <site>: reikia jūsų (...)" by e-mail or Telegram, or you see the item in the queue
-   (`GET /api/attention/`, shown on /scans once the UI page is built). It says what happened,
+   (`GET /api/attention/`, shown on /scans). It says what happened,
    on which page, and the exact steps.
 2. In a terminal, in the repo:
 

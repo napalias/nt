@@ -28,6 +28,7 @@ from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
 
+from apps.listings import channels
 from apps.listings.blocks import LABELS as BLOCK_KIND_LABELS
 from apps.listings.blocks import BlockKind
 from apps.listings.models import ScrapeRun
@@ -232,7 +233,7 @@ def send_problem_notifications(now: datetime | None = None) -> dict:
             subject=f"[NT] Nuskaitymams reikia dėmesio: {labels}",
             message=_body(due),
             from_email=FROM_EMAIL,
-            recipient_list=[settings.NOTIFY_EMAIL],
+            recipient_list=channels.email_recipients(),
         )
         ScrapeRun.objects.filter(pk__in=[p.run.pk for p in due]).update(notified_at=now)
     spiders = [p.source.spider for p in due]

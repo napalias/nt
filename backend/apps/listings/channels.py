@@ -100,6 +100,11 @@ def _split(value: object) -> list[str]:
     return [item.strip() for item in (value or []) if str(item).strip()]
 
 
+def email_recipients() -> list[str]:
+    """The addresses in NOTIFY_EMAIL: one, or several separated by commas."""
+    return _split(getattr(settings, "NOTIFY_EMAIL", ""))
+
+
 def _is_configured(channel: str) -> bool:
     if channel == EMAIL:
         return bool(_split(getattr(settings, "NOTIFY_EMAIL", "")))

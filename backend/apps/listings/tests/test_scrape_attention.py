@@ -139,6 +139,15 @@ class TestNotifications:
         assert "išspręskite captcha naršyklėje" in mail.body.lower()
         assert ScrapeRun.objects.filter(notified_at__isnull=False).count() == 2
 
+    def test_several_addresses_all_get_the_mail(self, mailoutbox, settings):
+        # NOTIFY_EMAIL may hold several addresses, as it does for the digest.
+        settings.NOTIFY_EMAIL = "one@example.test, two@example.test"
+        _run("domoplius", 1, S.FAILED, finish_reason="shutdown")
+
+        send_problem_notifications()
+
+        assert mailoutbox[0].to == ["one@example.test", "two@example.test"]
+
     def test_same_problem_is_not_mailed_twice(self, mailoutbox):
         _run("domoplius", 1, S.FAILED)
         send_problem_notifications()
