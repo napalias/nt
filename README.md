@@ -1,81 +1,130 @@
 # NT Paieška — Real Estate Research for Lithuania
 
-Property research tool that combines listings from multiple portals with government data (permits, planning, cadastre, restrictions) and AI evaluation on a single map. Built for house hunting in the Kretinga area.
+A private tool for finding a house or a land plot in the Kretinga area. It scrapes listing portals every day, puts the same property from different portals on one card, and keeps your own marks on top: favourites, notes, places you do not like, saved filters, keyword scores. Government data (permits, planning documents, cadastre, restrictions) sits behind the same map. It runs on your own computer in Docker and listens on `127.0.0.1` only.
 
-## What it does
+Nothing is ever deleted. "Remove" always means "switch off" (an inactive flag with a reason), so a mistake can be undone. The UI is in Lithuanian.
 
-Search any address in Lithuania → see within 5 km:
-- **Listings** from Domoplius, Aruodas, Skelbiu (scraped daily)
-- **Building permits** from Infostatyba
-- **Territorial plans** from TPDRIS with AI-extracted facts (max floors, allowed uses)
-- **Cadastral plots** from GeoPortal + Kretinga local GIS
-- **Heritage zones** and special land use restrictions
-- **Developers** from JAR open data
+## Pages
 
-AI features:
-- Each listing classified against your criteria (match/review/skip)
-- Like/dislike feedback → system learns your preferences
-- Cross-portal duplicate detection
-- Marketing fluff cleaned from descriptions
-- LLM extraction of planning document facts
+Open http://localhost:5173. The header shows the three pages used most; the rest are under **Daugiau** (More).
 
-## Quick start
+| Page | Name in the UI | What it is for |
+|------|----------------|----------------|
+| `/listings` | Skelbimai | The main list. One card per property, with a link to every portal that has it. Views: all, new, favourites, hidden, inactive. Sort by newest, keyword score, price, biggest price drop, distance from home. Favourite, note, "Nepatinka ši vieta" (hide ads near a place). Filters in the address bar, or a saved filter. |
+| `/listings/<id>` | (ad page) | One property: all its portals, price history, photos, your note. |
+| `/map` | Žemėlapis | The same ads as pins. Disliked areas are shaded and the home point is shown. |
+| `/filters` | Filtrai | Saved filters: price, property type, plot size, keywords. A filter is switched off, never deleted. The digest uses them. |
+| `/keywords` | Raktažodžiai | Word-stem rules with weights. An ad's score is the sum of the weights of the rules it matches. Changing a rule re-scores every ad. |
+| `/locations` | Nemėgstamos vietos | Places whose ads you do not want to see: radius, undo. |
+| `/settings` | Nustatymai | Default radius, home point, maximum distance from home, and the daily digest card (status, preview, send now). |
+| `/duplicates` | Dublikatai | The same property on several portals. Clear matches are merged by the system; unsure pairs wait for you. A wrong merge can be undone. |
+| `/scans` | Nuskaitymai | Is each source working, what needs your attention (CAPTCHA, login), and the history of every scan with its drop reasons. |
+
+Older pages that still exist (under **Ankstesni puslapiai**): `/` (dashboard), `/finder` (Atranka, ads evaluated by the AI against `HOUSE_CRITERIA.md`), `/search` (Paieška, full-screen map with radius search and the government layers), `/searches` (Paieškos, old saved searches), `/preferences` (Prioritetai, what the AI learned from your likes and dislikes), `/property/<id>` (plot report). `/ui` is the design-system page used while building; it is not in the menu.
+
+## First start
 
 ```bash
 pnpm start          # starts Docker if needed, boots every container, migrates, prints URLs
-pnpm stop           # stops every container (data volumes are kept)
-pnpm restart        # stop, then start
-pnpm start --build  # rebuild images first (after Dockerfile / dependency changes)
-pnpm logs           # follow logs of every service
-pnpm status         # list containers
 ```
 
-The first boot builds images and imports Nominatim's Lithuania extract (~5–10 min). `pnpm start` creates `.env` from `.env.example` if it's missing.
+`pnpm start` creates `.env` from `.env.example` if `.env` is missing. Open `.env` and check it before the first scan; every variable is explained in `.env.example`.
 
-Optional fake data: `docker compose exec backend python manage.py seed_listings 20`
+- **Docker memory.** Nominatim (the geocoder) needs about 8 GB for its first import. With less, the import dies and Nominatim never answers. `pnpm start` prints a warning when Docker has under 6 GB (Docker Desktop, Settings, Resources, Memory).
+- **First boot is slow.** The first boot builds the images and Nominatim downloads and indexes the Lithuania extract, about 5 to 10 minutes. Follow it with `pnpm logs nominatim`.
+- **Without Nominatim.** A scraped ad whose address names a town the scraper knows gets that town's centre as an approximate pin (precision "city") instead of being lost. The daily job `regeocode_listings` asks again later and moves the pin when the answer is better. An ad whose address names no known town is dropped and counted as such on `/scans`.
 
-## URLs
+## Day-to-day commands
+
+All from the repo root.
+
+```bash
+pnpm start            # boot everything, migrate, print URLs
+pnpm start --build    # rebuild images first (after a Dockerfile or dependency change)
+pnpm stop             # stop every container (data volumes are kept)
+pnpm restart          # stop, then start
+pnpm logs             # follow the logs of every service; pnpm logs scraper_worker for one
+pnpm status           # list containers
+pnpm scrape           # scan the main portals now (domoplius, skelbiu, alio, realu), 2 pages each
+pnpm scrape alio 5    # one spider, 5 pages
+pnpm inspect domoplius            # map a site before writing or fixing a spider
+pnpm session <source> [url]       # open a source's browser profile by hand (see below)
+pnpm session-status <source>      # who holds that profile
+pnpm session-release <source>     # remove a lock left behind by a process that died
+```
+
+URLs:
 
 | Service | URL |
 |---------|-----|
 | Frontend | http://localhost:5173 |
-| Scan history | http://localhost:5173/scans |
+| Scan health and history | http://localhost:5173/scans |
 | Backend API | http://localhost:8000/api |
 | API docs | http://localhost:8000/api/docs |
 | Admin | http://localhost:8000/admin |
-| Mailpit | http://localhost:8025 |
+| Mailpit (local mail inbox) | http://localhost:8025 |
+| Session browser (only while `pnpm session` runs) | http://localhost:6080 |
+
+Every port is bound to `127.0.0.1`. Postgres is on `localhost:5433`.
+
+Optional fake data: `docker compose exec backend python manage.py seed_listings 20`
 
 ## Scanning websites
 
-Scans run automatically once the stack is up: Celery beat queues them daily (Infostatyba 05:00, Domoplius 06:00, Skelbiu 07:00, Aruodas 08:00, Alio 08:30, TPDRIS Sundays 04:00) and the `scraper_worker` container runs them one at a time. Watch with `pnpm logs scraper_worker`.
+Scans run by themselves once the stack is up. Celery beat queues one scan per enabled source every day (times and start URLs are in `backend/apps/listings/sources.py`, the one registry that also drives `/scans`), and the `scraper_worker` container runs them one at a time. A failed scan is retried after 10, 30 and 90 minutes; a scan whose time passed while the computer was off gets one late run. Watch with `pnpm logs scraper_worker`.
 
-Every run is recorded (pages, listings found, new, updated, dropped and why). See them at http://localhost:5173/scans (nav: **Nuskaitymai**). Click a run to see its drop reasons and the new listings it brought in.
+Every run is recorded: pages, ads found, new, updated, dropped and why. See them on `/scans`.
 
-Scan on demand:
+An ad that is missing from 3 complete, healthy scans in a row is switched off with a reason (`INACTIVE_AFTER_MISSED_SCANS`). A scan that was blocked, failed, capped at its page limit or that lost most known ads at once counts as no scan. When the ad shows up again it is switched back on with your favourite and note intact.
 
-```bash
-pnpm scrape              # all listing portals, 2 pages each
-pnpm scrape alio 5       # one spider, 5 pages
-```
-
-Map a site before writing or fixing a spider (read-only headless Chromium in the scraper container):
-
-```bash
-pnpm inspect domoplius             # presets: domoplius, skelbiu, aruodas, alio, infostatyba, tpdris
-pnpm inspect https://... --follow 2  # any URL, plus 2 listing-card links
-```
-
-Writes `scrapers/recon/out/<site>-<time>/report.md` (buttons, ids, classes, working selectors, forms, listing-card containers, pagination, XHR/JSON endpoints, bot-challenge flag), `pages.json` and screenshots. Every non-GET request is blocked, so nothing on the site can be submitted.
+`pnpm inspect` writes `scrapers/recon/out/<site>-<time>/report.md` (selectors, forms, card containers, pagination, JSON endpoints, bot-check flag), `pages.json` and screenshots. Presets are listed in `scrapers/recon/SITES.md`. It honours robots.txt, waits between requests and blocks every non-GET request.
 
 Raw spider runs:
 
 ```bash
 docker compose run --rm scrapers scrapy crawl domoplius -a max_pages=2
-docker compose run --rm scrapers scrapy crawl skelbiu -a max_pages=2
-docker compose run --rm scrapers scrapy crawl aruodas -a max_pages=1
 docker compose run --rm scrapers scrapy crawl infostatyba -a max_pages=5
 docker compose run --rm scrapers scrapy crawl tpdris -a max_pages=5
 ```
+
+## Land plots
+
+Scheduled scans cover houses only. To scan plots as well, add this line to `.env` and run `pnpm restart`:
+
+```
+SCAN_PROPERTY_TYPES=house,plot
+```
+
+Six sources have a plot target: realu, domoplius, capital, meguvosbustas, pamario-nt and alginosnt. The mixed-feed sources (alio, skelbiu, kretingosskelbimai) have none.
+
+## Management commands
+
+Run them as `docker compose exec backend python manage.py <command>`. Add `--help` to any of them.
+
+| Command | What it does |
+|---------|--------------|
+| `backfill_listing_fields [--dry-run]` | Fills a blank address key and gives every priced ad without price history its first price row. Safe to run again; never deletes and never overwrites a value that is there. |
+| `retire_listings --source <spider> --not-seen-since <date> [--property-type <type>] [--dry-run]` | Switches off (never deletes) the active ads of one source that no scan has sighted since a date. `--source` and `--not-seen-since` are required. The date is ISO (`2026-11-01`, the start of that day, or `2026-11-01T08:00`), not in the future. `--property-type` is one of `house`, `flat`, `plot`, `commercial`, `cottage`, `part_of_house` (default: every type of the source). `--dry-run` shows what would go and writes nothing. Retired ads get the reason "manual", show under **Neaktualūs**, and a later sighting by a scan switches them back on. Favourites, notes and price history are untouched. |
+| `send_digest [--dry-run] [--force]` | Sends the daily digest now, or only prints it with `--dry-run`. `--force` sends even if one already went out today (an ad is still never sent twice). |
+| `regeocode_listings [--limit N]` | Geocodes again the active ads that only have a city-level or blank pin. Default limit is `REGEOCODE_BATCH_SIZE`. Also runs daily from beat. |
+| `import_jar_dump <file> [--no-geocode] [--dry-run]` | Imports developers from a JAR open-data dump (CSV or JSON). |
+| `seed_listings [count]` | Adds fake listings around Kretinga (default 20). |
+| `dump_unclassified [--limit N] [--city C]` | Dumps unclassified active ads as JSON for evaluation with Claude Code. |
+| `save_evaluation [--data JSON] [--listing-id N --verdict V --score S --summary T]` | Saves a listing evaluation from Claude Code (JSON on stdin or `--data`). |
+
+## Daily digest
+
+Once a day the app sends the new matching ads and price drops by e-mail and/or Telegram. It never sends the same ad twice. Set it up in `.env`, then `pnpm restart`:
+
+- E-mail: `NOTIFY_EMAIL` (recipient). With the default `EMAIL_HOST=mailpit` mail only reaches the local Mailpit inbox (http://localhost:8025). For a real mailbox set `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS` and `DEFAULT_FROM_EMAIL`.
+- Telegram: `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (both needed).
+- Tuning: `DIGEST_CHANNELS`, `DIGEST_HOUR`, `DIGEST_MAX_ADS`, `DIGEST_FIRST_RUN_HOURS`, `APP_BASE_URL`.
+
+Check the result without sending anything: the card on `/settings`, or `docker compose exec backend python manage.py send_digest --dry-run`. The needs-attention messages go through the same e-mail and Telegram settings. The hourly scan-problem e-mail uses `NOTIFY_EMAIL` as one address, so give it one address.
+
+## Manual browser session (CAPTCHA, login)
+
+Some sites only answer a browser that has logged in or passed a check. For a source that is switched on in `BROWSER_SESSION_SOURCES`, a scan uses a persistent browser profile. When it meets a CAPTCHA, a bot check or a login wall it opens a needs-attention item on `/scans`, tells you once, and stops that source politely. You then run `pnpm session <source>`, open http://localhost:6080/vnc.html?autoconnect=1&resize=scale, log in or pass the check yourself, close the window, and press "Išspręsta" on `/scans`. The source is scanned again with the same profile. No CAPTCHA solver is plugged in. Full steps, limits and the variables: `docs/BROWSER_SESSIONS.md`.
 
 ## AI classification
 
@@ -93,6 +142,27 @@ curl -X POST http://localhost:8000/api/classifier/feedback/1 \
 curl http://localhost:8000/api/classifier/preferences
 ```
 
+These need `ANTHROPIC_API_KEY` in `.env`. Daily jobs also classify new ads, clean marketing text from descriptions, group duplicates and check that old ads still exist.
+
+## Backups
+
+At 03:00 every night the `celery_worker` container runs `pg_dump` into `/app/backups/`, which is `backend/backups/` on your disk (git-ignored). Files are named `realestate_<date>_<time>.sql.gz`; the last 7 are kept. It only runs while the stack is up. Dumps you make by hand are your own: `backups/` in the repo root is git-ignored too.
+
+## Tests
+
+These use a throwaway database for the checkout you are in (never the real `realestate` one) and blank the AI keys, so no test can make a paid call. They need only Postgres and Redis up: `docker compose up -d postgres redis`.
+
+```bash
+bash scripts/wt.sh backend pytest -q --reuse-db           # backend
+bash scripts/wt.sh scrapers python -m unittest discover -s tests   # scrapers
+bash scripts/wt.sh frontend pnpm check                    # frontend type check
+bash scripts/wt.sh frontend pnpm build                    # frontend build
+bash scripts/wt.sh backend ruff check . && bash scripts/wt.sh backend ruff format .
+bash scripts/wt.sh openapi                                # regenerate frontend/src/lib/api/schema.d.ts
+```
+
+Do not run the scraper tests with `docker compose exec scraper_worker python -m unittest ...`: that container has the real `DATABASE_URL`, and the tests would run against your real database. `scripts/wt.sh` also has `up`, `app`, `shot` and `down` for a private copy of the app (see the header of the script).
+
 ## Stack
 
 | Layer | Choice |
@@ -109,29 +179,23 @@ curl http://localhost:8000/api/classifier/preferences
 
 ```
 backend/apps/
-├── listings/     # Listing model, admin, search, seed command
-├── search/       # Search API, geocode, saved searches
-├── classifier/   # AI classification, feedback, dedup, cleanup
+├── listings/     # Listing model, source registry, store, lifecycle, health, attention queue, channels
+├── personal/     # your layer: marks, notes, disliked places, home point, keyword rules, the listing feed
+├── search/       # radius search, saved filters, daily digest
+├── classifier/   # AI classification, feedback, duplicate matching, description cleanup
+├── geo/          # geocoder with cache, Lithuanian address parsing
 ├── cadastre/     # GeoPortal WFS + Kretinga ArcGIS integration
 ├── developers/   # JAR open data import
 ├── permits/      # Infostatyba building permits
 ├── planning/     # TPDRIS territorial planning + LLM extraction
-├── documents/    # PDF storage for planning docs
-└── geo/          # Geocoding utilities
+└── documents/    # PDF storage for planning docs
 
-scrapers/realestate_spiders/spiders/
-├── listings/domoplius.py
-├── listings/skelbiu.py
-├── listings/aruodas.py
-├── infostatyba.py
-└── tpdris.py
-
-frontend/src/routes/
-├── +page.svelte          # Dashboard
-├── search/+page.svelte   # Map + listings + filters
-├── preferences/          # AI learned preferences
-├── searches/             # Saved searches
-└── property/[id]/        # Property report
+scrapers/realestate_spiders/     # spiders, pipelines, middlewares, browser_session.py, captcha.py
+scrapers/recon/                  # pnpm inspect and the research notes on each site
+frontend/src/routes/             # pages (see the table above)
+frontend/src/lib/                # api/ (typed clients), ui/ (shared components), geo.ts, per-page modules
+docs/BROWSER_SESSIONS.md         # manual browser sessions and the needs-attention queue
+scripts/                         # stack.sh (pnpm commands), wt.sh (tests and private app copy)
 ```
 
 ## Production
@@ -140,4 +204,4 @@ frontend/src/routes/
 docker compose -f docker-compose.yml -f prod.yml up -d
 ```
 
-See `CLAUDE.md` for full conventions and `BUILD_PLAN.md` for the build sequence.
+See `CLAUDE.md` for conventions, `BUILD_PLAN.md` for the build sequence, `DESIGN.md` and `PRODUCT.md` for the UI rules, and `IMPROVEMENTS_LOG.md` for what changed in the last run and what is still open.
