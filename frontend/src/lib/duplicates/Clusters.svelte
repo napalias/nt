@@ -12,7 +12,6 @@
 		Badge,
 		Button,
 		Card,
-		ConfirmDialog,
 		EmptyState,
 		ErrorNotice,
 		Icon,
@@ -25,6 +24,7 @@
 		toast
 	} from '$lib/ui';
 	import { sourceLabel } from './labels';
+	import { CONFLICT_TEXT, isConflict } from './outcome';
 	import { evidenceLine, methodLabel } from './reasons';
 
 	/** Groups per page; "Rodyti daugiau" fetches the next page. */
@@ -71,25 +71,11 @@
 	onMount(load);
 
 	/**
-	 * "Atskirti" records the ad as different from every other member. Putting it back means
-	 * recording "same" against each of them, and the server refuses that while two or more
-	 * members remain (it would join an ad with a member it was just marked different from). So
-	 * a group of two can be undone with a toast; a bigger group asks first, because it cannot.
+	 * "Atskirti" works on a group of any size and can always be undone: the server remembers
+	 * the removal, so one "same" between the ad and any remaining member puts it back. That is
+	 * why there is no confirm step. The toast offers "Atšaukti"; later, the pair is in
+	 * "Istorija" and "Keisti sprendimą" takes it back.
 	 */
-	const reversible = (cluster: DedupCluster) => cluster.members.length === 2;
-
-	let confirmTarget = $state<{ cluster: DedupCluster; member: ClusterMember } | null>(null);
-	let confirmOpen = $state(false);
-
-	function ask(cluster: DedupCluster, member: ClusterMember) {
-		if (reversible(cluster)) {
-			separate(cluster, member).catch((e) => toast.error(`Nepavyko atskirti: ${errorMessage(e)}`));
-		} else {
-			confirmTarget = { cluster, member };
-			confirmOpen = true;
-		}
-	}
-
 	async function separate(cluster: DedupCluster, member: ClusterMember) {
 		separating = member.id;
 		try {
@@ -99,26 +85,34 @@
 				updated.members.length >= 2
 					? clusters.map((c) => (c.id === updated.id ? updated : c))
 					: clusters.filter((c) => c.id !== updated.id);
-			const message = `Atskirta: ${sourceLabel(member.source)}. Skelbimas ištrintas nebuvo.`;
-			if (updated.members.length === 1) {
-				toast.show(message, { actionLabel: 'Atšaukti', onaction: () => void rejoin(updated.members, member) });
-			} else {
-				toast.show(message);
-			}
+			toast.show(`Atskirta: ${sourceLabel(member.source)}. Skelbimas ištrintas nebuvo.`, {
+				actionLabel: 'Atšaukti',
+				duration: 10000,
+				onaction: () => void rejoin(updated, member)
+			});
+		} catch (e) {
+			toast.error(`Nepavyko atskirti: ${errorMessage(e)}`);
 		} finally {
 			separating = null;
 		}
 	}
 
-	/** Undo of "Atskirti": the ad is recorded as the same property as each member it was taken from. */
-	async function rejoin(rest: ClusterMember[], member: ClusterMember) {
+	/** Undo of "Atskirti": one "same" between the ad and a member of the group it was taken from. */
+	async function rejoin(rest: DedupCluster, member: ClusterMember) {
+		const anchor = rest.members[0];
 		try {
-			for (const other of rest) await sendVerdict(other.id, member.id, 'same');
+			if (!anchor) throw new Error('Grupė tuščia');
+			const result = await sendVerdict(anchor.id, member.id, 'same');
+			const group = result.cluster;
+			if (group) {
+				clusters = clusters.some((c) => c.id === group.id)
+					? clusters.map((c) => (c.id === group.id ? group : c))
+					: [group, ...clusters];
+			}
 			toast.success(`Grąžinta į grupę: ${sourceLabel(member.source)}`);
 		} catch (e) {
-			toast.error(`Nepavyko grąžinti: ${errorMessage(e)}`);
+			toast.error(isConflict(e) ? CONFLICT_TEXT : `Nepavyko grąžinti: ${errorMessage(e)}`);
 		}
-		await load();
 	}
 
 	const facts = (m: ClusterMember) =>
@@ -135,7 +129,7 @@
 
 <h2 class="text-lg font-semibold text-ink">Sujungti objektai</h2>
 <p class="mb-4 mt-1 max-w-prose text-sm text-ink-muted">
-	Skelbimai, kurie laikomi tuo pačiu objektu. „Atskirti“ išima vieną skelbimą iš grupės ir įrašo, kad tai kitas objektas.
+	Skelbimai, kurie laikomi tuo pačiu objektu. „Atskirti“ išima vieną skelbimą iš grupės ir įrašo, kad tai kitas objektas. Sprendimą galima atšaukti.
 </p>
 
 {#if loadError}
@@ -198,7 +192,7 @@
 									class="max-sm:-ml-4"
 									loading={separating === member.id}
 									disabled={separating !== null}
-									onclick={() => ask(cluster, member)}
+									onclick={() => separate(cluster, member)}
 								>
 									Atskirti
 								</Button>
@@ -220,13 +214,3 @@
 		{/if}
 	</div>
 {/if}
-
-<ConfirmDialog
-	bind:open={confirmOpen}
-	title="Atskirti šį skelbimą?"
-	message="{confirmTarget ? sourceLabel(confirmTarget.member.source) : 'Šis skelbimas'} bus laikomas kitu objektu nei likusieji grupės skelbimai. Skelbimas nebus ištrintas, bet šio sprendimo atšaukti nebus galima."
-	confirmLabel="Atskirti"
-	onconfirm={async () => {
-		if (confirmTarget) await separate(confirmTarget.cluster, confirmTarget.member);
-	}}
-/>

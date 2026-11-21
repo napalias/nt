@@ -6,7 +6,7 @@
  * nesutampa". The input is untyped JSON from the API, so every read is defensive: a missing
  * or odd field just leaves that signal out.
  */
-import type { DedupVerdict } from '$lib/api/dedup';
+import type { DedupPair, DedupPairHistory, DedupVerdict } from '$lib/api/dedup';
 
 type Json = Record<string, unknown>;
 
@@ -163,3 +163,44 @@ export const decidedByLabel = (by: string): string =>
 /** Cluster `method` uses the same three values as `decided_by`. */
 export const methodLabel = (method: string): string =>
 	method === 'manual' ? 'Nustatyta jūsų' : method === 'ai' ? 'Nustatė AI' : 'Nustatyta automatiškai';
+
+/** Why the matcher did not decide two ads of one portal by itself (`signals.same_source.label`, Lithuanian). */
+export function sameSourceLabel(signals: unknown): string {
+	const part = isObject(signals) && isObject(signals.same_source) ? signals.same_source : null;
+	return typeof part?.label === 'string' ? part.label.trim() : '';
+}
+
+const hasBreakdown = (signals: unknown) => {
+	const { agree, differ, vetoes } = readReasons(signals);
+	return agree.length + differ.length + vetoes.length > 0;
+};
+
+/**
+ * The "why unsure" sentence of a waiting pair. A pair the owner sent back to the queue carries
+ * no score of its own (a manual row), so the breakdown is taken from the latest earlier state
+ * that had one.
+ */
+export function pairWhyLine(pair: DedupPair): string {
+	if (hasBreakdown(pair.signals)) return hesitationLine(pair.signals);
+	const earlier = isObject(pair.signals) && Array.isArray(pair.signals.history) ? pair.signals.history : [];
+	for (let i = earlier.length - 1; i >= 0; i--) {
+		const entry = earlier[i];
+		if (isObject(entry) && hasBreakdown(entry.signals)) return hesitationLine(entry.signals);
+	}
+	return hesitationLine(null);
+}
+
+/** One earlier decision: who, and what. A manual "unsure" is the owner sending the pair back. */
+const historyStep = (h: DedupPairHistory): string => {
+	const who = h.decided_by === 'manual' ? 'jūs' : h.decided_by === 'ai' ? 'AI' : 'automatiškai';
+	if (h.decision === 'unsure') return h.decided_by === 'manual' ? 'jūs grąžinote į eilę' : `${who}: neaišku`;
+	return `${who}: ${decisionLabel(h.decision).toLowerCase()}`;
+};
+
+/**
+ * The pair's earlier decisions, oldest first, in one line: "Anksčiau: automatiškai: neaišku →
+ * jūs: tas pats objektas". Empty when the pair has no history.
+ */
+export function historyLine(history: DedupPairHistory[]): string {
+	return history.length ? `Anksčiau: ${history.map(historyStep).join(' → ')}.` : '';
+}

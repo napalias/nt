@@ -9,8 +9,9 @@
 		type FeedListingDetail,
 		type FeedSource
 	} from '$lib/api/app';
-	import { sendVerdict } from '$lib/api/dedup';
+	import { findClusterWith, removeFromCluster, sendVerdict } from '$lib/api/dedup';
 	import { errorMessage } from '$lib/api/http';
+	import { CONFLICT_TEXT, isConflict } from '$lib/duplicates/outcome';
 	import { dislikePlace, saveNote, toggleFavourite } from '$lib/listings/actions';
 	import Badges from '$lib/listings/Badges.svelte';
 	import { inactiveReasonLabel, placeLine, propertyTypeLabel } from '$lib/listings/labels';
@@ -19,7 +20,6 @@
 	import {
 		Button,
 		Card,
-		ConfirmDialog,
 		cx,
 		ErrorNotice,
 		Icon,
@@ -101,36 +101,41 @@
 	}
 
 	// "Ne tas pats objektas": take one source out of this property (the same as "Atskirti" on
-	// /duplicates). It is recorded as different from every other source, so it stays out.
-	let separateTarget = $state<FeedSource | null>(null);
-	let separateOpen = $state(false);
+	// /duplicates), whatever the number of sources. The server remembers the removal, so the
+	// toast's "Atšaukti" puts the source back with one "same" against this ad; no confirm step.
+	let separatingId = $state<number | null>(null);
 
-	function askSeparate(source: FeedSource) {
-		separateTarget = source;
-		separateOpen = true;
-	}
-
-	async function separate() {
-		const target = separateTarget;
-		if (!item || !target) return;
-		const rest = item.sources.filter((s) => s.listing_id !== target.listing_id);
-		for (const other of rest) await sendVerdict(other.listing_id, target.listing_id, 'different');
-		const message = `Atskirta: ${target.source_label}. Skelbimas ištrintas nebuvo.`;
-		// Undo needs the server to accept "same" against every other source; it refuses that
-		// when two or more remain, so only a property of two ads offers it.
-		if (rest.length === 1) toast.show(message, { actionLabel: 'Atšaukti', onaction: () => void rejoin(rest, target) });
-		else toast.show(message);
-		await load();
-	}
-
-	async function rejoin(rest: FeedSource[], target: FeedSource) {
+	async function separate(target: FeedSource) {
+		if (!item || separatingId !== null) return;
+		const keep = item.id;
+		separatingId = target.listing_id;
 		try {
-			for (const other of rest) await sendVerdict(other.listing_id, target.listing_id, 'same');
+			// The ad detail does not carry its group's id, so find the group that holds both.
+			const cluster = await findClusterWith([keep, target.listing_id]);
+			if (!cluster) throw new Error('grupė nerasta, gal ji jau pasikeitė; atnaujinkite puslapį');
+			await removeFromCluster(cluster.id, target.listing_id);
+			toast.show(`Atskirta: ${target.source_label}. Skelbimas ištrintas nebuvo.`, {
+				actionLabel: 'Atšaukti',
+				duration: 10000,
+				onaction: () => void rejoin(keep, target)
+			});
+			await load();
+		} catch (e) {
+			toast.error(`Nepavyko atskirti: ${errorMessage(e)}`);
+		} finally {
+			separatingId = null;
+		}
+	}
+
+	async function rejoin(keep: number, target: FeedSource) {
+		try {
+			await sendVerdict(keep, target.listing_id, 'same');
 			toast.success(`Grąžinta: ${target.source_label} vėl laikomas tuo pačiu objektu`);
 		} catch (e) {
-			toast.error(`Nepavyko grąžinti: ${errorMessage(e)}`);
+			toast.error(isConflict(e) ? CONFLICT_TEXT : `Nepavyko grąžinti: ${errorMessage(e)}`);
 		}
-		await load();
+		// Only reload what is on screen when the owner is still on this ad.
+		if (item?.id === keep) await load();
 	}
 
 	/** Change of a price step in percent, signed, for the history list. */
@@ -330,7 +335,14 @@
 									</span>
 									{#if source.listing_id !== item.id}
 										<div class="-ml-4 basis-full">
-											<Button variant="quiet" onclick={() => askSeparate(source)}>Ne tas pats objektas</Button>
+											<Button
+											variant="quiet"
+											loading={separatingId === source.listing_id}
+											disabled={separatingId !== null}
+											onclick={() => separate(source)}
+										>
+											Ne tas pats objektas
+										</Button>
 										</div>
 									{/if}
 								</li>
@@ -395,16 +407,6 @@
 		</div>
 	{/if}
 </div>
-
-<ConfirmDialog
-	bind:open={separateOpen}
-	title="Atskirti šį skelbimą?"
-	message="{separateTarget?.source_label ?? 'Šis skelbimas'} bus laikomas kitu objektu ir nebebus rodomas kartu su šiuo. Skelbimas nebus ištrintas. {(item?.sources.length ?? 0) > 2
-		? 'Šio sprendimo atšaukti nebus galima.'
-		: 'Pasikeitus nuomonei, sprendimą galėsite atšaukti iš karto po to.'}"
-	confirmLabel="Atskirti"
-	onconfirm={separate}
-/>
 
 <NoteDialog
 	bind:open={noteOpen}

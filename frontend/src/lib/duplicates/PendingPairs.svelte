@@ -3,29 +3,22 @@
 	import { getDedupPairs, sendVerdict, type DedupPair, type DedupVerdict } from '$lib/api/dedup';
 	import { errorMessage } from '$lib/api/http';
 	import { ActionBar, Button, EmptyState, ErrorNotice, Skeleton, plural, toast } from '$lib/ui';
+	import { CONFLICT_TEXT, isConflict, undoReport } from './outcome';
 	import PairCompare from './PairCompare.svelte';
 	import { decisionLabel } from './reasons';
 
 	/** How many waiting pairs one load fetches. */
 	const QUEUE_LIMIT = 50;
-	/**
-	 * How long a verdict waits before it is sent. The API can replace a manual verdict but
-	 * cannot put a pair back to "unsure", so "Atšaukti" works by not sending it yet. Leaving
-	 * the page or closing the tab sends every waiting verdict at once.
-	 */
-	const UNDO_WINDOW_MS = 6000;
-
-	interface Waiting {
-		pair: DedupPair;
-		decision: DedupVerdict;
-		timer: ReturnType<typeof setTimeout>;
-		toastId: number;
-	}
 
 	let queue = $state<DedupPair[]>([]);
 	let loading = $state(true);
 	let loadError = $state<unknown>(undefined);
-	const waiting = new Set<Waiting>();
+	/** The verdict being sent; both answers are off while it runs. */
+	let sending = $state<DedupVerdict | null>(null);
+	/** Why the server refused the last "same" (409). Stays until the next answer or the next pair. */
+	let refusal = $state('');
+	/** Pairs whose undo is running, so a double click sends it once. */
+	const undoing = new Set<number>();
 	const current = $derived(queue[0]);
 
 	async function load() {
@@ -40,65 +33,58 @@
 		}
 	}
 
-	onMount(() => {
-		void load();
-		return flush;
-	});
+	onMount(() => void load());
 
-	function decide(decision: DedupVerdict) {
+	/** Send the verdict at once. "Atšaukti" on the toast sends "unsure" for the pair. */
+	async function decide(decision: DedupVerdict) {
 		const pair = queue[0];
-		if (!pair) return;
-		queue = queue.slice(1);
-		const entry: Waiting = {
-			pair,
-			decision,
-			timer: setTimeout(() => void commit(entry), UNDO_WINDOW_MS),
-			toastId: 0
-		};
-		entry.toastId = toast.show(`Pažymėta: ${decisionLabel(decision).toLowerCase()}`, {
-			actionLabel: 'Atšaukti',
-			duration: UNDO_WINDOW_MS,
-			onaction: () => undo(entry)
-		});
-		waiting.add(entry);
-	}
-
-	function undo(entry: Waiting) {
-		if (!waiting.delete(entry)) return;
-		clearTimeout(entry.timer);
-		queue = [entry.pair, ...queue];
-		toast.show('Sprendimas atšauktas, pora vėl laukia.', { duration: 3000 });
-	}
-
-	/** Send one waiting verdict. A failure puts the pair back in front with the reason. */
-	async function commit(entry: Waiting, keepalive = false) {
-		if (!waiting.delete(entry)) return;
-		clearTimeout(entry.timer);
+		if (!pair || sending) return;
+		sending = decision;
+		refusal = '';
 		try {
-			await sendVerdict(entry.pair.listing_a.id, entry.pair.listing_b.id, entry.decision, { keepalive });
+			await sendVerdict(pair.listing_a.id, pair.listing_b.id, decision);
+			queue = queue.filter((p) => p.id !== pair.id);
+			toast.show(`Pažymėta: ${decisionLabel(decision).toLowerCase()}`, {
+				actionLabel: 'Atšaukti',
+				onaction: () => void undo(pair)
+			});
 		} catch (e) {
-			queue = [entry.pair, ...queue];
-			toast.error(`Sprendimas neišsaugotas: ${errorMessage(e)}`);
+			// The pair stays in front: nothing was recorded.
+			if (isConflict(e)) refusal = CONFLICT_TEXT;
+			else toast.error(`Sprendimas neišsaugotas: ${errorMessage(e)}`);
+		} finally {
+			sending = null;
 		}
 	}
 
-	/** Leaving the page: send what is still waiting now, and take down the toasts offering undo. */
-	function flush() {
-		for (const entry of [...waiting]) {
-			toast.dismiss(entry.toastId);
-			void commit(entry, true);
+	/** The pair goes back in front of the owner, and the message says what became of the groups. */
+	async function undo(pair: DedupPair) {
+		if (undoing.has(pair.id)) return;
+		undoing.add(pair.id);
+		try {
+			const result = await sendVerdict(pair.listing_a.id, pair.listing_b.id, 'unsure');
+			queue = [result.pair, ...queue.filter((p) => p.id !== result.pair.id)];
+			refusal = '';
+			const report = undoReport(result.pair);
+			// A message that tells the owner something went differently stays longer.
+			toast.show(report.text, { duration: report.groupsRestored ? 5000 : 12000 });
+		} catch (e) {
+			toast.error(`Atšaukti nepavyko, sprendimas liko galioti: ${errorMessage(e)}`);
+		} finally {
+			undoing.delete(pair.id);
 		}
 	}
 
 	/** Move this pair to the end of the line; nothing is recorded. */
 	function skip() {
-		if (queue.length > 1) queue = [...queue.slice(1), queue[0]];
+		if (queue.length > 1) {
+			queue = [...queue.slice(1), queue[0]];
+			refusal = '';
+		}
 	}
 
 	const position = $derived(queue.length ? `1 iš ${queue.length}${queue.length >= QUEUE_LIMIT ? '+' : ''}` : '');
 </script>
-
-<svelte:window onpagehide={flush} />
 
 <!-- On a tall screen the content is padded down so the bar with the answers sits at the bottom edge. -->
 <div class="page-container pb-8 pt-5 lg:min-h-[calc(100dvh-19rem)]">
@@ -127,6 +113,9 @@
 				<Button variant="quiet" size="sm" onclick={skip}>Praleisti</Button>
 			{/if}
 		</div>
+		{#if refusal}
+			<p role="alert" class="max-w-prose text-sm text-status-error">{refusal}</p>
+		{/if}
 		{#key current.id}
 			<PairCompare pair={current} />
 		{/key}
@@ -138,12 +127,16 @@
 	<!-- The two answers weigh the same: equal buttons, neither is a danger button. -->
 	<ActionBar>
 		<p class="hidden min-w-0 flex-1 text-sm text-ink-muted sm:block">
-			Nieko netrinama: sprendimas tik sugrupuoja arba išskiria skelbimus.
+			Nieko netrinama: sprendimas tik sugrupuoja arba išskiria skelbimus, ir jį galima atšaukti.
 			{#if queue.length > 1}Dar {queue.length - 1} {plural(queue.length - 1, 'pora', 'poros', 'porų')}.{/if}
 		</p>
 		<div class="grid w-full grid-cols-2 gap-2 sm:w-auto">
-			<Button class="sm:w-48" onclick={() => decide('different')}>Skirtingi objektai</Button>
-			<Button class="sm:w-48" onclick={() => decide('same')}>Tas pats objektas</Button>
+			<Button class="sm:w-48" loading={sending === 'different'} disabled={sending !== null} onclick={() => decide('different')}>
+				Skirtingi objektai
+			</Button>
+			<Button class="sm:w-48" loading={sending === 'same'} disabled={sending !== null} onclick={() => decide('same')}>
+				Tas pats objektas
+			</Button>
 		</div>
 	</ActionBar>
 {/if}
