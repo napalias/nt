@@ -29,6 +29,17 @@ MAX_DROPPED_SHARE = 0.3
 # Counted by the scrapers' JevScreenPipeline for each ad it drops as "not a house for sale".
 SCREENED_STAT = "nt/items_screened"
 
+# How each index walk of a ListingSpider ended, one count per start URL (written by
+# scrapers/realestate_spiders/spiders/listings/base.py, which keeps the same literals because
+# spiders do not set up Django; a scraper test keeps the two in step). A crawl without
+# WALKS_STARTED_STAT is not a ListingSpider walk (aruodas, the gov spiders).
+WALKS_STARTED_STAT = "nt/walks_started"
+WALKS_ENDED_STAT = "nt/walks_ended"  # natural end: no new links, or no next page
+WALKS_CUT_STAT = "nt/walks_cut"  # stopped at max_pages
+WALKS_FAILED_STAT = "nt/walks_failed"  # an index request failed or was dropped
+WALKS_EMPTY_STAT = "nt/walks_empty"  # the first page had no listing links at all
+INCOMPLETE_WALK_STATS = (WALKS_CUT_STAT, WALKS_FAILED_STAT, WALKS_EMPTY_STAT)
+
 
 def clip_start_url(url: str) -> str:
     """A start URL cut to what ScrapeRun.start_url holds. Every writer goes through this,
@@ -62,6 +73,25 @@ def block_kind_from_stats(stats: Mapping) -> BlockKind | None:
     return next((kind for kind in PRIORITY if kind in recorded), None)
 
 
+def walk_complete_from_stats(stats: Mapping) -> bool | None:
+    """Whether every index walk of the crawl reached its natural end (ScrapeRun.walk_complete).
+
+    None: the crawl is not a ListingSpider walk, so nothing is known. False: the crawl did not
+    close as "finished", or a walk stopped at max_pages, failed, found an empty first page, or
+    never reported an end at all (a request lost on the way counts as not complete). True only
+    when every start URL reported a natural end. Only True lets the lifecycle step treat "not
+    in this scan" as evidence that an ad is gone (apps/listings/lifecycle.py).
+    """
+    started = stats.get(WALKS_STARTED_STAT)
+    if started is None:
+        return None
+    if stats.get("finish_reason", "") != "finished" or started <= 0:
+        return False
+    if any(stats.get(key, 0) for key in INCOMPLETE_WALK_STATS):
+        return False
+    return stats.get(WALKS_ENDED_STAT, 0) == started
+
+
 def summarize_stats(stats: Mapping) -> dict:
     """ScrapeRun field values from a finished crawl's stats dict.
 
@@ -69,7 +99,7 @@ def summarize_stats(stats: Mapping) -> dict:
     blocked: nothing saved and a block was hit (this includes Scrapy closing the crawl with
     "robotstxt_denied"). empty: nothing saved, no block. partial: saved some, but logged
     errors, got 401/403/429 answers or a block page, or dropped more than 30% of what it
-    found. ok: the rest.
+    found. ok: the rest. walk_complete: see walk_complete_from_stats.
     """
     saved = stats.get("item_scraped_count", 0)
     dropped = stats.get("item_dropped_count", 0)
@@ -110,6 +140,7 @@ def summarize_stats(stats: Mapping) -> dict:
         "errors": errors,
         "block_kind": block_kind.value if block_kind else "",
         "needs_human": block_kind in NEEDS_HUMAN or bool(stats.get(NEEDS_HUMAN_STAT)),
+        "walk_complete": walk_complete_from_stats(stats),
     }
 
 

@@ -13,6 +13,7 @@ import django_setup
 
 django_setup.setup()
 
+from apps.listings.lifecycle import apply_scan_result  # noqa: E402
 from apps.listings.models import ScrapeRun  # noqa: E402
 from apps.listings.scrape_runs import (  # noqa: E402
     RUN_ID_SETTING,
@@ -21,6 +22,7 @@ from apps.listings.scrape_runs import (  # noqa: E402
     spider_args_from_argv,
     summarize_stats,
 )
+from apps.listings.sources import PROPERTY_TYPES  # noqa: E402
 from django.utils import timezone  # noqa: E402
 from scrapy import Request, Spider, signals  # noqa: E402
 from scrapy.crawler import Crawler  # noqa: E402
@@ -39,7 +41,10 @@ class ScrapeRunRecorder:
 
     A crawl started by run_spider fills in the row that task made (setting
     NT_SCRAPE_RUN_ID); a hand-started `scrapy crawl` gets a new row with trigger "manual"
-    and the `-a` args of its command line. A failure here is logged and never breaks the
+    and the `-a` args of its command line. The row also gets the property type the spider
+    scanned (its `target`) and whether every index walk was complete. When the crawl closes,
+    the removed-ad step (apps/listings/lifecycle.py) runs on the finished row; it decides for
+    itself whether the run may count misses. A failure here is logged and never breaks the
     crawl.
 
     Each handler is named after its signal and declares only the signal arguments it
@@ -53,6 +58,9 @@ class ScrapeRunRecorder:
         self.run: ScrapeRun | None = None
         self.start_url_recorded = False
         self.drop_reasons: Counter[str] = Counter()
+        # URLs of items the pipelines dropped: on the portal, though not saved this run.
+        self.dropped_urls: set[str] = set()
+        self.property_type = ""
         self.seen = 0
 
     @classmethod
@@ -66,6 +74,7 @@ class ScrapeRunRecorder:
         return ext
 
     def spider_opened(self, spider: Spider) -> None:
+        self.property_type = scanned_property_type(spider)
         try:
             # A run killed mid-crawl never reaches spider_closed; don't leave it "running".
             ScrapeRun.objects.filter(
@@ -88,6 +97,7 @@ class ScrapeRunRecorder:
                     started_at=timezone.now(),
                     trigger=ScrapeRun.Trigger.MANUAL,
                     args=crawl_args(spider, sys.argv),
+                    property_type=self.property_type,
                 )
         except Exception:
             logger.warning("Could not create ScrapeRun for %s", spider.name, exc_info=True)
@@ -112,12 +122,29 @@ class ScrapeRunRecorder:
     def item_scraped(self) -> None:
         self._tick()
 
-    def item_dropped(self, exception: BaseException) -> None:
+    def item_dropped(self, item: Any, exception: BaseException) -> None:
         self.drop_reasons[normalize_drop_reason(str(exception))] += 1
+        url = item.get("url") if isinstance(item, Mapping) else None
+        if isinstance(url, str) and url:
+            self.dropped_urls.add(url)
         self._tick()
 
-    def spider_closed(self, reason: str) -> None:
+    def spider_closed(self, spider: Spider, reason: str) -> None:
         self._save({**self.stats.get_stats(), "finish_reason": reason}, running=False)
+        self._apply_lifecycle(spider)
+
+    def _apply_lifecycle(self, spider: Spider) -> None:
+        """Count misses for ads this run did not see (apps/listings/lifecycle.py), on the row as
+        it was just closed. The step itself refuses every run it cannot trust."""
+        if self.run is None:
+            return
+        try:
+            run = ScrapeRun.objects.get(pk=self.run.pk)
+            present = set(getattr(spider, "index_link_urls", ())) | self.dropped_urls
+            result = apply_scan_result(run, present_urls=present)
+            logger.info("Removed-ad check for run %s: %s", run.pk, result)
+        except Exception:
+            logger.warning("Removed-ad check failed for run %s", self.run.pk, exc_info=True)
 
     def _tick(self) -> None:
         self.seen += 1
@@ -129,15 +156,24 @@ class ScrapeRunRecorder:
             return
         try:
             fields = summarize_stats(stats)
+            fields["property_type"] = self.property_type
             if running:
                 fields["status"] = ScrapeRun.Status.RUNNING
                 fields["finish_reason"] = ""
+                fields["walk_complete"] = None  # not known until the crawl has closed
             else:
                 fields["finished_at"] = timezone.now()
             fields["drop_reasons"] = dict(self.drop_reasons.most_common(20))
             ScrapeRun.objects.filter(pk=self.run.pk).update(**fields)
         except Exception:
             logger.warning("Could not update ScrapeRun %s", self.run.pk, exc_info=True)
+
+
+def scanned_property_type(spider: Spider) -> str:
+    """The Listing.PropertyType a listing spider scans (ListingSpider's `target`), or "" for a
+    spider without one (aruodas's own `property_type` is a site slug; gov spiders have none)."""
+    target = getattr(spider, "target", "")
+    return target if isinstance(target, str) and target in PROPERTY_TYPES else ""
 
 
 def crawl_args(spider: Spider, argv: Sequence[str]) -> dict[str, str]:

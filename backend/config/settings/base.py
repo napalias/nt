@@ -149,6 +149,11 @@ FEED_MAP_MAX_POINTS = 2000
 # --- Listing lifecycle (apps/listings/lifecycle.py): price history, removed ads ---
 # Complete, healthy scans in a row that must miss an ad before it is marked inactive.
 INACTIVE_AFTER_MISSED_SCANS = env.int("INACTIVE_AFTER_MISSED_SCANS", default=3)
+# Mass-miss guard: when a scan misses more than this share of a source's active ads (and at
+# least LIFECYCLE_MASS_MISS_MIN_COUNT of them), it is taken for a broken scan (a redesign, a
+# changed search URL) and no miss is counted at all.
+LIFECYCLE_MAX_MISSED_SHARE = 0.5
+LIFECYCLE_MASS_MISS_MIN_COUNT = 3
 # How long after a price cut the "price dropped" badge stays on an ad.
 PRICE_DROP_BADGE_DAYS = 30
 
