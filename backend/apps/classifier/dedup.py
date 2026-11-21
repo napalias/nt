@@ -39,6 +39,16 @@
    too, so an ad matching two of its portal's ads by the scorer is never merged with either
    (cross-portal ambiguity is unchanged). At the end of a run every cluster's canonical ad
    is picked again.
+7. Owner verdicts (decide): "same", "different" and "unsure", the undo. Nothing is deleted:
+   the pair row stays and each verdict appends the state it replaced to
+   signals["history"]. "unsure" puts the pair back in the owner's queue as a manual row
+   (no run rescores it, it blocks nothing). Undoing a manual "same" takes out what its merge
+   brought in, recreates a group it merged away, gives the cluster its earlier match back
+   and restores the blocks it lifted; ads added later stay. Undoing a manual "different"
+   lifts the block and puts the ad back into the group it was taken from, unless the owner
+   marked it different from another member too. An ad taken out of a group (of any size) is
+   put back by "same" between that ad and a member: that lifts the blocks its removal
+   recorded against the other members, and only those.
 
 The content key is a digest of both listings' content hashes plus the fields the scorer reads
 that the content hash does not cover: the address key (backfilled later), the pin and its
@@ -705,8 +715,45 @@ def _ordered(a: Listing, b: Listing) -> tuple[Listing, Listing]:
     return (a, b) if a.pk < b.pk else (b, a)
 
 
-def _record_manual(a: Listing, b: Listing, decision: str) -> DedupPair:
+def _signals(row: DedupPair | None) -> dict[str, Any]:
+    return row.signals if row is not None and isinstance(row.signals, dict) else {}
+
+
+def _ids(value: Any) -> list[int]:
+    """Listing or cluster ids from stored JSON; anything that is not an int is left out."""
+    if not isinstance(value, list):
+        return []
+    return [x for x in value if isinstance(x, int) and not isinstance(x, bool)]
+
+
+def pair_history(row: DedupPair | None) -> list[dict[str, Any]]:
+    """The pair's earlier states, oldest first. Each manual verdict appends the state it
+    replaced: decision, who decided, score, when, and the signals it carried."""
+    history = _signals(row).get("history")
+    return (
+        [entry for entry in history if isinstance(entry, dict)] if isinstance(history, list) else []
+    )
+
+
+def _record_manual(
+    a: Listing, b: Listing, decision: str, extra: dict[str, Any] | None = None
+) -> tuple[DedupPair, DedupPair | None]:
+    """Write the owner's verdict on a pair. The state it replaces goes to the end of the
+    pair's history, so an earlier decision stays readable. Returns (row, the row as it was)."""
     low, high = _ordered(a, b)
+    previous = DedupPair.objects.filter(listing_a=low, listing_b=high).first()
+    history = pair_history(previous)
+    if previous is not None:
+        old = {k: v for k, v in _signals(previous).items() if k != "history"}
+        history.append(
+            {
+                "decision": previous.decision,
+                "decided_by": previous.decided_by,
+                "score": previous.score,
+                "at": previous.updated_at.isoformat(),
+                "signals": old,
+            }
+        )
     photos = build_photo_index([low.pk, high.pk], settings.DEDUP_PHOTO_MAX_HAMMING, 10**9)
     row, _ = DedupPair.objects.update_or_create(
         listing_a=low,
@@ -714,52 +761,261 @@ def _record_manual(a: Listing, b: Listing, decision: str) -> DedupPair:
         defaults={
             "content_key": content_key(low, high, photos.raw),
             "score": None,
-            "signals": {},
+            "signals": {"history": history, **(extra or {})},
             "decision": decision,
             "decided_by": DecidedBy.MANUAL,
         },
     )
-    return row
+    return row, previous
 
 
-def record_manual_verdict(
-    listing: Listing, other: Listing, decision: str
-) -> tuple[DedupPair, ListingCluster | None]:
-    """The owner's verdict on two ads. "same" merges their clusters (ManualConflict when that
-    would join a manually separated pair). "different" unlinks `other` from the cluster they
-    share. Nothing is deleted. Returns the pair row and the affected cluster."""
+def _add_signals(row: DedupPair, **values: Any) -> None:
+    row.signals = {**_signals(row), **values}
+    row.save(update_fields=["signals", "updated_at"])
+
+
+@dataclass
+class VerdictResult:
+    """What an owner verdict did: the pair row, the cluster the caller shows (see decide)
+    and every cluster the verdict changed that still has members."""
+
+    pair: DedupPair
+    cluster: ListingCluster | None
+    clusters: list[ListingCluster] = field(default_factory=list)
+
+
+def decide(listing: Listing, other: Listing, decision: str) -> VerdictResult:
+    """The owner's verdict on two ads, in one transaction. Nothing is deleted.
+
+    "same" merges their clusters (ManualConflict when that would join a manually separated
+    pair; an ad taken out of a group can be put back, see _lift_removals). "different" takes
+    `other` out of the cluster they share. "unsure" is the undo: the pair goes back to the
+    owner's queue and the clusters are put back as the last manual verdict found them, where
+    that is still knowable (see _undo)."""
     if listing.pk == other.pk:
         raise ValueError("A listing cannot be compared with itself")
-    if decision not in (Decision.SAME, Decision.DIFFERENT):
-        raise ValueError(f"Unknown decision {decision!r}")
-
     with transaction.atomic():
-        row = _record_manual(listing, other, decision)
         if decision == Decision.SAME:
-            _, cluster, conflict = file_same(listing, other, _manual_match(), check_vetoes=False)
-            if conflict is not None:
-                raise ManualConflict(conflict)
-            if cluster is not None:
-                repick_canonical(cluster)
-            return row, cluster
+            return _decide_same(listing, other)
+        if decision == Decision.DIFFERENT:
+            return _decide_different(listing, other)
+        if decision == Decision.UNSURE:
+            return _undo(listing, other)
+    raise ValueError(f"Unknown decision {decision!r}")
 
-        shared = [c for c in _clusters_with(listing) if c.listings.filter(pk=other.pk).exists()]
-        for cluster in shared:
-            cluster.listings.remove(other)
-            repick_canonical(cluster)
-        return row, (shared[0] if shared else None)
+
+def _cluster_state(cluster: ListingCluster) -> dict[str, Any]:
+    return {
+        "listings": sorted(_members([cluster])),
+        "match": {
+            "method": cluster.method,
+            "confidence": cluster.confidence,
+            "reasoning": cluster.reasoning,
+            "signals": cluster.signals if isinstance(cluster.signals, dict) else {},
+        },
+    }
+
+
+def _lift_removals(x: Listing, y: Listing) -> list[list[int]]:
+    """Put an ad back into a group it was taken out of. Taking ad R out of group C records
+    R as different from every member, so a later "same" between R and a member would be
+    refused. When the owner says "same" between R itself and an ad of C, those blocks are
+    lifted: they become manual "same" (R is the group's property again) with `lifted_by`.
+    A block the owner made by comparing two ads directly, or one from another group, stays,
+    and the "same" is refused as before. Returns the lifted pairs."""
+    low, high = _ordered(x, y)
+    clusters_of = {x.pk: _clusters_with(x), y.pk: _clusters_with(y)}
+    side = {pk: {pk} | _members(clusters) for pk, clusters in clusters_of.items()}
+    everyone = side[x.pk] | side[y.pk]
+    rows = (
+        DedupPair.objects.filter(
+            decided_by=DecidedBy.MANUAL,
+            decision=Decision.DIFFERENT,
+            listing_a_id__in=everyone,
+            listing_b_id__in=everyone,
+        )
+        .exclude(listing_a=low, listing_b=high)
+        .select_related("listing_a", "listing_b")
+    )
+    lifted = []
+    for row in rows:
+        signals = _signals(row)
+        removed = signals.get("removed")
+        if removed not in (x.pk, y.pk):
+            continue
+        counterpart = y.pk if removed == x.pk else x.pk
+        origin = set(_ids(signals.get("removed_from")))
+        partner = row.listing_b_id if row.listing_a_id == removed else row.listing_a_id
+        group_ids = {c.pk for c in clusters_of[counterpart]}
+        if partner in side[counterpart] and origin & group_ids:
+            _record_manual(
+                row.listing_a, row.listing_b, Decision.SAME, {"lifted_by": [low.pk, high.pk]}
+            )
+            lifted.append([row.listing_a_id, row.listing_b_id])
+    return lifted
+
+
+def _decide_same(x: Listing, y: Listing) -> VerdictResult:
+    lifted = _lift_removals(x, y)
+    before = {c.pk: _cluster_state(c) for c in _clusters_with(x, y)}
+    row, _ = _record_manual(x, y, Decision.SAME)
+    outcome, cluster, conflict = file_same(x, y, _manual_match(), check_vetoes=False)
+    if conflict is not None:
+        raise ManualConflict(conflict)  # the transaction rolls back, lifted blocks too
+    merge: dict[str, Any] = {"outcome": outcome}
+    if cluster is not None:
+        repick_canonical(cluster)
+        kept = before.get(cluster.pk)
+        gone = set(before) - set(
+            ListingCluster.objects.filter(pk__in=before).values_list("pk", flat=True)
+        )
+        groups = [before[pk] for pk in sorted(gone)]
+        in_groups = {pk for group in groups for pk in group["listings"]}
+        kept_ids = set(kept["listings"]) if kept else set()
+        merge.update(
+            cluster_id=cluster.pk,
+            before=sorted(kept_ids),
+            match=kept["match"] if kept else None,
+            groups=groups,
+            added=sorted(_members([cluster]) - kept_ids - in_groups),
+            lifted=lifted,
+        )
+    _add_signals(row, merge=merge)
+    return VerdictResult(row, cluster, [cluster] if cluster is not None else [])
+
+
+def _decide_different(listing: Listing, other: Listing) -> VerdictResult:
+    row, _ = _record_manual(listing, other, Decision.DIFFERENT)
+    shared = [c for c in _clusters_with(listing) if c.listings.filter(pk=other.pk).exists()]
+    for cluster in shared:
+        cluster.listings.remove(other)
+        repick_canonical(cluster)
+    if shared:
+        _add_signals(row, removed_from=[c.pk for c in shared], removed=other.pk)
+    return VerdictResult(row, shared[0] if shared else None, shared)
+
+
+def _undo(x: Listing, y: Listing) -> VerdictResult:
+    """The pair back to "unsure", decided by the owner: no run rescores it or sends it to the
+    judge, and it blocks nothing. If it held a manual verdict, the clusters are put back:
+    undoing "same" takes out what that merge brought in (a merged-away group becomes a group
+    again, the cluster gets its earlier match back, blocks it lifted are restored); undoing
+    "different" puts the ad back into the group it was taken from, unless the owner marked
+    it different from another member too. signals["undo"]["regrouped"] says what happened:
+    "restored", "nothing" (no manual verdict to undo), "already_split", "cluster_gone",
+    "blocked" or "elsewhere" (the ad is in another group now)."""
+    row, previous = _record_manual(x, y, Decision.UNSURE)
+    low, high = _ordered(x, y)
+    regrouped, touched = "nothing", []
+    old = _signals(previous)
+    if previous is not None and previous.decided_by == DecidedBy.MANUAL:
+        if previous.decision == Decision.SAME and isinstance(old.get("merge"), dict):
+            regrouped, touched = _unmerge(old["merge"], low.pk, high.pk)
+        elif previous.decision == Decision.DIFFERENT and old.get("removed_from"):
+            regrouped, touched = _rejoin(old, low, high)
+    _add_signals(
+        row, undo={"from": previous.decision if previous else None, "regrouped": regrouped}
+    )
+    live = [c for c in touched if c.listings.exists()]
+    cluster = live[0] if live else next(iter(_clusters_with(x)), None)
+    return VerdictResult(row, cluster, live)
+
+
+def _restore_match(cluster: ListingCluster, match: Any) -> None:
+    if not isinstance(match, dict):
+        return
+    method = match.get("method")
+    cluster.method = method if method in ListingCluster.Method.values else cluster.method
+    confidence = match.get("confidence")
+    if isinstance(confidence, int | float):
+        cluster.confidence = float(confidence)
+    cluster.reasoning = str(match.get("reasoning", cluster.reasoning))
+    signals = match.get("signals")
+    cluster.signals = signals if isinstance(signals, dict) else {}
+
+
+def _unmerge(merge: dict[str, Any], a_pk: int, b_pk: int) -> tuple[str, list[ListingCluster]]:
+    keep = ListingCluster.objects.filter(pk=merge.get("cluster_id")).first()
+    if keep is None:
+        return "cluster_gone", []
+    current = _members([keep])
+    if not {a_pk, b_pk} <= current:
+        return "already_split", [keep]
+    before = set(_ids(merge.get("before")))
+    touched = [keep]
+    for group in merge.get("groups") or []:
+        if not isinstance(group, dict):
+            continue
+        ids = [pk for pk in _ids(group.get("listings")) if pk in current and pk not in before]
+        if len(ids) >= 2:
+            again = ListingCluster(
+                confidence=0.0, reasoning="", method=ListingCluster.Method.MANUAL
+            )
+            _restore_match(again, group.get("match"))
+            again.save()
+            again.listings.add(*ids)
+            touched.append(again)
+        if ids:
+            keep.listings.remove(*ids)
+            current -= set(ids)
+    loose = [pk for pk in _ids(merge.get("added")) if pk in current and pk not in before]
+    if loose:
+        keep.listings.remove(*loose)
+    if before and keep.method == ListingCluster.Method.MANUAL:
+        _restore_match(keep, merge.get("match"))
+        keep.save()
+    for pair in merge.get("lifted") or []:
+        _block_again(pair)
+    for cluster in touched:
+        repick_canonical(cluster)
+    return "restored", touched
+
+
+def _block_again(pair: Any) -> None:
+    """Undo of a lifted removal block: the pair is "different" again, as the removal left it."""
+    ids = _ids(pair)
+    if len(ids) != 2:
+        return
+    row = DedupPair.objects.filter(listing_a_id=min(ids), listing_b_id=max(ids)).first()
+    if row is None or row.decided_by != DecidedBy.MANUAL or row.decision != Decision.SAME:
+        return  # the owner decided it again since
+    history = pair_history(row)
+    removal = history[-1].get("signals", {}) if history else {}
+    extra = {k: removal[k] for k in ("removed_from", "removed") if k in removal}
+    _record_manual(row.listing_a, row.listing_b, Decision.DIFFERENT, extra)
+
+
+def _rejoin(old: dict[str, Any], low: Listing, high: Listing) -> tuple[str, list[ListingCluster]]:
+    removed = old.get("removed")
+    if removed not in (low.pk, high.pk):
+        return "nothing", []
+    ad, counterpart = (low, high) if removed == low.pk else (high, low)
+    if _clusters_with(ad):
+        return "elsewhere", []
+    for cluster in ListingCluster.objects.filter(pk__in=_ids(old.get("removed_from"))):
+        members = _members([cluster])
+        if counterpart.pk not in members:
+            continue
+        if _find_conflict({ad.pk}, members, False, (low.pk, high.pk)) is not None:
+            return "blocked", [cluster]
+        cluster.listings.add(ad)
+        repick_canonical(cluster)
+        return "restored", [cluster]
+    return "cluster_gone", []
 
 
 def remove_from_cluster(cluster: ListingCluster, listing: Listing) -> ListingCluster:
     """Take `listing` out of `cluster`: it is recorded as a different property from every
-    other member, so no later run puts it back. The cluster itself stays."""
+    other member, so no later run puts it back. The cluster itself stays. Each of those rows
+    remembers the removal, so a "same" between `listing` and a member puts it back."""
     members = list(cluster.listings.all())
     if listing not in members:
         raise ValueError(f"Listing {listing.pk} is not in cluster {cluster.pk}")
+    removal = {"removed_from": [cluster.pk], "removed": listing.pk}
     with transaction.atomic():
         for member in members:
             if member.pk != listing.pk:
-                _record_manual(listing, member, Decision.DIFFERENT)
+                _record_manual(listing, member, Decision.DIFFERENT, removal)
         cluster.listings.remove(listing)
         repick_canonical(cluster)
     return cluster
