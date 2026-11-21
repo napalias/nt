@@ -95,17 +95,27 @@
 
 	// Neutral prompts for a walk-through; nothing here is about this particular house.
 	const checklist = [
-		['Stogas', 'danga, šlaitai, latakai'],
-		['Pamatai ir sienos', 'įtrūkimai, drėgmės žymės'],
-		['Šildymas', 'šaltinis, katilas, radiatoriai'],
-		['Vanduo', 'šulinys ar vandentiekis, slėgis'],
+		['Stogas', 'danga, latakai'],
+		['Pamatai', 'įtrūkimai, drėgmė'],
+		['Šildymas', 'katilas, radiatoriai'],
+		['Vanduo', 'šulinys ar vandentiekis'],
 		['Nuotekos', 'kanalizacija ar kauptuvas'],
-		['Sklypo ribos', 'ženklai, tvora, kaimynai'],
-		['Privažiavimas', 'kelio danga, žiemos priežiūra'],
-		['Dokumentai', 'nuosavybė, planai, apribojimai']
+		['Sklypo ribos', 'tvora, ženklai'],
+		['Privažiavimas', 'kelio danga, žiema'],
+		['Dokumentai', 'nuosavybė, planai']
 	];
 
-	const RULED_LINES = 9;
+	/** The address, and the place after it unless the address already names it. */
+	const where = $derived.by(() => {
+		if (!item) return '';
+		const place = placeLine(item.city, item.municipality);
+		const address = item.address_raw;
+		const named = item.city && address.toLowerCase().includes(item.city.toLowerCase());
+		return [address, named ? '' : place].filter(Boolean).join(' · ');
+	});
+
+	// Eight fit under a typical sheet on page 1; a long note or many keyword hits push them over.
+	const RULED_LINES = 8;
 </script>
 
 <svelte:head>
@@ -142,11 +152,7 @@
 			<div class="flex items-start gap-5">
 				<div class="min-w-0 flex-1">
 					<h1 class="text-2xl font-semibold leading-tight tracking-tight">{item.title}</h1>
-					<p class="mt-1 text-sm text-ink-muted">
-						{[item.address_raw, placeLine(item.city, item.municipality)]
-							.filter((part, i, all) => part && all.indexOf(part) === i)
-							.join(' · ')}
-					</p>
+					<p class="mt-1 text-sm text-ink-muted">{where}</p>
 
 					<p class="mt-4 flex flex-wrap items-baseline gap-x-3 tabular-nums">
 						<span class="text-3xl font-semibold tracking-tight">
@@ -213,16 +219,7 @@
 				{/each}
 			</section>
 
-			<section class="mt-7 break-inside-avoid" aria-labelledby="notes">
-				<h2 id="notes" class="text-base font-semibold">Apžiūros pastabos</h2>
-				<div class="mt-1">
-					{#each Array(RULED_LINES) as _, i (i)}
-						<div class="border-b border-ink-subtle" style="height: 9mm"></div>
-					{/each}
-				</div>
-			</section>
-
-			<section class="mt-6 break-inside-avoid" aria-labelledby="check">
+			<section class="mt-7 break-inside-avoid" aria-labelledby="check">
 				<h2 id="check" class="text-base font-semibold">Ką pažiūrėti</h2>
 				<ul class="mt-2 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
 					{#each checklist as [name, hint] (name)}
@@ -232,6 +229,16 @@
 						</li>
 					{/each}
 				</ul>
+			</section>
+
+			<!-- The lines may run onto the second page; the heading stays with its first line. -->
+			<section class="mt-7" aria-labelledby="notes">
+				<h2 id="notes" class="break-after-avoid text-base font-semibold">Apžiūros pastabos</h2>
+				<div class="mt-1">
+					{#each Array(RULED_LINES) as _, i (i)}
+						<div class="break-inside-avoid border-b border-ink-subtle" style="height: 9mm"></div>
+					{/each}
+				</div>
 			</section>
 		</article>
 	{/if}
