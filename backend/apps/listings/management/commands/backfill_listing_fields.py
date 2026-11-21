@@ -1,6 +1,12 @@
 """Fill in what rows scraped before the normalisation run lack: the address key, the city (from
-the address, when the source gave none), and the first entry of the price history. Safe to run
-any number of times; it never deletes and never rewrites a value that is already there.
+the address, when the source gave none), the first entry of the price history, and the
+reserved flag, land purpose and utilities (from the stored raw_data, read as the scrape
+pipeline reads it). Safe to run any number of times; it never deletes and never rewrites a
+value that is already there.
+
+The three raw_data columns are written by `update()`: no save(), no signal, last_seen_at and
+the rest of the row unchanged, and no ListingChange row (filling a column is not a seller's
+change).
 
     python manage.py backfill_listing_fields
     python manage.py backfill_listing_fields --dry-run
@@ -8,11 +14,21 @@ any number of times; it never deletes and never rewrites a value that is already
 
 from __future__ import annotations
 
+from collections import defaultdict
+from collections.abc import Callable
+
 from django.core.management.base import BaseCommand
 from django.db import transaction
+from django.db.models import Q, QuerySet
 
 from apps.listings.models import Listing, PriceChange
-from apps.listings.normalize import address_key, settlement_name
+from apps.listings.normalize import (
+    RESERVED,
+    address_key,
+    land_purpose_from_raw,
+    settlement_name,
+    utilities_from_raw,
+)
 
 BATCH = 500
 
@@ -21,7 +37,8 @@ class Command(BaseCommand):
     help = (
         "Fill blank Listing.address_key, fill a blank city from the address when the "
         "settlement is certain, and give every priced listing without price history its "
-        "first PriceChange. Idempotent, no deletes."
+        "first PriceChange, and fill is_reserved, land_purpose and utilities from raw_data. "
+        "Idempotent, no deletes."
     )
 
     def add_arguments(self, parser) -> None:
@@ -36,11 +53,65 @@ class Command(BaseCommand):
         keys = self._address_keys(dry_run)
         cities = self._cities(dry_run)
         prices = self._first_prices(dry_run)
+        reserved = self._reserved(dry_run)
+        purposes = self._land_purposes(dry_run)
+        utilities = self._utilities(dry_run)
         verb = "Would fill" if dry_run else "Filled"
         self.stdout.write(f"{verb} address_key on {keys} listings.")
         self.stdout.write(f"{verb} city on {cities} listings.")
+        self.stdout.write(f"{verb} is_reserved on {reserved} listings.")
+        self.stdout.write(f"{verb} land_purpose on {purposes} listings.")
+        self.stdout.write(f"{verb} utilities on {utilities} listings.")
         verb = "Would create" if dry_run else "Created"
         self.stdout.write(f"{verb} {prices} first price-history rows.")
+
+    @staticmethod
+    def _reserved(dry_run: bool) -> int:
+        """A row whose raw_data says reserved (AvailabilityPipeline) and whose flag is still the
+        default False gets True. A True flag is never touched; nothing is ever set to False."""
+        rows = Listing.objects.filter(is_reserved=False, raw_data__availability=RESERVED)
+        return rows.count() if dry_run else rows.update(is_reserved=True)
+
+    @staticmethod
+    def _fill(
+        rows: QuerySet[Listing],
+        column: str,
+        value_of: Callable[[object], str | list[str]],
+        blank: str | list[str],
+        dry_run: bool,
+    ) -> int:
+        """Give each of `rows` (all with `column` blank) the value `value_of(raw_data)` names,
+        when it names one. Rows are grouped by value, one conditional update per group, so a
+        row a scrape filled since the read (no longer blank) is left as it is."""
+        found: dict[str | tuple[str, ...], list[int]] = defaultdict(list)
+        for pk, raw in rows.values_list("pk", "raw_data").iterator(chunk_size=BATCH):
+            value = value_of(raw)
+            if value:
+                found[tuple(value) if isinstance(value, list) else value].append(pk)
+        if dry_run:
+            return sum(len(pks) for pks in found.values())
+        filled = 0
+        for value, pks in found.items():
+            stored = list(value) if isinstance(value, tuple) else value
+            for start in range(0, len(pks), BATCH):
+                filled += Listing.objects.filter(
+                    pk__in=pks[start : start + BATCH], **{column: blank}
+                ).update(**{column: stored})
+        return filled
+
+    def _land_purposes(self, dry_run: bool) -> int:
+        """A blank land_purpose gets the code of the purpose raw_data states; a row that
+        states none stays blank."""
+        rows = Listing.objects.filter(land_purpose="", raw_data__has_key="land_purpose")
+        return self._fill(rows, "land_purpose", land_purpose_from_raw, "", dry_run)
+
+    def _utilities(self, dry_run: bool) -> int:
+        """An empty utilities list gets the codes raw_data's structured feature field names; a
+        row whose field names none stays [] (there is nothing to fill)."""
+        rows = Listing.objects.filter(
+            Q(raw_data__has_key="features") | Q(raw_data__has_key="utilities"), utilities=[]
+        )
+        return self._fill(rows, "utilities", utilities_from_raw, [], dry_run)
 
     def _cities(self, dry_run: bool) -> int:
         """A blank city gets the settlement the address names, when that is certain
