@@ -16,6 +16,11 @@
 #                         XHR endpoints → scrapers/recon/out/*/report.md. Presets: all NT portals
 #                         (see scrapers/recon/SITES.md). Honors robots.txt, 3 s (10 s slow hosts)
 #                         between requests; --document-only loads just the HTML.
+#   pnpm session aruodas [url]
+#                         open a source's browser profile at http://localhost:6080 (127.0.0.1
+#                         only) to log in or pass a check by hand (docs/BROWSER_SESSIONS.md)
+#   pnpm session-status aruodas | pnpm session-release aruodas
+#                         who holds that profile; remove a lock left by a dead process
 #
 # Scheduled scans run by themselves in the scraper_worker container (see config/celery.py).
 set -euo pipefail
@@ -136,10 +141,24 @@ case "$cmd" in
   logs) docker compose logs -f "$@" ;;
   status) docker compose ps ;;
   scrape) scrape "$@" ;;
+  session)
+    # The session browser for one source (docs/BROWSER_SESSIONS.md), in the foreground.
+    [ $# -ge 1 ] || { echo "usage: pnpm session <source> [url]"; exit 2; }
+    ensure_docker
+    docker compose --profile session run --rm --service-ports session_browser "$@"
+    ;;
+  session-status | session-release)
+    # Who holds a source's browser profile; release removes a lock left by a dead process.
+    [ $# -eq 1 ] || { echo "usage: pnpm $cmd <source>"; exit 2; }
+    ensure_docker
+    docker compose up -d scraper_worker >/dev/null
+    docker compose exec -T scraper_worker python -m realestate_spiders.browser_session \
+      "${cmd#session-}" "$1"
+    ;;
   inspect)
     ensure_docker
     docker compose up -d scraper_worker >/dev/null
     docker compose exec -T scraper_worker python -m recon.inspect_site "$@"
     ;;
-  *) sed -n '2,15p' "$0"; exit 1 ;;
+  *) sed -n '2,20p' "$0"; exit 1 ;;
 esac

@@ -433,6 +433,9 @@ class BrowserSessionMiddleware:
             "user_data_dir": str(directory),
             # A persistent context gets no PLAYWRIGHT_LAUNCH_OPTIONS: say it here.
             "headless": headless,
+            # The full Chromium build, the one the session browser runs, not the separate
+            # headless shell: one binary, so one profile format for both.
+            "channel": "chromium",
             # The owner's real locale and time zone, not a disguise.
             "locale": "lt-LT",
             "timezone_id": "Europe/Vilnius",
