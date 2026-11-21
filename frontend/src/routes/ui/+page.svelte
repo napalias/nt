@@ -33,6 +33,10 @@
 		toast
 	} from '$lib/ui';
 	import { iconNames } from '$lib/ui/Icon.svelte';
+	import type { Mark, MarkInput } from '$lib/api/app';
+	import StageSelect from '$lib/progress/StageSelect.svelte';
+	import ViewingFields from '$lib/progress/ViewingFields.svelte';
+	import { STAGES } from '$lib/progress/stages';
 	import type { BadgeTone } from '$lib/ui';
 
 	const neutral = ['50', '100', '200', '300', '400', '500', '600', '700', '800', '900'];
@@ -113,6 +117,37 @@
 	}
 
 	let tags = $state(['miško', 'sodyba']);
+
+	// A stand-in for the mark write, so the progress controls can be tried without saving anything.
+	const blankMark = (stage = '', stage_label = ''): Mark => ({
+		listing_id: 0,
+		is_favourite: false,
+		favourited_at: null,
+		note: '',
+		note_updated_at: null,
+		seen_at: null,
+		stage,
+		stage_label,
+		viewing_at: null,
+		remind_at: null,
+		stage_changed_at: null
+	});
+	let demoMark = $state<Mark>(blankMark());
+	let demoStage2 = $state<Mark>(blankMark('viewing_planned', 'Suplanuota apžiūra'));
+	async function fakeMark(_id: number, input: MarkInput): Promise<Mark> {
+		await new Promise((r) => setTimeout(r, 200));
+		const next = { ...demoMark };
+		if ('stage' in input) {
+			next.stage = input.stage ?? '';
+			next.stage_label = STAGES.find((s) => s.value === next.stage)?.label ?? '';
+		}
+		// The real API reads a time without a zone as Lithuanian time; here the browser's zone does.
+		if ('viewing_at' in input) {
+			next.viewing_at = input.viewing_at ? new Date(input.viewing_at).toISOString() : null;
+		}
+		if ('remind_at' in input) next.remind_at = input.remind_at ?? null;
+		return next;
+	}
 
 	const now = new Date();
 	const ago = (ms: number) => new Date(now.getTime() - ms);
@@ -364,6 +399,32 @@
 					<Badge tone="inactive">Neaktualus</Badge>
 				</div>
 				<p class="mt-3 text-lg font-semibold tabular-nums text-ink-subtle">{formatPrice(210000)}</p>
+			</Card>
+		</div>
+	</section>
+
+	<!-- Progress controls -->
+	<section class="flex flex-col gap-3" aria-labelledby="progress">
+		<h2 id="progress" class="text-lg font-semibold">Eigos valdikliai</h2>
+		<p class="max-w-prose text-sm text-ink-muted">
+			Vietoj API: čia niekas neišsaugoma. Pakeiskite reikšmę, tada paspauskite „Atšaukti“ pranešime.
+		</p>
+		<div class="grid gap-4 sm:grid-cols-2">
+			<Card class="flex flex-col gap-3">
+				<h3 class="text-sm font-medium">StageSelect: be etapo</h3>
+				<StageSelect listingId={0} stage={demoMark.stage} stageLabel={demoMark.stage_label} save={fakeMark} onsaved={(m) => (demoMark = m)} />
+				<h3 class="text-sm font-medium">StageSelect: su etapu</h3>
+				<StageSelect listingId={1} stage={demoStage2.stage} stageLabel={demoStage2.stage_label} save={fakeMark} onsaved={(m) => (demoStage2 = m)} />
+			</Card>
+			<Card>
+				<h3 class="mb-3 text-sm font-medium">ViewingFields</h3>
+				<ViewingFields
+					listingId={0}
+					viewingAt={demoMark.viewing_at}
+					remindAt={demoMark.remind_at}
+					save={fakeMark}
+					onsaved={(m) => (demoMark = m)}
+				/>
 			</Card>
 		</div>
 	</section>
