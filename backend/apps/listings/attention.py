@@ -10,6 +10,10 @@ and says so: `resolve` closes the item and queues `tasks.resume_after_attention`
 the source again through the same profile. `dismiss` closes it without a scan. Nothing is
 ever deleted.
 
+The removed-ad guard (apps/listings/lifecycle.py) opens a `mass_miss` item through
+`open_for_mass_miss` when it takes a complete scan for a broken one, and closes it through
+`clear` (resolved, with a note, no scan queued) once the source's scans pass the guard again.
+
 Notifications go through `apps.listings.channels.send` (e-mail and Telegram, T10). Source
 health (`SourceState.health`, backoff, retries) stays apps/listings/health.py's (T7); this
 module writes only the session fields of that row.
@@ -18,13 +22,14 @@ module writes only the session fields of that row.
 from __future__ import annotations
 
 import logging
+from datetime import date
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from apps.listings import channels
-from apps.listings.models import AttentionItem, ScrapeRun, SourceState
+from apps.listings.models import AttentionItem, Listing, ScrapeRun, SourceState
 from apps.listings.sources import get_source
 
 logger = logging.getLogger(__name__)
@@ -81,8 +86,47 @@ def source_label(spider: str) -> str:
         return spider
 
 
-def what_to_do(spider: str, kind: str, url: str = "") -> str:
-    """The exact steps for the owner, including the local session browser address."""
+def retire_command(spider: str, since: date | None, property_type: str = "") -> str:
+    """The `retire_listings` command line for the owner, with the source (and type) filled in.
+    With no date known, the date is a placeholder the owner must replace."""
+    parts = [
+        "docker compose exec backend python manage.py retire_listings",
+        f"--source {spider}",
+    ]
+    if property_type:
+        parts.append(f"--property-type {property_type}")
+    parts.append(f"--not-seen-since {since.isoformat() if since else 'METAI-MĖNUO-DIENA'}")
+    return " ".join(parts)
+
+
+def _mass_miss_steps(spider: str, url: str, since: date | None, property_type: str) -> str:
+    where = url or "šaltinio paieškos puslapį (adresas registre apps/listings/sources.py)"
+    command = retire_command(spider, since, property_type)
+    return (
+        f"1. Atsidarykite {where} ir patikrinkite, ar ten rodomi skelbimai ir ar nuskaitymas "
+        "juos randa (puslapis /scans). Pakeistas svetainės dizainas ar paieškos adresas atrodo "
+        "lygiai taip pat: tada nieko neišjunkite, o pataisykite šaltinį.\n"
+        "2. Jei nuskaitymas veikia, o nerasti skelbimai tiesiog seni ir už paieškos ploto "
+        "ribų, išjunkite juos (niekas netrinama, o vėl rastas skelbimas įsijungia pats). "
+        "Pirmiausia peržiūrėkite, kas būtų išjungta:\n"
+        f"   {command} --dry-run\n"
+        "   Jei sąraše tik seni skelbimai, paleiskite tą pačią komandą be --dry-run.\n"
+        "3. Tada čia paspauskite „Išspręsta“: šaltinis bus nuskaitytas iš naujo."
+    )
+
+
+def what_to_do(
+    spider: str,
+    kind: str,
+    url: str = "",
+    *,
+    since: date | None = None,
+    property_type: str = "",
+) -> str:
+    """The exact steps for the owner, including the local session browser address. `since`
+    and `property_type` fill in a mass_miss item's `retire_listings` command."""
+    if kind == K.MASS_MISS:
+        return _mass_miss_steps(spider, url, since, property_type)
     if kind in SESSION_KINDS and is_session_source(spider):
         return (
             f"1. Terminale paleiskite: {session_command(spider)}\n"
@@ -162,6 +206,71 @@ def open_for_block(spider: str, kind: str, url: str, run_id: int | None) -> Atte
     return item
 
 
+def open_for_mass_miss(
+    run: ScrapeRun, active: int, unseen: int, max_share: float
+) -> tuple[AttentionItem, bool]:
+    """Called by the removed-ad guard when it counted nothing for a complete scan because most
+    active ads of the scope were unseen. Opens or refreshes the one open mass_miss item of the
+    source (the property types of one source share it) with the numbers and the run."""
+    try:
+        type_label = Listing.PropertyType(run.property_type).label
+    except ValueError:
+        type_label = run.property_type
+    message = (
+        f"Pilnas nuskaitymas #{run.pk} (tipas „{type_label}“) nerado {unseen} iš {active} "
+        f"aktyvių skelbimų, daugiau nei {max_share:.0%}. Toks nuskaitymas laikomas sugedusiu, "
+        "todėl nė vienam skelbimui nepraleidimas nepriskaičiuotas ir niekas neišjungta."
+    )
+    return open_item(run.spider, K.MASS_MISS, _start_url(run), run, message)
+
+
+def _start_url(run: ScrapeRun) -> str:
+    """The page the owner should open: the run's own start URL, else its target's first."""
+    if run.start_url:
+        return run.start_url
+    try:
+        return get_source(run.spider).target(run.property_type or None).start_urls[0]
+    except ValueError:
+        return ""
+
+
+def retire_since(run: ScrapeRun | None) -> date | None:
+    """The date to suggest for `retire_listings --not-seen-since`: the day the N-th newest
+    complete, healthy scan of the run's scope started (N = INACTIVE_AFTER_MISSED_SCANS, the
+    run itself counted first). An ad not sighted since that day missed at least those scans,
+    the same evidence the lifecycle step wants before it switches an ad off."""
+    if run is None or not run.property_type:
+        return None
+    starts = list(
+        ScrapeRun.objects.filter(
+            spider=run.spider,
+            property_type=run.property_type,
+            status=ScrapeRun.Status.OK,
+            walk_complete=True,
+            items_saved__gte=1,
+            started_at__lte=run.started_at,
+        )
+        .order_by("-started_at")
+        .values_list("started_at", flat=True)[: max(settings.INACTIVE_AFTER_MISSED_SCANS, 1)]
+    )
+    return timezone.localdate(starts[-1] if starts else run.started_at)
+
+
+def steps_for(item: AttentionItem) -> str:
+    """`what_to_do` for a stored item; a mass_miss item's command gets its run's date and
+    property type."""
+    if item.kind != K.MASS_MISS:
+        return what_to_do(item.spider, item.kind, item.url)
+    run = item.scrape_run
+    return what_to_do(
+        item.spider,
+        item.kind,
+        item.url,
+        since=retire_since(run),
+        property_type=run.property_type if run is not None else "",
+    )
+
+
 def record_session_status(spider: str, status: str) -> None:
     """Write SourceState.session_status (T9 owns this field; T7's health.py does not)."""
     if status not in SourceState.Session.values:
@@ -183,7 +292,7 @@ def notification_text(item: AttentionItem) -> tuple[str, str]:
         f"Kas nutiko: {item.message}",
         "",
         "Ką daryti:",
-        what_to_do(item.spider, item.kind, item.url),
+        steps_for(item),
         "",
         "Visi laukiantys dalykai: puslapis /scans (eilė „Reikia dėmesio“).",
     ]
@@ -223,7 +332,7 @@ def notify_item(item: AttentionItem) -> bool:
 # --- The owner's answers -------------------------------------------------------------------
 
 
-def _close(item: AttentionItem, status: str, note: str) -> AttentionItem:
+def _close(item: AttentionItem, status: str, note: str, *, resume: bool) -> AttentionItem:
     with transaction.atomic():
         locked = AttentionItem.objects.select_for_update().get(pk=item.pk)
         if locked.status != AttentionItem.Status.OPEN:
@@ -233,7 +342,7 @@ def _close(item: AttentionItem, status: str, note: str) -> AttentionItem:
         locked.resolved_at = now
         locked.resolution_note = note[: AttentionItem._meta.get_field("resolution_note").max_length]
         fields = ["status", "resolved_at", "resolution_note"]
-        if status == AttentionItem.Status.RESOLVED:
+        if resume:
             locked.resume_requested_at = now
             fields.append("resume_requested_at")
         locked.save(update_fields=fields)
@@ -244,14 +353,20 @@ def resolve(item: AttentionItem, note: str = "") -> AttentionItem:
     """The owner solved it: close the item and queue the scan that resumes the source."""
     from apps.listings.tasks import resume_after_attention
 
-    closed = _close(item, AttentionItem.Status.RESOLVED, note)
+    closed = _close(item, AttentionItem.Status.RESOLVED, note, resume=True)
     transaction.on_commit(lambda: resume_after_attention.delay(closed.pk))
     return closed
 
 
 def dismiss(item: AttentionItem, note: str = "") -> AttentionItem:
     """The owner does not want this fixed: close the item, queue nothing."""
-    return _close(item, AttentionItem.Status.DISMISSED, note)
+    return _close(item, AttentionItem.Status.DISMISSED, note, resume=False)
+
+
+def clear(item: AttentionItem, note: str) -> AttentionItem:
+    """The problem went away by itself: close the item as resolved with a note that says so,
+    and queue nothing (`resume_requested_at` stays empty, so `resume` refuses it as well)."""
+    return _close(item, AttentionItem.Status.RESOLVED, note, resume=False)
 
 
 def resume(item_id: int) -> dict:

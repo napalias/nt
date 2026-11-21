@@ -6,17 +6,21 @@ crawl is played as it really runs: the run row first, every sighting through the
 the lifecycle step on the finished row.
 """
 
+import io
 from datetime import datetime, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
 from django.contrib.gis.geos import Point
+from django.core import mail
+from django.core.management import call_command
 from django.utils import timezone
 from model_bakery import baker
 
+from apps.listings import attention
 from apps.listings.lifecycle import apply_scan_result
-from apps.listings.models import Listing, PriceChange, ScrapeRun
+from apps.listings.models import AttentionItem, Listing, PriceChange, ScrapeRun
 from apps.listings.sources import get_source
 from apps.listings.store import save_scraped
 from apps.personal.models import ListingMark
@@ -25,6 +29,15 @@ pytestmark = pytest.mark.django_db
 
 T0 = timezone.now() - timedelta(days=30)
 ADS = ["a", "b", "c", "d", "e", "f"]
+
+
+@pytest.fixture(autouse=True)
+def no_telegram(settings):
+    """A tripped guard tells the owner through apps.listings.channels: e-mail goes to Django's
+    locmem outbox in tests, Telegram is never configured here."""
+    settings.TELEGRAM_BOT_TOKEN = ""
+    settings.TELEGRAM_CHAT_ID = ""
+    settings.DIGEST_CHANNELS = []
 
 
 def _fields(source_id: str, price: float = 120000.0) -> dict:
@@ -153,3 +166,78 @@ def test_a_repeated_lifecycle_step_counts_a_scan_once():
 
     assert again["counted"] == 0
     assert _ad("f").missed_scans == 1
+
+
+def test_old_rows_no_scan_sights_trip_the_guard_until_the_owner_retires_them(
+    django_capture_on_commit_callbacks,
+):
+    """The rehearsal on the owner's data: rows from an early, wider search keep every complete
+    scan's guard tripping. The owner hears of it, retires them, and the scans count again."""
+    long_ago = T0 - timedelta(days=200)
+    old_ids = [f"old-{n}" for n in range(20)]
+    with patch("django.utils.timezone.now", return_value=long_ago):
+        for source_id in old_ids:
+            old = {**_fields(source_id), "city": "Vilnius", "address_raw": "Vilnius"}
+            save_scraped({**old, "scraped_at": long_ago}, run_id=None)
+    kept = ListingMark.objects.create(listing=_ad("old-3"), is_favourite=True, note="Įdomus")
+
+    # Scan 1 sights the six Kretinga ads only: 20 of 26 unseen, the guard trips, loudly.
+    first = _crawl(0, ADS)
+    assert (first["reason"], first["active"], first["unseen"]) == ("mass_miss", 26, 20)
+    item = AttentionItem.objects.get(spider="domoplius", kind=AttentionItem.Kind.MASS_MISS)
+    assert item.status == AttentionItem.Status.OPEN
+    assert "20 iš 26" in item.message
+    assert len(mail.outbox) == 1
+    assert not Listing.objects.filter(missed_scans__gt=0).exists()
+    assert Listing.objects.filter(is_active=True).count() == 26
+
+    # The owner follows the item's steps: the command it names, with its date.
+    since = attention.retire_since(item.scrape_run)
+    command = attention.retire_command("domoplius", since, "house")
+    assert command in attention.steps_for(item)
+    call_command(
+        "retire_listings",
+        "--source",
+        "domoplius",
+        "--property-type",
+        "house",
+        "--not-seen-since",
+        since.isoformat(),
+        stdout=io.StringIO(),
+    )
+    retired = Listing.objects.filter(source_id__in=old_ids)
+    assert set(retired.values_list("is_active", "inactive_reason")) == {(False, "manual")}
+    assert all(_ad(source_id).is_active for source_id in ADS)
+
+    # Scan 2 is applied normally and closes the item by itself, queueing no scan.
+    with (
+        patch("apps.listings.tasks.run_spider.delay") as run_spider,
+        patch("apps.listings.tasks.resume_after_attention.delay") as resume,
+        django_capture_on_commit_callbacks(execute=True) as callbacks,
+    ):
+        second = _crawl(1, ADS)
+    assert second["applied"] is True
+    item.refresh_from_db()
+    assert item.status == AttentionItem.Status.RESOLVED
+    assert item.resume_requested_at is None
+    assert "savaime" in item.resolution_note
+    run_spider.assert_not_called()
+    resume.assert_not_called()
+    assert callbacks == []
+
+    # An ad of the scanned area that goes missing is switched off after three scans, as before.
+    still_there = ADS[:-1]
+    _crawl(2, still_there)
+    _crawl(3, still_there)
+    third = _crawl(4, still_there)
+    assert third["deactivated"] == 1
+    assert (_ad("f").is_active, _ad("f").inactive_reason) == (False, "not_seen")
+    assert AttentionItem.objects.count() == 1  # no new item: the guard never tripped again
+
+    # A retired ad a scan sights again is active again, its favourite and note intact.
+    _crawl(5, [*still_there, "old-3"])
+    back = _ad("old-3")
+    assert (back.is_active, back.inactive_reason, back.inactive_since) == (True, "", None)
+    kept.refresh_from_db()
+    assert kept.is_favourite and kept.note == "Įdomus"
+    assert Listing.objects.count() == 26  # switched off and on, never deleted
