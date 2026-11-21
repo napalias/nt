@@ -317,7 +317,9 @@ STATE_FIELDS = (
 )
 
 _CONTACT_KEY_RE = re.compile(r"phone|e_?mail|contact|telefon|kontakt|(?:^|_)tel(?:$|_)", re.I)
-_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# The lookbehind lets a match start only at the start of a token. Without it a long run with
+# no "@" (a pasted link, an encoded blob) is scanned again from each of its characters.
+_EMAIL_RE = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # Lithuanian numbers (+370 or a leading 8, then 8 digits) and other +country numbers. A price
 # such as "85 000" has too few digits to match.
 _PHONE_RE = re.compile(
