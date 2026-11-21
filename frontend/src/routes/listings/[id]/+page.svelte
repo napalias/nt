@@ -6,8 +6,11 @@
 		getListing,
 		markSeen,
 		type DislikedLocation,
-		type FeedListingDetail
+		type FeedListingDetail,
+		type FeedSource
 	} from '$lib/api/app';
+	import { sendVerdict } from '$lib/api/dedup';
+	import { errorMessage } from '$lib/api/http';
 	import { dislikePlace, saveNote, toggleFavourite } from '$lib/listings/actions';
 	import Badges from '$lib/listings/Badges.svelte';
 	import { inactiveReasonLabel, placeLine, propertyTypeLabel } from '$lib/listings/labels';
@@ -16,6 +19,7 @@
 	import {
 		Button,
 		Card,
+		ConfirmDialog,
 		cx,
 		ErrorNotice,
 		Icon,
@@ -27,7 +31,8 @@
 		formatNumber,
 		formatPlot,
 		formatPrice,
-		formatRelativeDate
+		formatRelativeDate,
+		toast
 	} from '$lib/ui';
 
 	let item = $state<FeedListingDetail | null>(null);
@@ -93,6 +98,38 @@
 		} finally {
 			disliking = false;
 		}
+	}
+
+	// "Ne tas pats objektas": take one source out of this property (the same as "Atskirti" on
+	// /duplicates). It is recorded as different from every other source, so it stays out.
+	let separateTarget = $state<FeedSource | null>(null);
+	let separateOpen = $state(false);
+
+	function askSeparate(source: FeedSource) {
+		separateTarget = source;
+		separateOpen = true;
+	}
+
+	async function separate() {
+		const target = separateTarget;
+		if (!item || !target) return;
+		const rest = item.sources.filter((s) => s.listing_id !== target.listing_id);
+		for (const other of rest) await sendVerdict(other.listing_id, target.listing_id, 'different');
+		toast.show(`Atskirta: ${target.source_label}. Skelbimas ištrintas nebuvo.`, {
+			actionLabel: 'Atšaukti',
+			onaction: () => void rejoin(rest, target)
+		});
+		await load();
+	}
+
+	async function rejoin(rest: FeedSource[], target: FeedSource) {
+		try {
+			for (const other of rest) await sendVerdict(other.listing_id, target.listing_id, 'same');
+			toast.success(`Grąžinta: ${target.source_label} vėl laikomas tuo pačiu objektu`);
+		} catch (e) {
+			toast.error(`Nepavyko grąžinti: ${errorMessage(e)}`);
+		}
+		await load();
 	}
 
 	/** Change of a price step in percent, signed, for the history list. */
@@ -277,7 +314,7 @@
 						<h3 class="text-sm font-medium">Šaltiniai</h3>
 						<ul class="mt-1 flex flex-col">
 							{#each item.sources as source (source.listing_id)}
-								<li class="flex items-center justify-between gap-3 py-1.5 text-sm">
+								<li class="flex flex-wrap items-center justify-between gap-x-3 py-1.5 text-sm">
 									<a
 										href={source.source_url}
 										target="_blank"
@@ -290,6 +327,11 @@
 										{source.price !== null ? formatPrice(source.price) : ''}
 										{#if !source.is_active}<span class="text-ink-subtle"> neaktualus</span>{/if}
 									</span>
+									{#if source.listing_id !== item.id}
+										<Button variant="quiet" class="-ml-3 basis-full justify-start" onclick={() => askSeparate(source)}>
+											Ne tas pats objektas
+										</Button>
+									{/if}
 								</li>
 							{/each}
 						</ul>
@@ -338,6 +380,14 @@
 		</div>
 	{/if}
 </div>
+
+<ConfirmDialog
+	bind:open={separateOpen}
+	title="Atskirti šį skelbimą?"
+	message="{separateTarget?.source_label ?? 'Šis skelbimas'} bus laikomas kitu objektu ir nebebus rodomas kartu su šiuo. Skelbimas nebus ištrintas, o pasikeitus nuomonei sprendimą galėsite atšaukti iš karto po to."
+	confirmLabel="Atskirti"
+	onconfirm={separate}
+/>
 
 <NoteDialog
 	bind:open={noteOpen}
