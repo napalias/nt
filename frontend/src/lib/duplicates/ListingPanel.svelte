@@ -1,32 +1,49 @@
 <script lang="ts">
-	import type { FeedListingDetail } from '$lib/api/app';
+	import { getListing } from '$lib/api/app';
 	import type { DedupListing } from '$lib/api/dedup';
-	import { Badge, Card, cx, formatArea, formatPlot, formatPrice, Icon, Skeleton } from '$lib/ui';
+	import { errorMessage } from '$lib/api/http';
+	import { Badge, Button, Card, cx, formatArea, formatPlot, formatPrice, Icon } from '$lib/ui';
 	import { sourceLabel } from './labels';
 
 	interface Props {
 		listing: DedupListing;
 		/** The other ad of the pair: a row is shown on both sides when either has a value. */
 		other: DedupListing;
-		/** The ad's own detail (photos, year). Null while loading or when it failed. */
-		detail: FeedListingDetail | null;
-		otherDetail: FeedListingDetail | null;
-		loading: boolean;
-		failed: boolean;
 		/** "A" / "B", so the screen reader can tell the two columns apart. */
 		side: string;
 	}
 
-	let { listing, other, detail, otherDetail, loading, failed, side }: Props = $props();
+	let { listing, other, side }: Props = $props();
+
+	/** Gallery thumbnails shown after "Daugiau nuotraukų". */
+	const GALLERY_MAX = 8;
 
 	let photoFailed = $state(false);
+	// The pair payload has the first photo; the rest is fetched only when the owner asks.
+	let gallery = $state<string[] | null>(null);
+	let galleryLoading = $state(false);
+	let galleryError = $state('');
+
 	$effect(() => {
 		listing.id;
 		photoFailed = false;
+		gallery = null;
+		galleryError = '';
 	});
 
-	const photos = $derived(detail?.photo_urls ?? []);
-	const thumbs = $derived(photos.slice(1, 5));
+	async function openGallery() {
+		galleryLoading = true;
+		galleryError = '';
+		try {
+			const detail = await getListing(listing.id);
+			gallery = detail.photo_urls.slice(1, 1 + GALLERY_MAX);
+		} catch (e) {
+			galleryError = errorMessage(e);
+		} finally {
+			galleryLoading = false;
+		}
+	}
+
 	const portal = $derived(sourceLabel(listing.source));
 
 	const place = (l: DedupListing) =>
@@ -40,7 +57,7 @@
 				['Plotas', listing.area_sqm ? formatArea(listing.area_sqm) : '', other.area_sqm ? formatArea(other.area_sqm) : ''],
 				['Sklypas', listing.plot_area_ares ? formatPlot(listing.plot_area_ares) : '', other.plot_area_ares ? formatPlot(other.plot_area_ares) : ''],
 				['Kambariai', listing.rooms ? String(listing.rooms) : '', other.rooms ? String(other.rooms) : ''],
-				['Statybos metai', detail?.year_built ? String(detail.year_built) : '', otherDetail?.year_built ? String(otherDetail.year_built) : ''],
+				['Statybos metai', listing.year_built ? String(listing.year_built) : '', other.year_built ? String(other.year_built) : ''],
 				['Adresas', place(listing), place(other)]
 			] as [string, string, string][]
 		).filter(([, mine, theirs]) => mine || theirs)
@@ -60,35 +77,39 @@
 	<div class="grid min-w-0 gap-4 sm:max-lg:grid-cols-[13rem_minmax(0,1fr)] xl:grid-cols-[13rem_minmax(0,1fr)]">
 		<div class="min-w-0">
 			<div class="relative aspect-[16/9] overflow-hidden rounded-control bg-gray-100 sm:max-lg:aspect-[4/3] xl:aspect-[4/3]">
-				{#if loading}
-					<Skeleton variant="block" height="100%" class="rounded-none" />
-				{:else if photos.length && !photoFailed}
+				{#if listing.photo_url && !photoFailed}
 					<img
-						src={photos[0]}
+						src={listing.photo_url}
 						alt="{side} skelbimas: {listing.title}"
 						decoding="async"
 						onerror={() => (photoFailed = true)}
 						class={cx('size-full object-cover', !listing.is_active && 'opacity-60')}
 					/>
-					{#if (detail?.photo_count ?? 0) > 1}
-						<span class="absolute bottom-1.5 left-1.5 rounded-full bg-gray-900/70 px-2 py-0.5 text-xs tabular-nums text-white">
-							{detail?.photo_count} nuotr.
-						</span>
-					{/if}
 				{:else}
 					<p class="flex size-full items-center justify-center px-3 text-center text-sm text-ink-subtle">
-						{failed ? 'Nuotraukų užkrauti nepavyko' : 'Nėra nuotraukų'}
+						{listing.photo_url ? 'Nuotraukos užkrauti nepavyko' : 'Nėra nuotraukų'}
 					</p>
 				{/if}
 			</div>
-			{#if thumbs.length}
-				<ul class="mt-1 grid grid-cols-4 gap-1" aria-hidden="true">
-					{#each thumbs as thumb, i (i)}
+			{#if gallery && gallery.length}
+				<ul class="mt-1 grid grid-cols-4 gap-1">
+					{#each gallery as photo, i (i)}
 						<li class="aspect-[4/3] overflow-hidden rounded bg-gray-100">
-							<img src={thumb} alt="" loading="lazy" class="size-full object-cover" />
+							<img src={photo} alt="{side} skelbimas, {i + 2}-a nuotrauka" loading="lazy" class="size-full object-cover" />
 						</li>
 					{/each}
 				</ul>
+			{:else if gallery}
+				<p class="mt-1 text-sm text-ink-subtle">Daugiau nuotraukų nėra.</p>
+			{:else if listing.photo_url}
+				<div class="mt-1">
+					<Button variant="quiet" size="sm" class="-ml-3" loading={galleryLoading} onclick={openGallery}>
+						{galleryError ? 'Bandyti dar kartą' : 'Daugiau nuotraukų'}
+					</Button>
+					{#if galleryError}
+						<p class="text-sm text-status-error" role="alert">Nepavyko užkrauti: {galleryError}</p>
+					{/if}
+				</div>
 			{/if}
 		</div>
 

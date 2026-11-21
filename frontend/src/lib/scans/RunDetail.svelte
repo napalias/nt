@@ -10,7 +10,7 @@
 	} from '$lib/api/scrapes';
 	import { ErrorNotice, Skeleton, formatPrice } from '$lib/ui';
 	import { Loader } from './loader.svelte';
-	import { blockKindLabel, propertyTypeLabel, TRIGGER } from './labels';
+	import { blockKindLabel, dropReasonLabel, propertyTypeLabel, TRIGGER } from './labels';
 	import { formatDateTime, formatDuration } from './time';
 
 	interface Props {
@@ -42,9 +42,11 @@
 	const droppedGroups = $derived.by(() => {
 		const groups = new Map<string, DroppedItem[]>();
 		for (const item of detail.data?.dropped_items ?? []) {
-			const list = groups.get(item.reason);
+			// Grouped by the Lithuanian label, which is what the owner reads.
+			const label = dropReasonLabel(item.reason);
+			const list = groups.get(label);
 			if (list) list.push(item);
-			else groups.set(item.reason, [item]);
+			else groups.set(label, [item]);
 		}
 		return [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
 	});
@@ -129,7 +131,7 @@
 				{#each reasons as [reason, count] (reason)}
 					<li class="break-words">
 						<span class="font-medium tabular-nums">{count}×</span>
-						{reason}
+						{dropReasonLabel(reason)}
 					</li>
 				{/each}
 			</ul>

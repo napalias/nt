@@ -40,7 +40,9 @@
 		onmore
 	}: Props = $props();
 
-	const COLUMNS = 'md:grid md:grid-cols-[8.5rem_minmax(0,1fr)_7.5rem_4rem_4rem_5.5rem_4rem_5.5rem] md:gap-x-3';
+	// The table needs about 1000 px; below that (a tablet at 820 px) the stacked layout holds, as in
+	// the health table above it.
+	const COLUMNS ='lg:grid lg:grid-cols-[8.5rem_minmax(0,1fr)_7.5rem_4rem_4rem_5.5rem_4rem_5.5rem] lg:gap-x-3';
 
 	/** "Bandymas 2, kartoja Nr. 14" and the property type: the small line under the source. */
 	function meta(run: ScrapeRun): string {
@@ -104,49 +106,49 @@
 							)}
 						>
 							<!-- Phone and tablet: three short lines. -->
-							<span class="flex flex-col gap-1 md:contents">
-								<span class="flex items-center justify-between gap-3 md:contents">
-									<span class="min-w-0 md:order-2">
+							<span class="flex flex-col gap-1 lg:contents">
+								<span class="flex items-center justify-between gap-3 lg:contents">
+									<span class="min-w-0 lg:order-2">
 										<span class="block truncate text-sm font-medium text-ink">{labelOf(run.spider)}</span>
 										{#if note}
 											<span class="block truncate text-xs text-ink-subtle">{note}</span>
 										{/if}
 									</span>
-									<span class="md:order-3"><Badge tone={status.tone}>{status.label}</Badge></span>
+									<span class="lg:order-3"><Badge tone={status.tone}>{status.label}</Badge></span>
 								</span>
 								<span
-									class="text-xs text-ink-muted md:order-1 md:pt-0.5 md:text-sm"
+									class="text-xs text-ink-muted lg:order-1 lg:pt-0.5 lg:text-sm"
 									title={formatDateTime(run.started_at)}
 								>
 									{formatDateTime(run.started_at)}
-									<span class="md:hidden">· {formatRelativeDate(run.started_at, now)} · {formatDuration(run.started_at, run.finished_at, now)}</span>
+									<span class="lg:hidden">· {formatRelativeDate(run.started_at, now)} · {formatDuration(run.started_at, run.finished_at, now)}</span>
 								</span>
 							</span>
 
-							<span class="mt-1 flex gap-x-4 text-sm text-ink-muted tabular-nums md:contents">
-								<span class="md:order-4 md:pt-0.5 md:text-right md:text-ink">
-									<span class="mr-1 text-xs text-ink-subtle md:hidden">Rasta</span>{formatNumber(run.items_found)}
+							<span class="mt-1 flex gap-x-4 text-sm text-ink-muted tabular-nums lg:contents">
+								<span class="lg:order-4 lg:pt-0.5 lg:text-right lg:text-ink">
+									<span class="mr-1 text-xs text-ink-subtle lg:hidden">Rasta</span>{formatNumber(run.items_found)}
 								</span>
 								<span
 									class={cx(
-										'md:order-5 md:pt-0.5 md:text-right',
-										run.items_new > 0 ? 'font-medium text-status-success' : 'md:text-ink-subtle'
+										'lg:order-5 lg:pt-0.5 lg:text-right',
+										run.items_new > 0 ? 'font-medium text-status-success' : 'lg:text-ink-subtle'
 									)}
 								>
-									<span class="mr-1 text-xs font-normal text-ink-subtle md:hidden">Nauji</span>{formatNumber(run.items_new)}
+									<span class="mr-1 text-xs font-normal text-ink-subtle lg:hidden">Nauji</span>{formatNumber(run.items_new)}
 								</span>
-								<span class="hidden md:order-6 md:block md:pt-0.5 md:text-right md:text-ink">
+								<span class="hidden lg:order-6 lg:block lg:pt-0.5 lg:text-right lg:text-ink">
 									{formatNumber(run.items_updated)}
 								</span>
 								<span
 									class={cx(
-										'md:order-7 md:pt-0.5 md:text-right',
-										run.items_dropped > 0 ? 'text-status-warning' : 'md:text-ink-subtle'
+										'lg:order-7 lg:pt-0.5 lg:text-right',
+										run.items_dropped > 0 ? 'text-status-warning' : 'lg:text-ink-subtle'
 									)}
 								>
-									<span class="mr-1 text-xs text-ink-subtle md:hidden">Atmesta</span>{formatNumber(run.items_dropped)}
+									<span class="mr-1 text-xs text-ink-subtle lg:hidden">Atmesta</span>{formatNumber(run.items_dropped)}
 								</span>
-								<span class="hidden md:order-8 md:block md:pt-0.5 md:text-right md:text-ink-muted">
+								<span class="hidden lg:order-8 lg:block lg:pt-0.5 lg:text-right lg:text-ink-muted">
 									{formatDuration(run.started_at, run.finished_at, now)}
 								</span>
 							</span>
