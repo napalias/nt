@@ -11,6 +11,7 @@ from apps.listings.attention_api import router as attention_router
 from apps.listings.system_api import router as system_router
 from apps.permits.api import router as permits_router
 from apps.personal.api import router as personal_router
+from apps.personal.export_api import router as export_router
 from apps.personal.feed import router as feed_router
 from apps.personal.keywords_api import router as keywords_router
 from apps.planning.api import router as planning_router
@@ -23,6 +24,7 @@ api.add_router("/attention/", attention_router)
 api.add_router("/classifier/", classifier_router)
 api.add_router("/developers/", developers_router)
 api.add_router("/digest/", digest_router)
+api.add_router("/export/", export_router)
 api.add_router("/keywords/", keywords_router)
 api.add_router("/listings/", feed_router)
 api.add_router("/me/", personal_router)
