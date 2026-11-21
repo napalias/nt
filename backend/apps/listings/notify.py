@@ -1,19 +1,35 @@
-"""Open scan problems, and the e-mail that tells the principal about them.
+"""Open scan problems, and the message that tells the principal about them.
 
 A source has an open problem while its last finished run shows one (a later good run
 closes it). `/api/scrapes/attention` lists them all; the hourly `notify_scrape_problems`
-task e-mails the ones that need a person:
+task messages the ones that need a person:
 
 - needs_human: a captcha, bot check, login wall or robots.txt ban
 - blocked: nothing saved and the site said no (403/429)
 - failed: the crawl crashed, timed out or was killed
 - empty_twice: the last two finished runs both saved nothing
 
-`partial` (saved some, with errors) is listed as a warning but never e-mailed.
+`partial` (saved some, with errors) is listed as a warning but never messaged.
 
-Mail goes to settings.NOTIFY_EMAIL, at most once per source per 24 h, and each problem run
-at most once; with no recipient set nothing is claimed, so the problem is still sent once
-one is. Decision (principal, 2026-11-15): e-mail plus an attention banner on /scans.
+The message goes through `channels.send` (e-mail and Telegram, whichever are configured), at
+most once per source per 24 h, and each problem run at most once. It counts as delivered
+when at least one channel answers "sent" (the same test as the needs-attention queue); only
+then is the run marked `notified_at`, so a message no channel took is tried again by the
+next hourly pass. With no channel configured nothing is sent and nothing is claimed, so the
+problem is still sent once one is. Decision (principal, 2026-11-15): message plus an
+attention banner on /scans.
+
+One message per problem (the queue and this notifier must not both speak):
+
+- The needs-attention queue (apps/listings/attention.py) tells the owner when it opens an
+  item. A source with an open item that the queue already notified (`notified_at` set) is
+  left out here for as long as that item is open. A `mass_miss` item does not count: it is
+  about removed ads, not about the crawl problems above.
+- When the queue's own notification failed (item open, `notified_at` empty), this notifier
+  carries the problem. Once it delivers, it marks those open items notified too, so the queue
+  does not repeat the message the next time it refreshes the item.
+- The problem still shows in `open_problems()` and on /scans either way; this only decides
+  who sends the message. A covered problem's run is not claimed.
 """
 
 from __future__ import annotations
@@ -23,21 +39,18 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-from django.conf import settings
-from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
 
 from apps.listings import channels
 from apps.listings.blocks import LABELS as BLOCK_KIND_LABELS
 from apps.listings.blocks import BlockKind
-from apps.listings.models import ScrapeRun
+from apps.listings.models import AttentionItem, ScrapeRun
 from apps.listings.sources import SOURCES, Source
 
 logger = logging.getLogger(__name__)
 
 THROTTLE = timedelta(hours=24)
-FROM_EMAIL = "noreply@nt.local"
 
 
 class ProblemKind(StrEnum):
@@ -200,16 +213,26 @@ def _body(problems: list[Problem]) -> str:
     return "\n".join(lines)
 
 
-def send_problem_notifications(now: datetime | None = None) -> dict:
-    """E-mail the open problems that need a person and were not told yet; one e-mail.
+def _told_by_the_queue() -> set[str]:
+    """Spiders with an open attention item that the queue already notified the owner about."""
+    return set(
+        AttentionItem.objects.filter(status=AttentionItem.Status.OPEN, notified_at__isnull=False)
+        .exclude(kind=AttentionItem.Kind.MASS_MISS)
+        .values_list("spider", flat=True)
+    )
 
-    The problem rows are locked while the mail goes out and marked `notified_at` only if
-    it was sent, so two checks never mail the same run and a failed send is retried by
-    the next check. A send error propagates (the Celery task fails loudly)."""
+
+def send_problem_notifications(now: datetime | None = None) -> dict:
+    """Message the open problems that need a person and were not told yet; one message.
+
+    The problem rows are locked while the message goes out and marked `notified_at` only if
+    at least one channel took it, so two checks never send the same run and a failed send is
+    retried by the next check. A delivery failure does not raise (channels.send never does):
+    the result carries the per-channel answers under "channels"."""
     now = now or timezone.now()
-    if not settings.NOTIFY_EMAIL:
-        logger.info("NOTIFY_EMAIL is not set; skipping scan problem e-mails")
-        return {"notified": [], "skipped": "NOTIFY_EMAIL is not set"}
+    if not channels.configured_channels():
+        logger.info("No notification channel is configured; skipping scan problem messages")
+        return {"notified": [], "skipped": "no notification channel is configured"}
 
     candidates = [p for p in open_problems() if p.notifies and p.run.notified_at is None]
     with transaction.atomic():
@@ -219,23 +242,29 @@ def send_problem_notifications(now: datetime | None = None) -> dict:
                 pk__in=[p.run.pk for p in candidates]
             )
         }
+        told = _told_by_the_queue()
         due = [
             p
             for p in candidates
             if p.run.pk in locked
             and locked[p.run.pk].notified_at is None
+            and p.source.spider not in told
             and not _recently_notified(p.source.spider, now)
         ]
         if not due:
             return {"notified": [], "skipped": ""}
         labels = ", ".join(p.label for p in due)
-        send_mail(
-            subject=f"[NT] Nuskaitymams reikia dėmesio: {labels}",
-            message=_body(due),
-            from_email=FROM_EMAIL,
-            recipient_list=channels.email_recipients(),
-        )
+        results = channels.send(f"[NT] Nuskaitymams reikia dėmesio: {labels}", _body(due))
+        failed = {name: answer for name, answer in results.items() if answer != "sent"}
+        if failed:
+            logger.warning("Scan problem message not delivered everywhere: %s", failed)
+        if "sent" not in results.values():
+            return {"notified": [], "skipped": "", "channels": results}
+        spiders = [p.source.spider for p in due]
         ScrapeRun.objects.filter(pk__in=[p.run.pk for p in due]).update(notified_at=now)
-    spiders = [p.source.spider for p in due]
-    logger.info("E-mailed scan problems for %s", ", ".join(spiders))
-    return {"notified": spiders, "skipped": ""}
+        # The owner now knows: keep the queue from sending the same news on its next refresh.
+        AttentionItem.objects.filter(
+            spider__in=spiders, status=AttentionItem.Status.OPEN, notified_at__isnull=True
+        ).exclude(kind=AttentionItem.Kind.MASS_MISS).update(notified_at=now)
+    logger.info("Messaged scan problems for %s", ", ".join(spiders))
+    return {"notified": spiders, "skipped": "", "channels": results}
