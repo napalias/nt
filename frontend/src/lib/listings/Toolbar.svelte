@@ -118,8 +118,9 @@
 	// The plot block is closed until asked for, and open from the start (or when a link or a saved
 	// filter sets one) while a land or utility filter is on, so a narrowed list never hides why.
 	const plotCount = $derived((form.land.length > 0 ? 1 : 0) + (form.utilities.length > 0 ? 1 : 0));
-	let plotOpen = $state(false);
-	$effect.pre(() => {
+	const opened = parseFilters($page.url.searchParams);
+	let plotOpen = $state(opened.land.length > 0 || opened.utilities.length > 0);
+	$effect(() => {
 		if (plotCount > 0) plotOpen = true;
 	});
 
@@ -210,7 +211,7 @@
 			bind:value={form.maxDistKm}
 		/>
 		<Select
-			aria-label="Eigos etapas"
+			aria-label="Filtruoti pagal eigos etapą"
 			class="w-full sm:w-48"
 			placeholder="Eigos etapas"
 			options={stageOptions}
