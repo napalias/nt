@@ -3,9 +3,10 @@ on a card, the viewing and reminder dates, and the strip of what is coming up. T
 stages, so each test sets what it needs through the API and puts it back afterwards."""
 
 import re
+import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
-from support import PHONE, E2ETestCase, expect
+from support import BASE, PHONE, E2ETestCase, expect
 
 STRIP = "Artimiausios apžiūros ir priminimai"
 
@@ -16,6 +17,12 @@ def vilnius_ish_today() -> date:
 
 
 class ProgressPage(E2ETestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        # The dev server compiles /progress on its first request, and support.py's warm-up does
+        # not list it: on a busy machine that first compile outlasted the 20 s assertion wait.
+        urllib.request.urlopen(f"{BASE}/progress", timeout=120).read()
+
     def stage_cleanup(self, listing: int) -> None:
         """Undo, at the end of a test, the stage and dates a property was given."""
         self.addCleanup(self.api.mark, listing, stage=None, viewing_at=None, remind_at=None)
