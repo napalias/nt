@@ -146,6 +146,20 @@ FEED_PAGE_SIZE = 30
 FEED_MAX_PAGE_SIZE = 200
 FEED_MAP_MAX_POINTS = 2000
 
+# --- Market context and similar ads (apps/personal/market.py) ---
+# "Similar" to an ad: same property and listing type, active, one row per property, within
+# MARKET_RADIUS_M of the ad, and a size within plus or minus MARKET_SIZE_TOLERANCE_PCT of its
+# size (living area for everything but plots, plot size for plots). Fewer than
+# MARKET_MIN_SAMPLE such ads: no verdict, only the count. The verdict reads "about the same"
+# while the ad's price per size is within MARKET_VERDICT_BAND_PCT of the comparables' median.
+MARKET_RADIUS_M = 10_000
+MARKET_SIZE_TOLERANCE_PCT = 30
+MARKET_MIN_SAMPLE = 5
+MARKET_VERDICT_BAND_PCT = 10
+# Similar-ads endpoint: rows when `limit` is not given, and the most it will return.
+MARKET_SIMILAR_DEFAULT_LIMIT = 6
+MARKET_SIMILAR_MAX_LIMIT = 20
+
 # --- Listing lifecycle (apps/listings/lifecycle.py): price history, removed ads ---
 # Complete, healthy scans in a row that must miss an ad before it is marked inactive.
 INACTIVE_AFTER_MISSED_SCANS = env.int("INACTIVE_AFTER_MISSED_SCANS", default=3)
