@@ -303,7 +303,8 @@ URL = "https://www.skelbiu.lt/paieska/namai-kretingoje/"
 
 
 def _middleware():
-    crawler = get_crawler()
+    # "noop": the default handler would open a real needs-attention item in the database.
+    crawler = get_crawler(settings_dict={"CAPTCHA_HANDLER": "noop"})
     crawler.stats.open_spider()
     return BlockDetectionMiddleware.from_crawler(crawler), crawler.stats
 
