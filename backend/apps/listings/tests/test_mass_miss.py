@@ -213,7 +213,7 @@ class TestWhatToDo:
         assert HOUSE_URL in steps
         assert f"{command} --dry-run" in steps
         assert "be --dry-run" in steps
-        assert "„Išspręsta“" in steps
+        assert "„Sutvarkyta, tęsti skenavimą“" in steps
 
     def test_the_api_shows_the_same_steps(self, client):
         _old_ads(4)
