@@ -28,6 +28,7 @@ from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
 
+from apps.listings.blocks import LABELS as BLOCK_KIND_LABELS
 from apps.listings.blocks import BlockKind
 from apps.listings.models import ScrapeRun
 from apps.listings.sources import SOURCES, Source
@@ -50,31 +51,42 @@ NOTIFY_KINDS = frozenset(
     {ProblemKind.NEEDS_HUMAN, ProblemKind.BLOCKED, ProblemKind.FAILED, ProblemKind.EMPTY_TWICE}
 )
 
-# What a person does about each block kind. Spelled for the principal, not for code.
+# What a person does about each block kind. Spelled for the principal, not for code, in
+# Lithuanian like the rest of the UI. Commands, paths and URLs stay verbatim.
 BLOCK_ACTIONS: dict[BlockKind, str] = {
     BlockKind.CAPTCHA: (
-        "Solve the captcha in a browser (a human-assisted session), then run the scan again."
+        "Išspręskite captcha naršyklėje (sesija su žmogaus pagalba), tada paleiskite "
+        "nuskaitymą iš naujo."
     ),
     BlockKind.CHALLENGE: (
-        "The site shows a bot check (Cloudflare or similar): pass it once in a browser; if it "
-        "keeps coming back, change the source's fetch mode in the registry."
+        "Svetainė rodo roboto patikrą (Cloudflare ar panašią): vieną kartą ją praeikite "
+        "naršyklėje; jei ji vis grįžta, pakeiskite šaltinio gavimo režimą registre."
     ),
     BlockKind.LOGIN: (
-        "The site asks you to log in: check in a browser whether these pages need an account. "
-        "We store no credentials, so park the source if they do."
+        "Svetainė prašo prisijungti: naršyklėje patikrinkite, ar šiems puslapiams reikia "
+        "paskyros. Prisijungimo duomenų nesaugome, todėl jei reikia, šaltinį sustabdykite."
     ),
     BlockKind.ROBOTS: (
-        "robots.txt forbids the start URL: pause the source or point it at an allowed URL in "
-        "the registry (apps/listings/sources.py)."
+        "robots.txt draudžia pradinį URL: sustabdykite šaltinį arba registre "
+        "(apps/listings/sources.py) nurodykite leidžiamą URL."
     ),
     BlockKind.FORBIDDEN: (
-        "The site answers 403: open the start URL in a browser; if it works there, slow the "
-        "source down or change its fetch mode."
+        "Svetainė atsako 403: atidarykite pradinį URL naršyklėje; jei ten veikia, sulėtinkite "
+        "šaltinį arba pakeiskite jo gavimo režimą."
     ),
     BlockKind.RATE_LIMITED: (
-        "The site answers 429 (too many requests): raise the source's delay in the registry "
-        "and wait a day."
+        "Svetainė atsako 429 (per daug užklausų): registre padidinkite šaltinio pauzę ir "
+        "palaukite parą."
     ),
+}
+
+# The problem kind in words, for the e-mail body (the API keeps the English enum value).
+PROBLEM_LABELS: dict[ProblemKind, str] = {
+    ProblemKind.NEEDS_HUMAN: "reikia žmogaus",
+    ProblemKind.BLOCKED: "užblokuota",
+    ProblemKind.FAILED: "nepavyko",
+    ProblemKind.EMPTY_TWICE: "du kartus iš eilės nieko nerasta",
+    ProblemKind.PARTIAL: "iš dalies",
 }
 
 
@@ -101,25 +113,28 @@ class Problem:
         if self.run.block_kind:
             return BLOCK_ACTIONS[BlockKind(self.run.block_kind)]
         if self.kind == ProblemKind.NEEDS_HUMAN:
-            return "The spider is waiting for a person: open /scans and follow the run's log."
+            return "Nuskaitymas laukia žmogaus: atidarykite /scans ir sekite paleidimo žurnalą."
         if self.kind == ProblemKind.FAILED:
-            reason = self.run.finish_reason or "no reason recorded"
+            reason = self.run.finish_reason or "priežastis neužfiksuota"
             return (
-                f"The crawl failed ({reason}): read the log tail on the run, fix the spider "
-                "or its start URL, then run it again."
+                f"Nuskaitymas nepavyko ({reason}): perskaitykite paleidimo žurnalo pabaigą, "
+                "pataisykite nuskaitytuvą ar jo pradinį URL ir paleiskite iš naujo."
             )
         if self.kind == ProblemKind.EMPTY_TWICE:
             return (
-                "Two runs in a row saved nothing: open the start URL in a browser and check "
-                f"the spider's selectors (pnpm inspect {self.source.spider})."
+                "Du paleidimai iš eilės nieko neišsaugojo: naršyklėje atidarykite pradinį URL "
+                f"ir patikrinkite nuskaitytuvo selektorius (pnpm inspect {self.source.spider})."
             )
         if self.kind == ProblemKind.PARTIAL:
             return (
-                "Some pages failed or many items were dropped: check the run's errors and "
-                "drop reasons."
+                "Kai kurie puslapiai nepavyko arba daug įrašų atmesta: peržiūrėkite paleidimo "
+                "klaidas ir atmetimo priežastis."
             )
         # BLOCKED always carries a block kind (summarize_stats); this is an old row.
-        return "The site blocked the crawl: open the start URL in a browser to see why."
+        return (
+            "Svetainė užblokavo nuskaitymą: naršyklėje atidarykite pradinį URL ir "
+            "pažiūrėkite kodėl."
+        )
 
 
 def _problem_of(latest: ScrapeRun, previous: ScrapeRun | None) -> ProblemKind | None:
@@ -165,19 +180,22 @@ def _recently_notified(spider: str, now: datetime) -> bool:
 
 
 def _body(problems: list[Problem]) -> str:
-    lines = ["These scans need attention:", ""]
+    lines = ["Šiems nuskaitymams reikia dėmesio:", ""]
     for p in problems:
         run = p.run
-        detail = run.status + (f", {run.block_kind}" if run.block_kind else "")
+        detail = run.get_status_display()
+        if run.block_kind:
+            detail += f", {BLOCK_KIND_LABELS[BlockKind(run.block_kind)]}"
         lines += [
-            f"{p.label} ({p.source.spider}): {p.kind.value.replace('_', ' ')} [{detail}]",
-            f"  Last run: {timezone.localtime(run.started_at):%Y-%m-%d %H:%M} ({run.trigger})",
+            f"{p.label} ({p.source.spider}): {PROBLEM_LABELS[p.kind]} [{detail}]",
+            f"  Paskutinis paleidimas: {timezone.localtime(run.started_at):%Y-%m-%d %H:%M} "
+            f"({run.get_trigger_display().lower()})",
         ]
         if run.start_url:
-            lines.append(f"  Start URL: {run.start_url}")
-        lines += [f"  What to do: {p.what_to_do}", ""]
-    lines.append("Run details and log tails: the /scans page. Each source is e-mailed at most")
-    lines.append("once a day.")
+            lines.append(f"  Pradinis URL: {run.start_url}")
+        lines += [f"  Ką daryti: {p.what_to_do}", ""]
+    lines.append("Paleidimų informacija ir žurnalų pabaigos: puslapyje /scans. Kiekvienas šaltinis")
+    lines.append("siunčiamas ne dažniau kaip kartą per parą.")
     return "\n".join(lines)
 
 
@@ -211,7 +229,7 @@ def send_problem_notifications(now: datetime | None = None) -> dict:
             return {"notified": [], "skipped": ""}
         labels = ", ".join(p.label for p in due)
         send_mail(
-            subject=f"[NT] Scans need attention: {labels}",
+            subject=f"[NT] Nuskaitymams reikia dėmesio: {labels}",
             message=_body(due),
             from_email=FROM_EMAIL,
             recipient_list=[settings.NOTIFY_EMAIL],

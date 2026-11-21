@@ -110,14 +110,44 @@ class TestFields:
         log = f"INFO: start\nERROR: Spider error processing page, call {PHONE}\nINFO: closed"
         _run(FAILED, finish_reason="exit 1", errors=1, log_tail=log + "x" * 500)
         error = health.refresh_state("domoplius").last_error
-        assert error.startswith("failed, exit 1 (saved 0, dropped 0, errors 1)")
+        assert error.startswith("Nepavyko, exit 1 (išsaugota 0, atmesta 0, klaidų 1)")
         assert "Spider error processing page" in error
         assert PHONE not in error
         assert len(error) <= 200
 
+    def test_last_error_of_a_failed_run_is_lithuanian_and_fits(self) -> None:
+        log = "INFO: start\nERROR: Spider error processing page\nINFO: closed\n" + "x" * 500
+        _run(FAILED, finish_reason="exit 1", errors=2, items_saved=5, items_dropped=1, log_tail=log)
+        error = health.refresh_state("domoplius").last_error
+        assert error.startswith("Nepavyko, exit 1 (išsaugota 5, atmesta 1, klaidų 2)")
+        for english in ("failed", "saved", "dropped", "errors", "needs a person"):
+            assert english not in error.split("|")[0]
+        assert len(error) <= health.LAST_ERROR_CHARS == 200
+
+    def test_longest_last_error_still_fits_with_every_part_in_it(self) -> None:
+        big = 2_147_483_647  # a PositiveIntegerField at its maximum (PostgreSQL integer)
+        run = _run(
+            BLOCKED,
+            finish_reason="r" * 64,
+            block_kind="login",
+            needs_human=True,
+            items_saved=big,
+            items_dropped=big,
+            errors=big,
+            log_tail="ERROR: " + "e" * 400,
+        )
+        error = health.short_error(run)
+        head = error.split(" | ")[0]
+        assert head == (
+            f"Užblokuota, {'r' * 64}, Reikia prisijungti, reikia žmogaus "
+            f"(išsaugota {big}, atmesta {big}, klaidų {big})"
+        )
+        assert len(error) == 200  # only the log line is cut
+
     def test_last_error_names_the_block(self) -> None:
         _run(BLOCKED, block_kind="forbidden")
-        assert health.refresh_state("domoplius").last_error.startswith("blocked, forbidden")
+        error = health.refresh_state("domoplius").last_error
+        assert error.startswith("Užblokuota, Draudžiama (403)")
 
     def test_ok_run_clears_the_last_error(self) -> None:
         _health_after(FAILED)
@@ -254,7 +284,7 @@ class TestHealthAPI:
         row = self._rows()["domoplius"]
         assert row["health"] == "degraded"
         assert row["consecutive_failures"] == 1
-        assert row["last_error"].startswith("failed, timeout")
+        assert row["last_error"].startswith("Nepavyko, timeout")
         assert row["backoff_until"] is not None
         assert row["next_retry_at"] == row["backoff_until"]
 

@@ -83,17 +83,22 @@ def health_of(latest: str | None, previous: str | None, failures: int, paused: b
 
 
 def short_error(run: ScrapeRun) -> str:
-    """One line on what went wrong in a run, for the dashboard: status, reason, block kind,
-    counts and the last ERROR line of its log. Contact data scrubbed, at most 200 chars."""
-    parts = [run.status]
+    """One line on what went wrong in a run, for the dashboard (Lithuanian): status, reason,
+    block kind, counts and the last ERROR line of its log. Contact data scrubbed, at most
+    200 chars."""
+    # Lithuanian, like the page. The finish reason is a Scrapy/exit code and the log line is
+    # the crawl's own English; both stay as recorded. The fixed part (status, reason, block,
+    # counts) is at most about 180 characters even with 64-character reasons, so only the
+    # log line is ever cut.
+    parts = [run.get_status_display()]
     if run.finish_reason and run.finish_reason != "finished":
         parts.append(run.finish_reason)
     if run.block_kind:
-        parts.append(run.block_kind)
+        parts.append(run.get_block_kind_display())
     if run.needs_human:
-        parts.append("needs a person")
+        parts.append("reikia žmogaus")
     head = ", ".join(parts)
-    counts = f"saved {run.items_saved}, dropped {run.items_dropped}, errors {run.errors}"
+    counts = f"išsaugota {run.items_saved}, atmesta {run.items_dropped}, klaidų {run.errors}"
     error_lines = [line for line in run.log_tail.splitlines() if "ERROR" in line]
     detail = f" | {error_lines[-1].strip()}" if error_lines else ""
     return scrub_text(f"{head} ({counts}){detail}")[:LAST_ERROR_CHARS]

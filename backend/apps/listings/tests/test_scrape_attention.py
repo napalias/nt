@@ -52,14 +52,14 @@ class TestOpenProblems:
         problem = _by_spider()["aruodas"]
         assert problem.kind == ProblemKind.NEEDS_HUMAN
         assert problem.label == "Aruodas.lt"  # registry label
-        assert "solve the captcha in a browser" in problem.what_to_do.lower()
+        assert "išspręskite captcha naršyklėje" in problem.what_to_do.lower()
         assert problem.notifies is True
 
     def test_blocked_without_a_human_step(self):
         _run("domoplius", 1, S.BLOCKED, block_kind=BlockKind.RATE_LIMITED)
         problem = _by_spider()["domoplius"]
         assert problem.kind == ProblemKind.BLOCKED
-        assert "delay" in problem.what_to_do.lower()
+        assert "pauz" in problem.what_to_do.lower()
 
     def test_failed(self):
         _run("domoplius", 1, S.FAILED, finish_reason="timeout")
@@ -109,8 +109,8 @@ class TestOpenProblems:
         ("kind", "phrase"),
         [
             (BlockKind.CAPTCHA, "captcha"),
-            (BlockKind.CHALLENGE, "bot check"),
-            (BlockKind.LOGIN, "log"),
+            (BlockKind.CHALLENGE, "roboto patikr"),
+            (BlockKind.LOGIN, "prisijungti"),
             (BlockKind.ROBOTS, "robots.txt"),
             (BlockKind.FORBIDDEN, "403"),
             (BlockKind.RATE_LIMITED, "429"),
@@ -130,9 +130,13 @@ class TestNotifications:
         assert len(mailoutbox) == 1
         mail = mailoutbox[0]
         assert mail.to == [settings.NOTIFY_EMAIL]
-        assert "Aruodas.lt" in mail.subject
-        assert "Domoplius.lt" in mail.body
-        assert "solve the captcha in a browser" in mail.body.lower()
+        assert mail.subject == "[NT] Nuskaitymams reikia dėmesio: Aruodas.lt, Domoplius.lt"
+        assert mail.body.startswith("Šiems nuskaitymams reikia dėmesio:")
+        assert "Domoplius.lt (domoplius): nepavyko [Nepavyko]" in mail.body
+        assert "Aruodas.lt (aruodas): reikia žmogaus [Užblokuota, Captcha]" in mail.body
+        assert "Ką daryti:" in mail.body
+        assert "puslapyje /scans" in mail.body
+        assert "išspręskite captcha naršyklėje" in mail.body.lower()
         assert ScrapeRun.objects.filter(notified_at__isnull=False).count() == 2
 
     def test_same_problem_is_not_mailed_twice(self, mailoutbox):
@@ -209,10 +213,23 @@ class TestAttentionApi:
         assert row["label"] == "Aruodas.lt"
         assert row["problem"] == "needs_human"
         assert row["severity"] == "error"
-        assert "solve the captcha in a browser" in row["what_to_do"].lower()
+        assert "išspręskite captcha naršyklėje" in row["what_to_do"].lower()
         assert row["run"]["block_kind"] == "captcha"
         assert row["run"]["needs_human"] is True
         assert row["notified_at"] is None
+
+    def test_what_to_do_is_lithuanian_for_a_failed_and_a_blocked_run(self):
+        _run("domoplius", 1, S.FAILED, finish_reason="exit 1")
+        _run("aruodas", 1, S.BLOCKED, block_kind=BlockKind.FORBIDDEN)
+        rows = {r["spider"]: r for r in Client().get("/api/scrapes/attention").json()}
+        failed, blocked = rows["domoplius"]["what_to_do"], rows["aruodas"]["what_to_do"]
+        assert failed.startswith("Nuskaitymas nepavyko (exit 1): ")
+        assert "paleiskite iš naujo" in failed
+        assert blocked.startswith("Svetainė atsako 403: ")
+        assert "pradinį URL" in blocked
+        for text in (failed, blocked):  # no English left over
+            assert "the " not in text.lower()
+            assert "crawl" not in text.lower()
 
     def test_partial_is_a_warning(self):
         _run("domoplius", 1, S.PARTIAL)
@@ -245,6 +262,25 @@ class TestRunsApi:
         assert row["block_kind"] == ""
         assert row["needs_human"] is False
         assert "log_tail" not in row  # the list stays light; the detail has it
+
+    def test_runs_carry_property_type_attempt_and_retry_of(self, django_assert_num_queries):
+        first = _run("domoplius", 10, S.FAILED, property_type="butas")
+        retry = _run("domoplius", 1, S.OK, property_type="butas", attempt=2, retry_of=first)
+        with django_assert_num_queries(1):  # retry_of reads the column, not the related row
+            rows = {r["id"]: r for r in Client().get("/api/scrapes/runs").json()}
+        assert rows[first.id]["property_type"] == "butas"
+        assert rows[first.id]["attempt"] == 1
+        assert rows[first.id]["retry_of"] is None
+        assert rows[retry.id]["attempt"] == 2
+        assert rows[retry.id]["retry_of"] == first.id
+
+    def test_run_detail_and_attention_run_carry_them_too(self):
+        first = _run("domoplius", 10, S.FAILED)
+        retry = _run("domoplius", 1, S.FAILED, attempt=2, retry_of=first)
+        detail = Client().get(f"/api/scrapes/runs/{retry.id}").json()
+        assert (detail["attempt"], detail["retry_of"]) == (2, first.id)
+        row = Client().get("/api/scrapes/attention").json()[0]
+        assert row["run"]["retry_of"] == first.id
 
     def test_run_detail_has_the_log_tail(self):
         run = _run("domoplius", 1, S.OK, log_tail="INFO: Spider closed (finished)")
