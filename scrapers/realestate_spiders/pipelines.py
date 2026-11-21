@@ -18,6 +18,7 @@ from apps.listings import normalize, store  # noqa: E402
 from apps.listings.scrape_runs import RUN_ID_SETTING, SCREENED_STAT  # noqa: E402
 from apps.listings.scrub import scrub_raw_data, scrub_text  # noqa: E402
 from apps.listings.sources import get_source  # noqa: E402
+from apps.listings.textnorm import fold  # noqa: E402
 from django.conf import settings  # noqa: E402
 from django.contrib.gis.geos import Point  # noqa: E402
 from django.db import connections  # noqa: E402
@@ -389,26 +390,70 @@ class GeocodePipeline:
             item["location_precision"] = hit.precision
             logger.debug(
                 "Geocoded '%s' via '%s' → (%s, %s)%s",
-                address, hit.query, hit.lat, hit.lng, " [cache]" if hit.from_cache else "",
+                address,
+                hit.query,
+                hit.lat,
+                hit.lng,
+                " [cache]" if hit.from_cache else "",
             )
             return item
 
         self._apply_fallback(item)
         return item
 
+    # Municipalities as portals write them, in the genitive ("Kretingos r. sav.", "Kretingos
+    # m."), folded, with the CITY_FALLBACK key of their centre.
+    MUNICIPALITY_GENITIVES = {
+        "kretingos": "kretinga",
+        "palangos": "palanga",
+        "klaipedos": "klaipeda",
+        "skuodo": "skuodas",
+        "plunges": "plunge",
+        "telsiu": "telsiai",
+        "mazeikiu": "mazeikiai",
+        "taurages": "taurage",
+        "siauliu": "siauliai",
+        "radviliskio": "radviliskis",
+        "raseiniu": "raseiniai",
+        "kedainiu": "kedainiai",
+        "panevezio": "panevezys",
+        "birzu": "birzai",
+        "kauno": "kaunas",
+        "jonavos": "jonava",
+        "ukmerges": "ukmerge",
+        "utenos": "utena",
+        "visagino": "visaginas",
+        "vilniaus": "vilnius",
+        "alytaus": "alytus",
+        "marijampoles": "marijampole",
+    }
+    # A genitive counts only right before a municipality word ("m.", "r.", "raj.", "miesto"),
+    # so a street named after a town ("Vilniaus g.") never moves an ad to that town.
+    MUNICIPALITY_RE = re.compile(r"\b([a-z]+)\s+(?:m\.|r\.|raj\w*|miest\w*)")
+
     def _apply_fallback(self, item: ListingItem) -> None:
         city = (item.get("city") or "").lower()
         address = (item.get("address") or "").lower()
         for name, (lat, lng) in self.CITY_FALLBACK.items():
             if name in city or name in address:
-                item["latitude"] = lat
-                item["longitude"] = lng
-                item["location_precision"] = "city"
-                logger.info("Fallback geocode: %s → %s center", item.get("city"), name)
+                self._set_fallback(item, name, lat, lng)
                 return
-        raise DropItem(
-            f"Cannot geocode and no fallback for: {item.get('address')}"
-        )
+        # No place named in the nominative: fall back to the centre of the municipality the
+        # address names. Further off than a town centre, but the row is flagged "city" (shown
+        # as approximate) and regeocode_listings asks again once the geocoder answers.
+        for genitive in self.MUNICIPALITY_RE.findall(fold(f"{address}, {city}")):
+            name = self.MUNICIPALITY_GENITIVES.get(genitive)
+            if name is not None:
+                self._set_fallback(item, name, *self.CITY_FALLBACK[name])
+                return
+        raise DropItem(f"Cannot geocode and no fallback for: {item.get('address')}")
+
+    @staticmethod
+    def _set_fallback(item: ListingItem, name: str, lat: float, lng: float) -> None:
+        item["latitude"] = lat
+        item["longitude"] = lng
+        item["location_precision"] = "city"
+        logger.info("Fallback geocode: %s → %s center", item.get("address"), name)
 
 
 class DjangoWritePipeline:

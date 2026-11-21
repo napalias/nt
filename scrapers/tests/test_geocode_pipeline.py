@@ -111,6 +111,26 @@ class GeocodePipelineTest(unittest.TestCase):
         self.assertEqual(out["location_precision"], "city")
         self.assertEqual((out["latitude"], out["longitude"]), (55.8835, 21.2420))
 
+    def test_an_outage_falls_back_to_the_municipality_named_in_the_genitive(self):
+        # realu and the agencies write "Kretingos m." and give no separate city.
+        cases = (
+            "Kretingos m., Kretingos r. sav.",
+            "Darbėnų mstl., Kretingos r. sav.",
+            "Kiauleikių k., Kretingos rajono sav.",
+        )
+        for address in cases:
+            with self.subTest(address=address):
+                item = make_item(address=address, city="")
+                with patch(GEOCODE, side_effect=GeocoderUnavailable("down")):
+                    out = run(self.pipeline, item)
+                self.assertEqual(out["location_precision"], "city")
+                self.assertEqual((out["latitude"], out["longitude"]), (55.8835, 21.2420))
+
+    def test_a_street_named_after_a_town_is_no_fallback(self):
+        item = make_item(address="Nežinomas kaimas, Vilniaus g. 5", city="")
+        with patch(GEOCODE, side_effect=GeocoderUnavailable("down")), self.assertRaises(DropItem):
+            run(self.pipeline, item)
+
     def test_unknown_place_without_a_fallback_is_dropped(self):
         for result in ({"return_value": None}, {"side_effect": GeocoderUnavailable("down")}):
             with self.subTest(result=result):
