@@ -7,7 +7,7 @@ import re
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
-from support import BASE, PHONE, E2ETestCase, expect
+from support import BASE, PHONE, E2ETestCase, api, expect
 
 PLOT = "Sklypas Jakubavų kaime"  # reserved, house plot, electricity, one change-log row
 KURMAICIAI = "Namas Kurmaičiuose, Sodų g. 9"  # two change-log rows (area, photo count)
@@ -28,7 +28,7 @@ class AdPageCase(E2ETestCase):
     def setUpClass(cls) -> None:
         # The dev server compiles the ad page on its first request, and support.py's warm-up
         # does not list it: that first compile can outlast the 20 s assertion wait.
-        urllib.request.urlopen(f"{BASE}/listings/1", timeout=120).read()
+        urllib.request.urlopen(f"{BASE}/listings/{api.listing_id(FARM)}", timeout=120).read()
 
     def open_ad(self, title_part: str) -> int:
         listing = self.api.listing_id(title_part)
@@ -69,7 +69,7 @@ class AdPage(AdPageCase):
 
     def test_price_cuts_are_a_quiet_line_under_the_price(self):
         self.open_ad(VILNIAUS)
-        cuts = self.card().get_by_text(re.compile(r"^Kaina mažinta 1 kartą, −7,4 %"))
+        cuts = self.card().get_by_text(re.compile(r"^Kaina mažinta 1 kartą, −7,4\s%"))
         expect(cuts).to_have_count(1)
         # An ad whose price never fell says nothing of the kind.
         self.open_ad(KURMAICIAI)

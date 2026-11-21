@@ -20,7 +20,7 @@
 		if (daysOnMarket > 0) out.push(`Skelbiama ${formatNumber(daysOnMarket)} d.`);
 		if (priceDropCount > 0) {
 			const times = plural(priceDropCount, 'kartą', 'kartus', 'kartų');
-			const total = priceDropTotalPct ? `, −${formatNumber(priceDropTotalPct)} %` : '';
+			const total = priceDropTotalPct ? `, −${formatNumber(priceDropTotalPct)}\u00a0%` : '';
 			out.push(`Kaina mažinta ${priceDropCount} ${times}${total}`);
 		}
 		return out;
@@ -28,5 +28,7 @@
 </script>
 
 {#if lines.length}
-	<p class="text-sm tabular-nums text-ink-muted">{lines.join(' · ')}</p>
+	<div class="flex flex-col text-sm tabular-nums text-ink-muted">
+		{#each lines as line (line)}<p>{line}</p>{/each}
+	</div>
 {/if}
