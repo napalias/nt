@@ -1,0 +1,165 @@
+/**
+ * Plain-Lithuanian reading of the matcher's score breakdown (`DedupPair.signals`,
+ * `ListingCluster.signals`; written by `fuzzy.PairScore.as_dict()` in the backend).
+ *
+ * The owner never sees raw scores: "adresas sutampa, kaina skiriasi 12 %, nuotraukos
+ * nesutampa". The input is untyped JSON from the API, so every read is defensive: a missing
+ * or odd field just leaves that signal out.
+ */
+import type { DedupVerdict } from '$lib/api/dedup';
+
+type Json = Record<string, unknown>;
+
+const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/** "12 %" from a 0..1 relative difference; "1 %" at least, so "skiriasi 0 %" never appears. */
+const percent = (diff: number) => `${Math.max(1, Math.round(diff * 100))} %`;
+
+/** Differences up to this share are called "the same" in words. */
+const SAME_WITHIN = 0.02;
+
+export interface Reasons {
+	/** What agrees, in the order the owner cares about (address first). */
+	agree: string[];
+	/** What disagrees or could not be compared. */
+	differ: string[];
+	/** Hard reasons the matcher gave for "different" (Lithuanian labels from the server). */
+	vetoes: string[];
+}
+
+function addressText(signal: Json): { agree: boolean; text: string } | null {
+	switch (signal.match) {
+		case 'full':
+			return { agree: true, text: 'adresas sutampa' };
+		case 'street':
+			return { agree: true, text: 'gatvė ta pati, bet namo numeris nesutampa arba nenurodytas' };
+		case 'settlement':
+			return { agree: true, text: 'sutampa tik gyvenvietė' };
+		case 'settlement_differs':
+			return { agree: false, text: 'gyvenvietės skiriasi' };
+		case 'street_differs':
+			return { agree: false, text: 'gatvės skiriasi' };
+		default:
+			return null;
+	}
+}
+
+function ratioText(
+	signal: Json,
+	same: string,
+	differs: (percent: string) => string
+): { agree: boolean; text: string } | null {
+	const diff = num(signal.diff);
+	if (diff === null) return null;
+	return diff <= SAME_WITHIN ? { agree: true, text: same } : { agree: false, text: differs(percent(diff)) };
+}
+
+/** Split a pair's or a group's signals into what agrees and what differs. */
+export function readReasons(signals: unknown): Reasons {
+	const out: Reasons = { agree: [], differ: [], vetoes: [] };
+	if (!isObject(signals)) return out;
+
+	if (Array.isArray(signals.vetoes)) {
+		for (const veto of signals.vetoes) {
+			if (isObject(veto) && typeof veto.label === 'string' && veto.label) out.vetoes.push(veto.label);
+		}
+	}
+
+	const parts = isObject(signals.signals) ? signals.signals : {};
+	// A manual verdict stores no breakdown: say nothing rather than "could not compare".
+	if (Object.keys(parts).length === 0) return out;
+	// With a hard veto the veto is the reason; the partial matches would only muddy it.
+	if (out.vetoes.length) return out;
+	const put = (item: { agree: boolean; text: string } | null) => {
+		if (item) (item.agree ? out.agree : out.differ).push(item.text);
+	};
+	const part = (key: string): Json | null => (isObject(parts[key]) ? (parts[key] as Json) : null);
+
+	const cadastral = part('cadastral');
+	if (cadastral) out.agree.push('kadastro numeris sutampa');
+
+	const address = part('address');
+	if (address) put(addressText(address));
+	else out.differ.push('adreso palyginti nepavyko');
+
+	const distance = part('distance');
+	const meters = distance ? num(distance.meters) : null;
+	if (meters !== null) {
+		put(
+			meters <= 50
+				? { agree: true, text: 'taškai žemėlapyje sutampa' }
+				: { agree: meters <= 250, text: `taškai žemėlapyje ${Math.round(meters)} m vienas nuo kito` }
+		);
+	}
+
+	const photo = part('photo');
+	if (photo) {
+		const matches = num(photo.matches) ?? 0;
+		put(
+			matches > 0
+				? { agree: true, text: matches === 1 ? 'viena nuotrauka sutampa' : `${matches} nuotraukos sutampa` }
+				: { agree: false, text: 'nuotraukos nesutampa' }
+		);
+	}
+
+	const price = part('price');
+	if (price) put(ratioText(price, 'kaina ta pati', (p) => `kaina skiriasi ${p}`));
+	const area = part('area');
+	if (area) put(ratioText(area, 'plotas toks pats', (p) => `plotas skiriasi ${p}`));
+	const plot = part('plot');
+	if (plot) put(ratioText(plot, 'sklypo dydis toks pats', (p) => `sklypo dydis skiriasi ${p}`));
+
+	const rooms = part('rooms');
+	if (rooms) {
+		const a = num(rooms.a);
+		const b = num(rooms.b);
+		if (a !== null && b !== null) {
+			put(a === b ? { agree: true, text: 'kambarių skaičius toks pats' } : { agree: false, text: `kambarių ${a} ir ${b}` });
+		}
+	}
+	const year = part('year');
+	if (year) {
+		const a = num(year.a);
+		const b = num(year.b);
+		if (a !== null && b !== null) {
+			put(a === b ? { agree: true, text: 'statybos metai tokie patys' } : { agree: false, text: `statybos metai ${a} ir ${b}` });
+		}
+	}
+	return out;
+}
+
+const sentence = (parts: string[]) => {
+	const text = parts.join(', ');
+	return text.charAt(0).toUpperCase() + text.slice(1);
+};
+
+/**
+ * One line for the "why unsure" place on a pair, in the order the owner reads it: what agrees,
+ * then what differs. Falls back to a plain sentence when the matcher left nothing to quote.
+ */
+export function hesitationLine(signals: unknown): string {
+	const { agree, differ, vetoes } = readReasons(signals);
+	const parts = [...agree, ...differ];
+	if (vetoes.length) parts.push(...vetoes.map((v) => v.toLowerCase()));
+	return parts.length ? `${sentence(parts)}.` : 'Automatinis palyginimas neturėjo pakankamai požymių nuspręsti.';
+}
+
+/** The same breakdown for a decided pair or a group: what the matcher saw when it decided. */
+export function evidenceLine(signals: unknown): string {
+	const { agree, differ, vetoes } = readReasons(signals);
+	const parts = [...agree, ...differ, ...vetoes.map((v) => v.toLowerCase())];
+	return parts.length ? `${sentence(parts)}.` : '';
+}
+
+export const decisionLabel = (decision: string): string =>
+	decision === 'same' ? 'Tas pats objektas' : decision === 'different' ? 'Skirtingi objektai' : 'Neaišku';
+
+export const verdictLabel = (decision: DedupVerdict): string => decisionLabel(decision);
+
+export const decidedByLabel = (by: string): string =>
+	by === 'manual' ? 'Jūs' : by === 'ai' ? 'AI' : 'automatinis palyginimas';
+
+/** Cluster `method` uses the same three values as `decided_by`. */
+export const methodLabel = (method: string): string =>
+	method === 'manual' ? 'Nustatyta jūsų' : method === 'ai' ? 'Nustatė AI' : 'Nustatyta automatiškai';
