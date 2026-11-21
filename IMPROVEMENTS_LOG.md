@@ -340,98 +340,134 @@ If I had to pick three for you: 10, 1 and 9, in that order.
 
 ---
 
-## 7. Where the run stopped (21 Nov, 00:55) and how to resume
+## 7. Final summary (21 Nov, 11:40)
 
-**The run is not finished.** It was paused on purpose, at a safe point, for three reasons that
-arrived together: you asked for one agent at a time, the battery fell below your 40% line
-(no new agents), and Docker's engine stopped answering (Docker Desktop is open, `docker info`
-hangs), so no test can run. Nothing was lost: every agent's work is in a commit on its own
-branch, `main` is at its last fully tested commit, and your real database was never touched
-(no migration has been applied to it; the backup from the start is in `backups/`).
+**All 20 items are built and merged into `main`.** 159 commits since the run started, about
+38,000 lines added. On `main` now: 2,016 backend tests and 585 scraper tests pass, lint is
+clean, the frontend type check reports 0 errors and builds. Your real database is migrated
+(backup first, 30 ads before and after, nothing switched off, nothing deleted).
 
-**Final stop, 01:25.** After the first pause you allowed one agent to work, so the four
-screens were written one after another with Docker still down (rows U1 to U4 below: written,
-never run). You then asked for a full stop. At that moment every branch and `main` had no
-uncommitted change. Nothing is running. The table below is the state to resume from.
+**What that does not mean.** Almost everything was proven with tests, saved pages and seeded
+data in a private copy of the app. In real operation I ran exactly one source (realu.lt
+houses, twice, politely). Nothing has yet run on a schedule with the new code. Expect a week
+of small breakages once it does; the new `/scans` page is where you will see them.
 
-### State of every task
+### Your 20 items, honestly
 
-| Task | Items | State | Branch (`worktree-agent-…`) | What is left |
-|---|---|---|---|---|
-| T0 baseline, T1 schema | — | **Merged, tested** | — | — |
-| T8 channels research | 17, 20 | **Merged** | — | Your decisions D3 to D5 |
-| U0 design foundation | 6–15 base | **Merged**, type-check and build pass | — | Dialogs, toasts and menus were never clicked |
-| T13 scrub speed | — | **Merged, tested** (suite: 6 min 19 s → 8 s) | — | — |
-| T2a query helpers | 2, 8, 9, 11 | **Merged, tested** | — | — |
-| T4 geocode cache | 5 | **Merged, tested** | — | Never run against the real Nominatim |
-| T2b feed and personal API | 2, 3, 4, 6–12 (API) | **Merged, tested** (1,161 tests) | — | Only test data, never real data |
-| T3 normalise + price history | 1, 3 | Finished by the agent, **not merged** | `a71f12ee2af9c8b11` | My merge had one import conflict (resolved) and the backend suite passed (1,385), but the scraper suite showed 4 errors I could not read before Docker stopped. I aborted the merge. Redo it and fix those 4 |
-| T11 keyword scoring | 14 | Finished by the agent, **not merged** | `aa0d1804394fa83c0` | Merge, test. Its seed adds 20 rules to every test database: watch for tests that assume none |
-| T7 scan reliability | 16 | Finished by the agent, **not merged** | `ab56c0430381884d2` | Merge, test. Second commit is named "WIP" but is complete |
-| T10 daily digest | 15 | Finished by the agent, **not merged** | `a6172d2b6623ae83e` | One confirming test run (the agent restored files after a mutation check and did not re-run), then merge |
-| T5 removed-ad detection | 4 | Code finished and tested by the agent (116 focused backend tests, 432 scraper tests), **not merged** | `a83a3aa830c76fa74` | Lint, format and the migration check never ran (Docker went down). Run them, then the full suite, review, merge |
-| T6 cross-source dedup | 2 | **Half done** | `a45b2fabe5b9f8a24` | Scoring module tested (77 tests). The matcher, photo hashing, tasks and API are written but have never been run |
-| T14 land-plot targets | (D1) | **Mostly written, partly tested** (the agent reported after the stop) | `ac7de6897f7cd7f22` | Plot targets and spider branches exist for domoplius, realu, capital, meguvosbustas, pamario-nt and alginosnt, from polite live recon (3 to 5 requests per site, no 403s). One scraper run passed (261 tests, including the new plot tests). Never run: the backend registry and ingest tests, the full scraper suite, ruff. Not written: the `SITES.md` section. Note: it changed `Source.target(None)` to return the house target when a source has several |
-| U2 locations + settings | 7, 9 | **Written, never run** (finished after the pause, with Docker down) | `aae966c11631b1a61` | Type check, build, screenshots, then fixes. The agent is least sure of the MapLibre typings in its map component. No click was ever tested |
-| U3 filters + keywords | 11, 14 | **Written, never run** (finished after the pause, with Docker down) | `a2f309d8bd63e57cd` | Type check, build, screenshots, then fixes. The keywords page was written against T11's reported API shapes with hand-written types: swap them for generated ones after T11 merges. It also adds a `TagInput` primitive and touches `lib/ui/index.ts`, `/ui`, `DESIGN.md` and `Icon.svelte`, so expect a small merge conflict |
-| U1 main list page | 2–4, 6, 8–10, 12, 14 | **Written, never run** (9 commits, 13 files; done after the pause, when you allowed one agent to work, with Docker down) | `worktree-u1-listings` (not an `agent-…` name) | Type check, build, screenshots, then fixes. The agent listed 6 places where it expects type errors. No click was ever tested |
-| U4 map page | 13 | **Written, never run** (finished after the pause, with Docker down) | `worktree-u4-map` (not an `agent-…` name) | Type check, build, screenshots, then fixes. The riskiest of the four pages: the agent could not even read the MapLibre typings (no `node_modules` on disk), so it assumed several type names and method signatures. Expect errors in `AdMap.svelte` first |
-| T9 browser sessions, attention queue, CAPTCHA interface | 18, 19, 20 | **Not built** (design settled, nothing written) | `a9732546930e73d75` | Everything. Needs T7 and T10 merged first |
-| U5 health dashboard + attention queue page | 16, 19 | **Never started** | — | Needs T7 and T9 |
-| D1 docs (README, CLAUDE.md, `.env.example`) | — | **Never started** | — | — |
+| # | Item | State | What is not proven |
+|---|---|---|---|
+| 1 | One schema | Done. One normalisation module and one write path for every source | Seen on 31 real realu ads only |
+| 2 | Cross-source dedup | Done. Address, distance, price, area and photo hashes; one card with several source links; `/duplicates` to decide unsure pairs and undo a wrong merge | Merged one seeded pair on its own. Never met a real pair (only one source was scanned). Photo hashing has never fetched a real photo. Without `ANTHROPIC_API_KEY` unsure pairs wait for you |
+| 3 | Price history, "price dropped" | Done. History table on the ad page, badge, sort by biggest drop | Seen with a seeded drop. Real drops need days of scans |
+| 4 | Removed or sold ads | Done. Inactive after 3 complete scans without the ad, never deleted, back on if sighted again | Proven by playing whole crawls in tests. Never on a real schedule. Jammed by the old rows until you act on D7 (the app now tells you). A source whose result list is longer than its page cap never counts misses (skelbiu and alio are the likely ones; nobody has checked) |
+| 5 | Geocode + cache | Done. Cache with a retry of failed rows, off the event loop | Nominatim was never started in this run (it needs about 8 GB), so the live geocoder path ran only in tests. The fallback path ran for real |
+| 6 | "Nepatinka ši vieta" | Done, with undo. Refused for an ad whose place is only known to town level | Click-tested by me |
+| 7 | Radius settings, locations page | Done: default radius, per-location radius, view, edit, switch off, bring back | Address search against a live geocoder not tested |
+| 8 | Hide in disliked radius, "show hidden" | Done | Click-tested |
+| 9 | Distance from home | Done: home point in settings, filter in the list and in saved filters | Seen with a seeded home point |
+| 10 | Seen / unseen, new since last visit | Done | Seen working: ads lost their "Naujas" badge after being on screen |
+| 11 | Saved filters | Done: price, type, plot size, keywords, distance | Create, edit, switch off driven against the real API. "Open the list from a filter" was never clicked |
+| 12 | Favourites and notes | Done | Click-tested |
+| 13 | Map | Done: pins by status, clusters, shaded disliked areas, home point | Seen. Tablet width not looked at |
+| 14 | Keyword scoring | Done: 20 starter rules with Lithuanian word stems, editable, sort by score | Seen on real ads |
+| 15 | Daily digest | Built: e-mail or Telegram from `.env`, status card with preview on the settings page | **Never delivered to a real inbox or chat.** No channel was configured in any test |
+| 16 | Isolation, retries, back-off, timeouts, health page | Done | Retries and catch-up were tested with a mocked crawl. The retry ladder has never run on a live worker |
+| 17 | Official channels | Researched: no feed or API worth using. Saved-search e-mail alerts are the lawful route for aruodas and skelbiu (D4) | Needs two sample e-mails from you |
+| 18 | Persistent browser profile | Built: one profile per source, a browser you open on localhost to log in or pass a check once | **No human has used it.** Only aruodas is wired to it, and aruodas stays off (robots.txt) |
+| 19 | Needs-attention queue | Done: list on `/scans`, count in the header, "fixed, scan again" and "dismiss" | Clicked through. The notification has never reached a real inbox |
+| 20 | CAPTCHA handler interface | Done. Two handlers ship: ask the human, or do nothing. No solver service, no solver dependency. Options, prices and terms risk in section 5 | — |
 
-### Against your 20 items, honestly
+### What the reviews and the real runs caught
 
-- **Done and on `main`:** 5 (geocode cache), 17 (research), and the write-up half of 20.
-- **API done on `main`, no screen yet:** 6, 7, 8, 9, 10, 11, 12, 13 and the read side of 2, 3, 4.
-  You cannot use any of them yet: there is no page.
-- **Built and tested on a branch, not merged:** 1, 3 (T3), 4 (T5), 14 (T11), 15 (T10),
-  16 (T7).
-- **Half built:** 2 (T6).
-- **Not built:** 18, 19, the code half of 20, and every screen.
+Agents' reports were honest, but each saw only its own corner. These surfaced when the parts
+met, or when real data went through:
 
-So today the app looks exactly as it did this morning, plus a new header and placeholder
-pages. The foundations are in; the visible product is not.
+- **Your 30 existing ads are leftovers** (D7). Found by rehearsing the migration on a copy.
+- **The first real scan saved nothing**: 110 ads found, 110 dropped, because the geocoder was
+  off and the town fallback did not understand "Kretingos m.". Fixed, second scan saved 31 of 31.
+- **Scraper tests wrote fake needs-attention items into the database they were pointed at**,
+  and with a channel configured could have messaged you. Fixed three ways: the tests, a rule
+  that only registry sources can have items, and a global "tests never use Telegram" guard.
+- **Removed-ad detection would have jammed silently** on the leftover rows. It now opens a
+  needs-attention item with the exact command to run (T16).
+- **Docker's disk filled up** mid-run (D9).
+- Smaller ones: a test that assumed keyword scores are never recomputed, a test fixture that
+  collided with the new plot targets, the list and the map disagreeing about disliking a
+  town-level pin, English advice texts on a Lithuanian page, two circle formulas.
 
-### To resume
+### Who did what
 
-1. Plug the laptop in.
-2. Make Docker answer: `docker info` must print a version. If it hangs, restart Docker
-   Desktop. Then `docker compose up -d postgres redis` in the repo.
-3. Tell me to continue (`c`). I will, one at a time: merge T3 (fix the 4 scraper errors),
-   T11, T7, T10, T5; regenerate the API types; then resume the paused agents one by one
-   (each keeps its notes and branch): T6, T14, U1, U2, U3, U4, T9, then U5 and the docs.
-4. Only after all of that: back up, run `migrate` on the real database, run
-   `backfill_listing_fields`, and rebuild nothing (no new dependencies were added).
+| Model | Tasks |
+|---|---|
+| Orchestrator (Fable 5.2) | T0 baseline, T1 schema (planned for Opus; done by me to unblock nine tasks), the frontend API client, every merge and review, the acceptance click-through, both real scans, the migration rehearsal and the real migration, the fixes listed above, this log |
+| Opus | T2a query helpers, T2b feed and personal API, T3 normalisation and price history, T5 removed-ad detection, T6 dedup, T7 reliability, T9 browser sessions and attention queue, T14 plot targets, T16 visible mass-miss and `retire_listings` |
+| Sonnet | T4 geocode cache, T8 channel research, T10 digest, T11 keyword scoring, T13 scrub speed, T15 Lithuanian texts; with the `impeccable` design skill: U0 design foundation, U1 list, U2 locations and settings, U3 filters and keywords, U4 map, U5 health page, U6 duplicates; D1 docs (planned for Haiku, given to Sonnet because wrong docs cost more than the saving) |
+| Haiku | One job, a small geometry refactor. It stopped and told me my brief contradicted itself, which was right. I finished it by hand |
 
-Two things to check while merging, because the branches were written apart:
+No task had to be redone with a stronger model.
 
-- **T5 against T7.** Removed-ad detection (T5) ignores a scan whose spider arguments differ
-  from the registry's. T7 rewrote how `run_spider` starts a crawl. If T7's runs carry any
-  extra argument, every scheduled scan is refused with reason `args_differ_from_registry`
-  and nothing ever goes inactive. Needs one test that runs both together.
-- **T5 against T3.** T5 only counts misses. Resetting the count and reactivating an ad that
-  comes back is in T3's store. Both must be merged for item 4 to be right.
+### Skipped or left, and why
 
-T5 also says honestly which sources will never get removal detection as built: aruodas, any
-source whose result pages exceed its `max_pages` cap (skelbiu and alio are the likely ones),
-and pamario-nt while it lists exactly one house. Nobody has checked the live page counts.
+- **T12, a spider on an official feed**: there is no such feed (T8).
+- **aruodas**: not scraped. robots.txt forbids it and it is behind PerimeterX. The spider is
+  kept, switched off, with its evasion flags removed.
+- **Undo of a duplicate decision after it is sent, and of splitting a group of 3 or more**: the
+  API has no "put this pair back to undecided". The page works around the first with a
+  6-second hold before sending; the second asks you to confirm instead.
+- **Frontend tests**: there are none. The pages are covered by the type check and by clicking.
+- **The old pages** (`/search`, `/finder`, `/searches`, `/preferences`, `/property`): untouched.
+- **B11** (a slow query in the developer summary): outside this run.
+- **Plot size on realu house ads**: empty on most of the 31 real ads. I did not check whether
+  the site shows it or the spider misses it.
+- **Starting the whole stack**: I did not. It would launch catch-up scans of every source while
+  you are away, on a nearly full Docker disk.
 
-### Model and agent per task (so far)
+### What you must do next, in order
 
-| Task | Model | Notes |
-|---|---|---|
-| T0, T1, the frontend client module, all merges and reviews | Orchestrator (Fable 5.2) | T1 was planned for Opus; I did it myself to save battery time |
-| T2a, T2b, T3, T5, T6, T7, T9, T14 | Opus | T9 wrote nothing before the pause |
-| T4, T8, T10, T11, T13, U0, U1, U2, U3, U4 | Sonnet (UI tasks with the `impeccable` design skill) | U1 and U4 wrote nothing before the pause |
-| Haiku | — | Not used. The mechanical jobs I had planned for it (config, the client module, the log) were small enough that I did them inline |
+1. **Free Docker disk space first** (D9). Do not start the stack on 5 GB free.
+2. `pnpm start`. Give Docker about 8 GB of memory for Nominatim. Migrations are already
+   applied. About a minute after the workers start, every scheduled source that has not been
+   scanned for 26 hours gets one catch-up scan, a few minutes apart, at its normal polite rate.
+3. Open `/scans` and watch the first runs. Then deal with the old rows (D7), dry run first:
+   `docker compose exec backend python manage.py retire_listings --source domoplius --not-seen-since 2026-11-21 --dry-run`
+   and the same for `--source skelbiu`. On the copy of your data this listed exactly the 20
+   and the 10 leftovers.
+4. In the app: set your home point in Nustatymai, look through Raktažodžiai (20 starter rules
+   are my guesses at what matters to you), save one filter.
+5. In `.env`: `SCAN_PROPERTY_TYPES=house,plot` to switch land on (D1); the e-mail or Telegram
+   variables for the digest. Then Nustatymai, "Peržiūrėti", then "Siųsti dabar", and check it
+   arrives.
+6. Decide D2 to D6 and D8 in section 3. D3 matters most: domoplius and skelbiu forbid bots in
+   their terms, and they are two of the four sources in your default scan list.
+7. After a few days of scans, open `/duplicates`.
+8. The first `pnpm session <source>` builds one more Docker image.
 
-No task was redone with a stronger model: nothing reviewed so far failed review.
+Nothing else needs rebuilding: no new dependencies were added to the existing images.
 
-### My honest opinion of the biggest weakness right now
+### What I left behind
 
-Unchanged from the first page of this log, and tonight proved it twice. **The app runs on a
-laptop.** It scans only when the lid is open, and tonight the whole build stalled on a
-battery and a container engine. Second: **there is still almost no data** (30 ads, 2 sources)
-and no land at all. A beautiful list of 30 houses saves you no time. Finish the list page,
-then put the stack on a small always-on box and switch plots on, before anything clever.
+- `backups/`: three dumps, the newest from minutes before the migration.
+- Four old branches that are not merged into `main` and are not from this run
+  (`worktree-agent-a388fe…`, `a9a61c…`, `ae284e…`, `ae2d84…`). I did not touch them.
+- The 31 real realu ads from my two scans are in a private test database, which I removed.
+  Your real database has none of them; your own first scan will find them.
+
+### My honest opinion of the biggest weakness
+
+Three, in order.
+
+**It still runs on a laptop.** It scans when the lid is open. This run stalled once on a
+battery, once on a dead container engine and once on a full disk. A small always-on box
+(section 6, the first idea) would do more for you than any feature here.
+
+**It is unproven in real use, and large.** About 38,000 lines in under a day of working
+time, written by agents, reviewed by me at the joins and at the risky rules (dedup merges, switching ads off,
+anything that deletes or sends), not line by line. The dedup scorer and the removed-ad logic
+are the best tested. The screens are the least: no automated tests at all. The two real scans
+found two real defects in ten minutes, which tells you what the first week of scheduled scans
+will be like.
+
+**The data is thin and partly on shaky ground.** Zero useful ads in the database today. The
+biggest portal is out of reach. Two main sources forbid bots in their terms. Land is one line
+in `.env` away but has never been crawled for real. The tool will be worth having when it holds
+a few hundred current Kretinga ads from five or six sources, and not before.
