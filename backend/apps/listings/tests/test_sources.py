@@ -131,10 +131,10 @@ class TestRegistryContents:
             source = get_source(spider)
             assert source.built and source.enabled
             assert source.state == State.SCHEDULED
-        assert get_source("realu").start_urls == (
+        assert get_source("realu").target("house").start_urls == (
             "https://www.realu.lt/nekilnojamasis-turtas/pirkti/namas/kretingos-r-sav",
         )
-        assert get_source("capital").start_urls == (
+        assert get_source("capital").target("house").start_urls == (
             "https://www.capital.lt/lt/nekilnojamas-turtas/pirkti/kretingos-r-sav/namai",
         )
 
@@ -214,8 +214,10 @@ class TestLocalAgencySources:
 
     def test_alginosnt_starts_at_the_district_filter_not_the_text_search(self):
         # "search=Kretinga" also returns Kretingale (Klaipeda district); region=25 is Kretingos r.
-        (url,) = get_source("alginosnt").start_urls
-        assert "region=25" in url and "search=" not in url
+        urls = get_source("alginosnt").start_urls  # the house and the plot target
+        assert len(urls) == 2
+        for url in urls:
+            assert "region=25" in url and "search=" not in url
 
     def test_kretingosskelbimai_starts_at_house_sub_categories(self):
         urls = get_source("kretingosskelbimai").start_urls

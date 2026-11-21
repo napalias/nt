@@ -44,7 +44,7 @@ def plot_ares(text: object) -> float | None:
 
 
 def split_features(text: str) -> list[str]:
-    """ "Elektra, Vanduo, Geodeziniai matavimai" -> ["Elektra", "Vanduo", "Geodeziniai matavimai"]."""
+    """A structured feature field split into entries: "Elektra, Vanduo" -> ["Elektra", "Vanduo"]."""
     return [part.strip() for part in re.split(r"[,;]", text or "") if part.strip()]
 
 

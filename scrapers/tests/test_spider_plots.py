@@ -131,7 +131,8 @@ class DomopliusPlotTest(PlotItemChecks):
             "&quot;waterSupply&quot;:null", "&quot;waterSupply&quot;:&quot;Miesto&quot;"
         ).replace("&quot;gas&quot;:null", "&quot;gas&quot;:true")
         filled = filled.replace(
-            "&quot;features&quot;:[]", "&quot;features&quot;:[&quot;Elektra&quot;,&quot;Tvora&quot;]"
+            "&quot;features&quot;:[]",
+            "&quot;features&quot;:[&quot;Elektra&quot;,&quot;Tvora&quot;]",
         )
         raw = self.item(filled)["raw_data"]
         self.assertEqual(raw["features"], ["Vanduo: Miesto", "Dujos", "Elektra", "Tvora"])
@@ -234,7 +235,9 @@ class RealuPlotTest(PlotItemChecks):
         sp = self.spider()
         item = one_item(sp, REALU_JOKUBAVAS, read_fixture("realu_detail_site_jokubavas.html"))
         self.assert_plot_item(item)
-        self.assertEqual(item["title"], "Parduodamas sklypas Jokūbavo k., Kretingos r. sav., 17 a ploto")
+        self.assertEqual(
+            item["title"], "Parduodamas sklypas Jokūbavo k., Kretingos r. sav., 17 a ploto"
+        )
         self.assertEqual(item["address"], "Jokūbavo k., Kretingos r. sav.")
         self.assertEqual(item["plot_area_ares"], 17.0)
         self.assertEqual(item["price"], "13600")
@@ -255,7 +258,9 @@ class RealuPlotTest(PlotItemChecks):
 
 # --- capital -----------------------------------------------------------------------------
 CAPITAL_INDEX = "https://www.capital.lt/lt/nekilnojamas-turtas/pirkti/kretingos-r-sav/sklypai"
-CAPITAL_PLOT = "https://www.capital.lt/lt/parduodamas-1223-aru-sklypas-kluonaliu-k-kretingos-raj-p358389"
+CAPITAL_PLOT = (
+    "https://www.capital.lt/lt/parduodamas-1223-aru-sklypas-kluonaliu-k-kretingos-raj-p358389"
+)
 
 
 class CapitalPlotTest(PlotItemChecks):
@@ -288,7 +293,9 @@ class CapitalPlotTest(PlotItemChecks):
         item = one_item(sp, CAPITAL_PLOT, read_fixture("capital_detail_plot.html"))
         self.assert_plot_item(item)
         self.assertEqual(item["source_id"], "358389")
-        self.assertEqual(item["title"], "Parduodamas 12,23 arų sklypas Kluonalių k., Kretingos raj.")
+        self.assertEqual(
+            item["title"], "Parduodamas 12,23 arų sklypas Kluonalių k., Kretingos raj."
+        )
         self.assertEqual(item["price"], "39900")
         self.assertEqual(item["plot_area_ares"], 12.23)
         self.assertEqual(item["address"], "Gudobelių g., Kretingos r. sav., Kretingos m.")
@@ -438,7 +445,8 @@ class AlginosntPlotTest(PlotItemChecks):
         raw = item["raw_data"]
         self.assertEqual(raw["land_purpose"], "Namų valda")
         self.assertEqual(
-            raw["features"], ["Elektra", "Vanduo", "Geodeziniai matavimai", "Asfaltuotas privažiavimas"]
+            raw["features"],
+            ["Elektra", "Vanduo", "Geodeziniai matavimai", "Asfaltuotas privažiavimas"],
         )
         self.assertEqual(raw["utilities"], ["Elektra", "Vanduo"])
         self.assertIn("namų valdos sklypas", item["description"])
@@ -467,15 +475,17 @@ class PlotHelpersTest(unittest.TestCase):
                 self.assertEqual(plots.plot_ares(text), expected)
 
     def test_utilities_are_the_features_that_name_one(self) -> None:
-        features = plots.split_features("Elektra, Vanduo; Kanalizacija, Dujos, Geodeziniai matavimai")
-        self.assertEqual(plots.utilities_in(features), ["Elektra", "Vanduo", "Kanalizacija", "Dujos"])
+        features = plots.split_features(
+            "Elektra, Vanduo; Kanalizacija, Dujos, Geodeziniai matavimai"
+        )
+        self.assertEqual(
+            plots.utilities_in(features), ["Elektra", "Vanduo", "Kanalizacija", "Dujos"]
+        )
 
     def test_land_facts_keys(self) -> None:
         self.assertEqual(plots.land_facts(None, None), {})
         self.assertEqual(plots.land_facts(" Namų valda ", None), {"land_purpose": "Namų valda"})
-        self.assertEqual(
-            plots.land_facts("", ["Tvora"]), {"features": ["Tvora"], "utilities": []}
-        )
+        self.assertEqual(plots.land_facts("", ["Tvora"]), {"features": ["Tvora"], "utilities": []})
 
 
 class EveryPlotTargetIsRegisteredTest(unittest.TestCase):

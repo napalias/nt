@@ -31,6 +31,26 @@ Saved pages the spider tests parse instead of the live site. They carry no conta
 | `skelbiu_detail_house_outside_area.html` | a house in Bruzdeilynas, Klaipėda district (`87188154`): in the search results, outside the scan area | 2026-11-16 |
 | `skelbiu_detail_flat.html` | a flat in Kretinga (`86968032`): in the search results, wrong category | 2026-11-16 |
 | `skelbiu_detail_timber.html` | a timber ad (`22612105`): in the search results, not property at all | 2026-11-16 |
+| `domoplius_index_plots_kretinga_p1.html` | `https://domoplius.lt/skelbimai/sklypai/kretinga` (page 1, 20 of 23 plots) | 2026-11-21 |
+| `domoplius_detail_plot.html` | `.../skelbimai/parduodamas-sklypas-kretingos-r-sav-kretingoje-sodziaus-g-8813536.html` | 2026-11-21 |
+| `realu_search_page_sites.html` | `https://www.realu.lt/nekilnojamasis-turtas/pirkti/sklypas/kretingos-r-sav` (the search form only, `estate_type=site`) | 2026-11-21 |
+| `realu_estates_sites_p1.json` | POST getEstates for that form, page 1 (first 8 of 31 cards, carousels dropped; real `total` 98, `last_page` 4) | 2026-11-21 |
+| `realu_detail_site_jokubavas.html` | `.../parduodamas-sklypas-jokubavo-k-kretingos-r-sav-17-a-ploto-realu113612` (no purpose row) | 2026-11-21 |
+| `realu_detail_site_vydmantai.html` | `.../parduodamas-12-01-a-namu-valdos-sklypas-vydmantuose-silo-g-4-realu227384` ("Sklypo paskirtis" row) | 2026-11-21 |
+| `capital_index_plots_kretinga.html` | `https://www.capital.lt/lt/nekilnojamas-turtas/pirkti/kretingos-r-sav/sklypai` (14 cards) | 2026-11-21 |
+| `capital_detail_plot.html` | `https://www.capital.lt/lt/parduodamas-1223-aru-sklypas-kluonaliu-k-kretingos-raj-p358389` | 2026-11-21 |
+| `meguvosbustas_detail_plot.html` | `https://meguvosbustas.lt/sklypai/Kretingos+r./21,68-aru-/628/` | 2026-11-21 |
+| `pamario_nt_index_kretinga_plots_empty.html` | `https://www.pamario-nt.lt/lt/kretinga/sklypai-` ("Rasti: 0", the result block only) | 2026-11-21 |
+| `pamario_nt_detail_plot_gargzdai.html` | `https://www.pamario-nt.lt/lt/nta/37262-sklypas-gargzdai-pasienio-g` (what `/lt/gargzdai/sklypai---` redirects to; marked sold) | 2026-11-21 |
+| `alginosnt_index_plots_kretingos_r.html` | `https://alginosnt.lt/search?itemType=sklypas&region=25` (1 plot) | 2026-11-21 |
+| `alginosnt_detail_plot.html` | `https://alginosnt.lt/nekilnojamas-turtas/skelbimas/12701` | 2026-11-21 |
+
+The plot fixtures (2026-11-21) are trimmed and redacted the same way as the house fixtures of their
+site: agents, brokers and managers are `Agentas Pavardenis` (`Agentą Pavardenį` in a sentence),
+phones `+370 600 00000` (`tel:+37060000000` on capital cards), emails `agent@example.invalid`, broker
+photos `.../redacted.jpg`, a Google Maps key `REDACTED`; the domoplius `contact` block and index
+`seller` values are `REDACTED` as before. Raw downloads were kept outside the repo, and each file
+was grepped for the original names, phones and emails.
 
 The agency fixtures (all but domoplius) are trimmed to the part of the page the spider reads
 (cards, the specs table, the description, the contact box that must NOT be read) and redacted

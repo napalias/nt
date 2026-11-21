@@ -266,9 +266,7 @@ class RealuSpider(ListingSpider):
         yield item
 
     # --- one plot page (target "plot") ----------------------------------------------------
-    def _parse_plot(
-        self, response: Response, title: str, estate_id: str, meta: dict, info: dict
-    ):
+    def _parse_plot(self, response: Response, title: str, estate_id: str, meta: dict, info: dict):
         """A land plot: the one meta row "Plotas" is the plot's size ("17.00 a"); the purpose is
         the "Sklypo paskirtis" row when there is one, else the word before "sklypas" in a title
         like "Parduodamas žemės ūkio paskirties sklypas ...". No structured utilities field."""
@@ -319,7 +317,8 @@ class RealuSpider(ListingSpider):
         not guess which Vydmantai."""
         if match:
             return match["address"]
-        place = clean(" ".join(response.css("h1.title .address > span:first-child ::text").getall()))
+        heading = response.css("h1.title .address > span:first-child ::text").getall()
+        place = clean(" ".join(heading))
         if self._area_name and "sav." not in place:
             place = ", ".join(part for part in (place, self._area_name) if part)
         return place

@@ -215,7 +215,7 @@ def screen_listing(
     if item.get("property_type") == "plot":
         return ScreenVerdict()  # a plot has no building: neither question applies (T14)
 
-    text =f"{item.get('title') or ''}\n{item.get('description') or ''}"
+    text = f"{item.get('title') or ''}\n{item.get('description') or ''}"
     questions = [IS_NEW_BUILD] + ([HOUSE_SALE_AD] if mixed_feed else [])
 
     def fallback(pending: Sequence[Question]) -> dict[str, Any]:
