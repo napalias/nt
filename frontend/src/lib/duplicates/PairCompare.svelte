@@ -11,7 +11,7 @@
 	let { pair }: Props = $props();
 
 	const sameSource = $derived(pair.listing_a.source === pair.listing_b.source);
-	const sourceWhy = $derived(sameSourceLabel(pair.signals));
+	const sourceWhy = $derived(sameSourceLabel(pair));
 	const earlier = $derived(historyLine(pair.history));
 </script>
 

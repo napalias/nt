@@ -1,19 +1,16 @@
-"""/duplicates: the pair the matcher could not decide, and the undo window before a verdict
-is sent."""
+"""/duplicates: the pair the matcher could not decide. A verdict is sent at once; "Atšaukti"
+sends the real undo ("unsure"), which puts the pair back in the owner's queue."""
 
 import re
 
 from support import E2ETestCase, expect
-
-# The page holds a verdict for six seconds before it sends it; leaving the page sends it early.
-UNDO_WINDOW_S = 6
 
 
 class Duplicates(E2ETestCase):
     def waiting_pairs(self) -> list[dict]:
         return self.api.get("/classifier/dedup/pairs?decision=unsure")
 
-    def test_the_unsure_pair_shows_both_ads_and_undo_sends_nothing(self):
+    def test_the_unsure_pair_shows_both_ads_and_a_verdict_can_be_undone(self):
         before = self.waiting_pairs()
         self.assertEqual(1, len(before))
 
@@ -35,24 +32,31 @@ class Duplicates(E2ETestCase):
         self.assertIn("Skelbiu.lt", self.page.locator("body").inner_text())
         expect(self.page.get_by_text("Kodėl neaišku.")).to_be_visible()
 
-        # Answer, then take it back inside the window.
+        # Answer: the verdict is sent at once, not held back.
         self.page.get_by_role("button", name="Skirtingi objektai").click()
         toast = self.toast("Pažymėta: skirtingi objektai")
         expect(toast).to_be_visible()
         expect(self.page.get_by_text("Nėra porų, laukiančių sprendimo")).to_be_visible()
-        toast.get_by_role("button", name="Atšaukti").click()
-        expect(self.toast("Sprendimas atšauktas, pora vėl laukia.")).to_be_visible()
-        expect(
-            self.page.get_by_role("heading", name=re.compile(r"^Pora\s+1 iš 1$"))
-        ).to_be_visible()
+        self.assertEqual([], self.waiting_pairs())
+        decided = self.api.get("/classifier/dedup/pairs?decision=different")
+        self.assertEqual([before[0]["id"]], [p["id"] for p in decided])
+        self.assertEqual("manual", decided[0]["decided_by"])
 
-        # Wait out the window: the cancelled verdict must never be sent.
-        self.page.wait_for_timeout((UNDO_WINDOW_S + 1.5) * 1000)
-        self.assertEqual([p["id"] for p in before], [p["id"] for p in self.waiting_pairs()])
-        self.assertEqual([], self.api.get("/classifier/dedup/pairs?decided_by=manual"))
+        # Undo: the pair is undecided again and back in front of the owner.
+        toast.get_by_role("button", name="Atšaukti").click()
+        expect(self.toast("Sprendimas atšauktas. Pora vėl laukia sprendimo.")).to_be_visible()
         expect(
             self.page.get_by_role("heading", name=re.compile(r"^Pora\s+1 iš 1$"))
         ).to_be_visible()
+        waiting = self.waiting_pairs()
+        self.assertEqual([before[0]["id"]], [p["id"] for p in waiting])
+        self.assertEqual("manual", waiting[0]["decided_by"])
+        self.assertEqual("nothing", waiting[0]["signals"]["undo"]["regrouped"])
+        self.assertEqual([], self.api.get("/classifier/dedup/pairs?decision=different"))
+        # The earlier decisions are kept and shown; the last one is the owner's verdict just undone.
+        history = waiting[0]["history"]
+        self.assertEqual(("different", "manual"), (history[-1]["decision"], history[-1]["decided_by"]))
+        expect(self.page.get_by_text("Anksčiau:")).to_be_visible()
 
     def test_the_merged_pair_is_listed_as_a_group_with_both_portals(self):
         self.open("/duplicates?view=groups")
@@ -62,3 +66,34 @@ class Duplicates(E2ETestCase):
         body = self.page.locator("body")
         expect(body).to_contain_text("Aruodas.lt")
         expect(body).to_contain_text("Domoplius.lt")
+
+    def test_a_group_can_be_split_and_put_back(self):
+        self.open("/duplicates?view=groups")
+        clusters = self.api.get("/classifier/clusters")
+        self.assertEqual(1, len(clusters))
+        ids = sorted(clusters[0]["listing_ids"])
+
+        self.page.get_by_role("button", name="Atskirti").last.click()
+        expect(self.toast("Atskirta:")).to_be_visible()
+        self.assertEqual([], self.api.get("/classifier/clusters"))
+
+        self.toast("Atskirta:").get_by_role("button", name="Atšaukti").click()
+        expect(self.toast("Grąžinta į grupę:")).to_be_visible()
+        again = self.api.get("/classifier/clusters")
+        self.assertEqual([ids], [sorted(c["listing_ids"]) for c in again])
+
+    def test_the_history_sends_a_decision_back_to_the_queue(self):
+        (pair,) = self.waiting_pairs()
+        self.api.call(
+            "POST",
+            "/classifier/dedup/verdict",
+            {"listing_a": pair["listing_a"]["id"], "listing_b": pair["listing_b"]["id"], "decision": "different"},
+        )
+        self.assertEqual([], self.waiting_pairs())
+
+        self.open("/duplicates?view=history")
+        row = self.page.get_by_role("listitem").filter(has_text="Kalnalio").first
+        expect(row).to_contain_text("Nusprendė: Jūs")
+        row.get_by_role("button", name="Keisti sprendimą").click()
+        expect(self.toast("Pora vėl laukia sprendimo.")).to_be_visible()
+        self.assertEqual([pair["id"]], [p["id"] for p in self.waiting_pairs()])

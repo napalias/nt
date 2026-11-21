@@ -111,7 +111,7 @@
 						</div>
 						{#if sameSource}
 							<p class="max-w-prose text-ink-muted">
-								Abu skelbimai iš to paties portalo.{#if sameSourceLabel(pair.signals)} {sameSourceLabel(pair.signals)}{/if}
+								Abu skelbimai iš to paties portalo.{#if sameSourceLabel(pair)} {sameSourceLabel(pair)}{/if}
 							</p>
 						{/if}
 						{#if why}<p class="max-w-prose text-ink-muted">{why}</p>{/if}

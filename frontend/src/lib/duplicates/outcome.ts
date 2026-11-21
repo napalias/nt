@@ -62,7 +62,7 @@ export function undoReport(pair: DedupPair): UndoReport {
 		case 'blocked':
 			return {
 				groupsRestored: false,
-				text: `${BACK} Skelbimas į grupę negrįžo: jūs jau pažymėjote jį kaip kitą objektą nei kitas tos grupės skelbimas. Pakeiskite ir tą sprendimą (skiltis „Istorija“, „Keisti sprendimą“).`
+				text: `${BACK} Skelbimas į grupę negrįžo: jūs jau pažymėjote jį kaip kitą objektą nei kitas tos grupės skelbimas. Pakeiskite ir tą sprendimą skiltyje „Istorija“.`
 			};
 		case 'elsewhere':
 			return {
@@ -84,6 +84,6 @@ export function undoReport(pair: DedupPair): UndoReport {
 
 /** Why a "same" was refused (409). The server's text names raw ad numbers, so it is not shown. */
 export const CONFLICT_TEXT =
-	'Nesujungta: bent vienas iš šių skelbimų jau pažymėtas kaip kitas objektas nei kitas tos grupės skelbimas. Pirmiau pakeiskite tą sprendimą (skiltis „Istorija“, „Keisti sprendimą“).';
+	'Nesujungta: bent vienas iš šių skelbimų jau pažymėtas kaip kitas objektas nei kitas tos grupės skelbimas. Pirmiau pakeiskite tą sprendimą skiltyje „Istorija“.';
 
 export const isConflict = (e: unknown): boolean => e instanceof ApiError && e.status === 409;

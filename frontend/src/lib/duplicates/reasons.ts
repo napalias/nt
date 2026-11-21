@@ -165,9 +165,30 @@ export const methodLabel = (method: string): string =>
 	method === 'manual' ? 'Nustatyta jūsų' : method === 'ai' ? 'Nustatė AI' : 'Nustatyta automatiškai';
 
 /** Why the matcher did not decide two ads of one portal by itself (`signals.same_source.label`, Lithuanian). */
-export function sameSourceLabel(signals: unknown): string {
+function ownSameSourceLabel(signals: unknown): string {
 	const part = isObject(signals) && isObject(signals.same_source) ? signals.same_source : null;
-	return typeof part?.label === 'string' ? part.label.trim() : '';
+	const label = typeof part?.label === 'string' ? part.label.trim() : '';
+	return label && !/[.!?]$/.test(label) ? `${label}.` : label;
+}
+
+/**
+ * The pair's own label, else the latest earlier state's (a pair the owner sent back to the
+ * queue is a manual row and keeps what the matcher said only in its history).
+ */
+export function sameSourceLabel(pair: DedupPair): string {
+	const own = ownSameSourceLabel(pair.signals);
+	if (own) return own;
+	for (const entry of earlierStates(pair).reverse()) {
+		const label = ownSameSourceLabel(entry.signals);
+		if (label) return label;
+	}
+	return '';
+}
+
+/** The earlier states with their signals (`signals.history`; the typed `history` has none). */
+function earlierStates(pair: DedupPair): Json[] {
+	const raw = isObject(pair.signals) && Array.isArray(pair.signals.history) ? pair.signals.history : [];
+	return raw.filter(isObject);
 }
 
 const hasBreakdown = (signals: unknown) => {
@@ -182,10 +203,8 @@ const hasBreakdown = (signals: unknown) => {
  */
 export function pairWhyLine(pair: DedupPair): string {
 	if (hasBreakdown(pair.signals)) return hesitationLine(pair.signals);
-	const earlier = isObject(pair.signals) && Array.isArray(pair.signals.history) ? pair.signals.history : [];
-	for (let i = earlier.length - 1; i >= 0; i--) {
-		const entry = earlier[i];
-		if (isObject(entry) && hasBreakdown(entry.signals)) return hesitationLine(entry.signals);
+	for (const entry of earlierStates(pair).reverse()) {
+		if (hasBreakdown(entry.signals)) return hesitationLine(entry.signals);
 	}
 	return hesitationLine(null);
 }
@@ -202,5 +221,10 @@ const historyStep = (h: DedupPairHistory): string => {
  * jūs: tas pats objektas". Empty when the pair has no history.
  */
 export function historyLine(history: DedupPairHistory[]): string {
-	return history.length ? `Anksčiau: ${history.map(historyStep).join(' → ')}.` : '';
+	if (!history.length) return '';
+	// A pair flipped many times shows only the last few steps.
+	const shown = history.slice(-HISTORY_STEPS).map(historyStep).join(' → ');
+	return `Anksčiau: ${history.length > HISTORY_STEPS ? '… → ' : ''}${shown}.`;
 }
+
+const HISTORY_STEPS = 4;
