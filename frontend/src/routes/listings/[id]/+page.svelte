@@ -115,10 +115,11 @@
 		if (!item || !target) return;
 		const rest = item.sources.filter((s) => s.listing_id !== target.listing_id);
 		for (const other of rest) await sendVerdict(other.listing_id, target.listing_id, 'different');
-		toast.show(`Atskirta: ${target.source_label}. Skelbimas ištrintas nebuvo.`, {
-			actionLabel: 'Atšaukti',
-			onaction: () => void rejoin(rest, target)
-		});
+		const message = `Atskirta: ${target.source_label}. Skelbimas ištrintas nebuvo.`;
+		// Undo needs the server to accept "same" against every other source; it refuses that
+		// when two or more remain, so only a property of two ads offers it.
+		if (rest.length === 1) toast.show(message, { actionLabel: 'Atšaukti', onaction: () => void rejoin(rest, target) });
+		else toast.show(message);
 		await load();
 	}
 
@@ -328,9 +329,9 @@
 										{#if !source.is_active}<span class="text-ink-subtle"> neaktualus</span>{/if}
 									</span>
 									{#if source.listing_id !== item.id}
-										<Button variant="quiet" class="-ml-3 basis-full justify-start" onclick={() => askSeparate(source)}>
-											Ne tas pats objektas
-										</Button>
+										<div class="-ml-4 basis-full">
+											<Button variant="quiet" onclick={() => askSeparate(source)}>Ne tas pats objektas</Button>
+										</div>
 									{/if}
 								</li>
 							{/each}
@@ -384,7 +385,9 @@
 <ConfirmDialog
 	bind:open={separateOpen}
 	title="Atskirti šį skelbimą?"
-	message="{separateTarget?.source_label ?? 'Šis skelbimas'} bus laikomas kitu objektu ir nebebus rodomas kartu su šiuo. Skelbimas nebus ištrintas, o pasikeitus nuomonei sprendimą galėsite atšaukti iš karto po to."
+	message="{separateTarget?.source_label ?? 'Šis skelbimas'} bus laikomas kitu objektu ir nebebus rodomas kartu su šiuo. Skelbimas nebus ištrintas. {(item?.sources.length ?? 0) > 2
+		? 'Šio sprendimo atšaukti nebus galima.'
+		: 'Pasikeitus nuomonei, sprendimą galėsite atšaukti iš karto po to.'}"
 	confirmLabel="Atskirti"
 	onconfirm={separate}
 />
