@@ -14,7 +14,9 @@ from model_bakery import baker
 from apps.classifier import judge, llm
 from apps.classifier.dedup import (
     ManualConflict,
+    Match,
     compare_pair,
+    file_same,
     find_candidates,
     pair_key,
     record_manual_verdict,
@@ -25,6 +27,7 @@ from apps.classifier.dedup import (
 from apps.classifier.models import DedupPair, JudgmentLog, ListingCluster
 from apps.classifier.tests.helpers import COMPARE_PAYLOAD, make_client, make_response
 from apps.listings.models import Listing, ListingPhotoHash
+from apps.listings.normalize import address_key
 
 LNG, LAT = 21.2420, 55.8835
 POINT = Point(LNG, LAT, srid=4326)
@@ -198,10 +201,23 @@ class TestCandidates:
             _photos(listing, P1)
         assert find_candidates() == []
 
-    def test_never_a_pair_from_one_source(self):
+    def test_two_ads_of_one_source_are_a_candidate(self):
         _listing("domoplius")
         _listing("domoplius")
-        assert find_candidates() == []
+        assert len(find_candidates()) == 1
+
+    def test_one_source_close_pins_are_a_candidate(self):
+        _listing("domoplius", location_precision=EXACT, price=Decimal("100000"), city="")
+        _listing("domoplius", location_precision=EXACT, location=point(50), city="")
+        assert len(find_candidates()) == 1
+
+    def test_without_a_city_the_address_keys_settlement_groups(self):
+        # Sources that leave `city` empty (realu) still pair by the settlement in the key.
+        _listing("realu", city="", address_key="zibininkai|liepu|")
+        _listing("skelbiu", city="", address_key="zibininkai||", price=Decimal("190000"))
+        _listing("aruodas", city="", address_key="kurmaiciai||", price=Decimal("195000"))
+        pairs = find_candidates()
+        assert [(a.source, b.source) for a, b in pairs] == [("realu", "skelbiu")]
 
     def test_never_across_property_or_listing_types(self):
         _listing("domoplius")
@@ -375,6 +391,209 @@ class TestDecisions:
         assert report.ambiguous == 2
         assert _pair_row(a1, b).signals["ambiguous"] is True
         assert _pair_row(a1, b).decision == "unsure"
+
+
+# --- Two ads of one portal ---
+
+
+def _realu_pair() -> tuple[Listing, Listing]:
+    """The real realu.lt pair from a scan: one ad names the street, the other only the
+    village; different source ids, area, rooms and year agree, prices 5 % apart."""
+    common = {"city": "", "rooms": 3, "year_built": 1964}
+    street = "Liepų g., Žibininkų k., Kretingos r. sav."
+    village = "Žibininkų k., Kretingos r. sav."
+    a = _listing(
+        "realu",
+        title="Parduodamas namas Liepų g., Žibininkų k., Kretingos r. sav.",
+        address_raw=street,
+        address_key=address_key(street),
+        price=Decimal("95000"),
+        area_sqm=Decimal("64.36"),
+        **common,
+    )
+    b = _listing(
+        "realu",
+        title="Parduodamas namas Žibininkų k., Kretingos r. sav.",
+        address_raw=village,
+        address_key=address_key(village),
+        price=Decimal("90000"),
+        area_sqm=Decimal("64"),
+        **common,
+    )
+    return a, b
+
+
+def _repost(**kwargs) -> tuple[Listing, Listing]:
+    """One house posted twice on one portal by two brokers, with the same photos."""
+    fields = {"address_raw": "Liepų g. 5", "year_built": 1990, **kwargs}
+    a, b = _listing("realu", **fields), _listing("realu", **fields)
+    _photos(a, P1, P2, P3)
+    _photos(b, P1, P2, P4)
+    return a, b
+
+
+@pytest.mark.django_db
+class TestSamePortal:
+    def test_the_realu_case_ends_unsure_for_the_owner(self, no_ai):
+        a, b = _realu_pair()
+
+        report = run_dedup()
+
+        assert ListingCluster.objects.count() == 0
+        row = _pair_row(a, b)
+        assert (row.decision, row.decided_by) == ("unsure", "fuzzy")
+        assert row.signals["same_source"] == {
+            "strong": False,
+            "reason": "no_photos",
+            "label": row.signals["same_source"]["label"],
+        }
+        assert row.signals["candidate"] == ["city_price_area"]
+        assert (report.same_source_unsure, report.unsure) == (1, 1)
+
+    def test_one_portal_never_reaches_the_judge(self, claude):
+        client = claude(COMPARE_PAYLOAD)
+        a, b = _realu_pair()
+
+        report = run_dedup()
+
+        assert client.messages.create.call_count == 0
+        assert (report.ai_judged, report.waiting_for_ai) == (0, 0)
+        assert _pair_row(a, b).decision == "unsure"
+        assert ListingCluster.objects.count() == 0
+
+    def test_a_repost_with_the_same_photos_merges(self, no_ai):
+        a, b = _repost()
+
+        report = run_dedup()
+
+        cluster = ListingCluster.objects.get()
+        assert set(cluster.listings.all()) == {a, b}
+        assert cluster.method == ListingCluster.Method.FUZZY
+        row = _pair_row(a, b)
+        assert (row.decision, row.decided_by) == ("same", "fuzzy")
+        assert row.signals["same_source"]["strong"] is True
+        assert (report.same_source_same, report.clusters_created) == (1, 1)
+
+    def test_a_development_with_shared_renders_never_merges(self, no_ai):
+        houses = [_listing("realu", address_raw="Liepų g.", year_built=2025) for _ in range(3)]
+        for house in houses:
+            _photos(house, P1, P2, P3)
+
+        report = run_dedup()
+
+        assert ListingCluster.objects.count() == 0
+        rows = DedupPair.objects.all()
+        assert len(rows) == 3
+        assert {r.decision for r in rows} == {"unsure"}
+        assert {r.signals["same_source"]["reason"] for r in rows} == {"photos_elsewhere"}
+        assert report.same_source_unsure == 3
+
+    def test_new_construction_with_the_same_photos_is_unsure(self, no_ai):
+        a, b = _repost(is_new_construction=True)
+
+        run_dedup()
+
+        assert ListingCluster.objects.count() == 0
+        assert _pair_row(a, b).signals["same_source"]["reason"] == "new_construction"
+
+    def test_a_house_number_veto_is_different(self, no_ai):
+        a = _listing("realu", address_raw="Liepų g. 5")
+        b = _listing("realu", address_raw="Liepų g. 7")
+
+        run_dedup()
+
+        assert _pair_row(a, b).decision == "different"
+
+    def test_an_unsure_pair_waits_without_being_rewritten(self, no_ai):
+        a, b = _realu_pair()
+        run_dedup()
+        before = _pair_row(a, b).updated_at
+
+        report = run_dedup()
+
+        assert report.cached == 1
+        assert _pair_row(a, b).updated_at == before
+
+    def test_the_owner_queue_cap_defers_the_rest(self, no_ai, settings):
+        settings.DEDUP_MAX_SAME_SOURCE_UNSURE_PER_RUN = 1
+        for city in ("Kretinga", "Palanga"):
+            _listing("realu", city=city)
+            _listing("realu", city=city)
+
+        first = run_dedup()
+        second = run_dedup()
+
+        assert (first.same_source_unsure, first.same_source_deferred) == (1, 1)
+        assert (second.same_source_unsure, second.cached) == (1, 1)
+        assert DedupPair.objects.filter(decision="unsure").count() == 2
+
+    def test_cross_portal_pairs_use_the_judge_cap_first(self, claude, settings):
+        settings.DEDUP_MAX_PAIRS_PER_RUN = 1
+        client = claude(NOT_SAME_PAYLOAD)
+        same_portal = [_listing("aruodas") for _ in range(3)]
+        a, b = _listing("domoplius", city="Palanga"), _listing("skelbiu", city="Palanga")
+
+        report = run_dedup()
+
+        assert client.messages.create.call_count == 1
+        assert (report.ai_judged, report.waiting_for_ai) == (1, 0)
+        assert _pair_row(a, b).decided_by == "ai"
+        assert report.same_source_unsure == 3
+        assert all(_pair_row(x, y).decided_by == "fuzzy" for x, y in [same_portal[:2]])
+
+    def test_the_owner_can_merge_two_ads_of_one_portal(self, no_ai):
+        a, b = _realu_pair()
+
+        _, cluster = record_manual_verdict(a, b, "same")
+        run_dedup()
+
+        assert set(ListingCluster.objects.get(pk=cluster.pk).listings.all()) == {a, b}
+
+
+@pytest.mark.django_db
+class TestSamePortalMergeGuard:
+    """An automatic merge may hold two active ads of one portal only when that very pair was
+    judged the same; otherwise it is two houses matched to one ad elsewhere."""
+
+    def test_two_ads_of_one_portal_judged_same_may_share_a_cluster(self):
+        a = _listing("realu", address_raw="Liepų g. 5")
+        b = _listing("realu", address_raw="Liepų g. 5")
+        x = _listing("skelbiu", address_raw="Liepų g. 5")
+        _cluster(a, x)
+        DedupPair.objects.create(
+            listing_a=a, listing_b=b, content_key="k", decision="same", decided_by="fuzzy"
+        )
+
+        outcome, cluster, conflict = file_same(b, x, _match())
+
+        assert (outcome, conflict) == ("joined", None)
+        assert set(cluster.listings.all()) == {a, b, x}
+
+    def test_two_ads_of_one_portal_not_judged_same_are_blocked(self):
+        a = _listing("realu", address_raw="Liepų g. 5")
+        b = _listing("realu", address_raw="Liepų g. 5")
+        x = _listing("skelbiu", address_raw="Liepų g. 5")
+        _cluster(a, x)
+
+        outcome, _, conflict = file_same(b, x, _match())
+
+        assert outcome == "blocked"
+        assert conflict.reason == "same_source"
+
+    def test_an_unsure_pair_of_one_portal_still_blocks(self):
+        a = _listing("realu", address_raw="Liepų g. 5")
+        b = _listing("realu", address_raw="Liepų g. 5")
+        x = _listing("skelbiu", address_raw="Liepų g. 5")
+        _cluster(a, x)
+        DedupPair.objects.create(
+            listing_a=a, listing_b=b, content_key="k", decision="unsure", decided_by="manual"
+        )
+
+        assert file_same(b, x, _match())[0] == "blocked"
+
+
+def _match() -> Match:
+    return Match(ListingCluster.Method.FUZZY, 0.9, "r", {})
 
 
 # --- The pair cache ---

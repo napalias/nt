@@ -670,6 +670,7 @@ SAME_PORTAL_LABELS = {
     "new_construction": "Nauja statyba: nuotraukos gali būti projekto vizualizacijos",
     "size": "Plotas nesutampa arba nenurodytas",
     "not_same": "Palyginimas neįsitikino",
+    "ambiguous": "Skelbimas panašus į kelis to paties portalo skelbimus",
 }
 
 

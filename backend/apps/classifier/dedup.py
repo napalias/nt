@@ -1,28 +1,44 @@
-"""Cross-source duplicate detection: the same property advertised on several portals.
+"""Duplicate detection: the same property advertised twice, on several portals or on one.
 
-1. Candidates (cheap, mostly in the database): pairs of active listings from different
-   sources with the same property and listing type, where any of these holds: an equal
-   address key with a street part; both pins precise (exact or street) and within
-   DEDUP_CANDIDATE_RADIUS_M; the same city with price and area (plots: plot size) within
+1. Candidates (cheap, mostly in the database): pairs of active listings with the same
+   property and listing type, from any sources, where any of these holds: an equal address
+   key with a street part; both pins precise (exact or street) and within
+   DEDUP_CANDIDATE_RADIUS_M; the same town (the city, or the address key's settlement when a
+   source gives no city) with price and area (plots: plot size) within
    DEDUP_CANDIDATE_TOLERANCE; a near-identical photo hash. Pairs already in one cluster are
    left out.
 2. Score (fuzzy.py, pure): address, distance, photos, price, area, plot, rooms, year. Hard
    vetoes make a pair "different". At or above DEDUP_AUTO_SAME (with two kinds of evidence,
    one of them a full address or a photo match) it is "same"; at or below
    DEDUP_AUTO_DIFFERENT "different"; in between, the grey band.
-3. Grey band: the existing judge (Jev and Claude through judge.ask), at most
-   DEDUP_MAX_PAIRS_PER_RUN pairs a run. With no ANTHROPIC_API_KEY nothing is asked: the pair
-   is recorded "unsure" and not clustered; the owner can decide it by hand.
-4. Every decision is a DedupPair row: the pair cache and the audit trail. A fuzzy or AI
-   verdict is reused while the pair's content key is unchanged. A manual verdict is final:
-   "different" keeps two ads apart for good, also transitively (two clusters are never
-   merged when that would put a manually separated pair together).
-5. "Same" pairs merge transitively into one ListingCluster (the older cluster survives). An
+3. Two ads of one portal (fuzzy.same_portal_verdict): a portal lists every house of a
+   development, identical in address, price, area and year, so the text cannot tell a
+   repost from a twin house. "Same" needs a "same" score plus at least
+   DEDUP_SAME_SOURCE_MIN_PHOTOS near-identical photos that no third active ad shows, a
+   matching size, and neither ad new construction (renders); the pair must not be ambiguous
+   (below). A veto or a score under DEDUP_SAME_SOURCE_REVIEW_MIN is "different" (both cards
+   stay). Everything between is "unsure" for the owner: such a pair never goes to the judge
+   and is cached while its content holds. At most DEDUP_MAX_SAME_SOURCE_UNSURE_PER_RUN new
+   ones a run, most alike first; the rest are scored again next run. Cross-portal pairs are
+   decided first and alone use the judge's cap.
+4. Grey band (cross-portal pairs): the existing judge (Jev and Claude through judge.ask), at
+   most DEDUP_MAX_PAIRS_PER_RUN pairs a run. With no ANTHROPIC_API_KEY nothing is asked: the
+   pair is recorded "unsure" and not clustered; the owner can decide it by hand.
+5. Every decision is a DedupPair row: the pair cache and the audit trail. A fuzzy or AI
+   verdict is reused while the pair's content key is unchanged. A manual verdict is final
+   and no run rescores it: "same" keeps two ads together, "different" keeps them apart for
+   good, also transitively (two clusters are never merged when that would put a manually
+   separated pair together), "unsure" leaves the pair to the owner. Undo is below.
+6. "Same" pairs merge transitively into one ListingCluster (the older cluster survives). An
    automatic merge is also refused when it would join two listings the scorer vetoes
    (different house numbers, say: an ad without a number cannot chain number 12 and number
-   14 together) or two active ads of one portal. A "same" pair whose ad matches two or more
-   ads of one other portal is ambiguous (a project of identical houses) and goes to the
-   grey band. At the end of a run every cluster's canonical ad is picked again.
+   14 together) or two active ads of one portal, unless that very pair is recorded "same"
+   (by the rule in 3 or by the owner): two ads of one portal joined only through an ad
+   elsewhere are two houses matched to that ad. A "same" pair whose ad matches two or more
+   ads of one portal is ambiguous and goes to the grey band; this counts the ad's own portal
+   too, so an ad matching two of its portal's ads by the scorer is never merged with either
+   (cross-portal ambiguity is unchanged). At the end of a run every cluster's canonical ad
+   is picked again.
 
 The content key is a digest of both listings' content hashes plus the fields the scorer reads
 that the content hash does not cover: the address key (backfilled later), the pin and its
@@ -338,12 +354,17 @@ def _number(value: Any) -> float | None:
 
 
 def _eligible(a: Listing, b: Listing) -> bool:
-    return (
-        a.pk != b.pk
-        and a.source != b.source
-        and a.property_type == b.property_type
-        and a.listing_type == b.listing_type
-    )
+    """Two ads of one portal are eligible too: they are decided by the stricter rule."""
+    return a.pk != b.pk and a.property_type == b.property_type and a.listing_type == b.listing_type
+
+
+def _town(listing: Listing) -> str:
+    """The folded city, or the settlement of the address key when a source gives no city."""
+    city = fold(listing.city)
+    if city:
+        return city
+    parts = (listing.address_key or "").split("|")
+    return parts[0].strip() if len(parts) == 3 else ""
 
 
 def _size(listing: Listing) -> float | None:
@@ -387,26 +408,22 @@ def _candidate_pairs(
     for listing in listings:
         if listing.location_precision not in PRECISE:
             continue
-        near = (
-            Listing.objects.filter(
-                is_active=True,
-                pk__gt=listing.pk,
-                location_precision__in=PRECISE,
-                property_type=listing.property_type,
-                listing_type=listing.listing_type,
-                location__dwithin=(listing.location, D(m=radius_m)),
-            )
-            .exclude(source=listing.source)
-            .values_list("pk", flat=True)
-        )
+        near = Listing.objects.filter(
+            is_active=True,
+            pk__gt=listing.pk,
+            location_precision__in=PRECISE,
+            property_type=listing.property_type,
+            listing_type=listing.listing_type,
+            location__dwithin=(listing.location, D(m=radius_m)),
+        ).values_list("pk", flat=True)
         for pk in near:
             if pk in by_pk:
                 add(listing, by_pk[pk], "distance")
 
-    # Same city, price and size within the tolerance: a sweep over each city sorted by price.
+    # Same town, price and size within the tolerance: a sweep over each town sorted by price.
     by_city: dict[tuple[str, str, str], list[tuple[float, float, Listing]]] = defaultdict(list)
     for listing in listings:
-        city, price, size = fold(listing.city), _number(listing.price), _size(listing)
+        city, price, size = _town(listing), _number(listing.price), _size(listing)
         if city and price and size:
             by_city[(listing.property_type, listing.listing_type, city)].append(
                 (price, size, listing)
@@ -538,17 +555,19 @@ def _find_conflict(
 ) -> Conflict | None:
     """A pair across the two sides that must not end up in one cluster: one the owner
     separated, and for automatic merges also one the scorer vetoes, or two active ads of one
-    portal (a portal lists a property once: two of its ads in one cluster are two houses of a
-    project matched to the same ad elsewhere)."""
+    portal that were not themselves judged the same (two of its ads joined only through an ad
+    elsewhere are two houses of a project matched to that ad)."""
     everyone = side_a | side_b
-    manual = DedupPair.objects.filter(
-        decided_by=DecidedBy.MANUAL,
-        decision=Decision.DIFFERENT,
+    rows = DedupPair.objects.filter(
+        Q(decided_by=DecidedBy.MANUAL, decision=Decision.DIFFERENT) | Q(decision=Decision.SAME),
         listing_a_id__in=everyone,
         listing_b_id__in=everyone,
-    ).values_list("listing_a_id", "listing_b_id")
-    for x, y in manual:
-        if (x in side_a and y in side_b) or (x in side_b and y in side_a):
+    ).values_list("listing_a_id", "listing_b_id", "decision")
+    judged_same: set[tuple[int, int]] = set()
+    for x, y, decision in rows:
+        if decision == Decision.SAME:
+            judged_same.add((x, y))
+        elif (x in side_a and y in side_b) or (x in side_b and y in side_a):
             return Conflict(x, y, "manual")
     if not check_vetoes:
         return None
@@ -559,8 +578,14 @@ def _find_conflict(
             if {x, y} == set(skip) or x not in listings or y not in listings:
                 continue
             first, second = listings[x], listings[y]
-            if first.source == second.source and first.is_active and second.is_active:
-                return Conflict(min(x, y), max(x, y), "same_source")
+            low, high = min(x, y), max(x, y)
+            if (
+                first.source == second.source
+                and first.is_active
+                and second.is_active
+                and (low, high) not in judged_same
+            ):
+                return Conflict(low, high, "same_source")
             score = fuzzy.score_pair(facts(first), facts(second), t)
             if score.vetoes:
                 return Conflict(min(x, y), max(x, y), score.vetoes[0].code)
@@ -761,6 +786,12 @@ class DedupReport:
     blocked: int = 0
     ambiguous: int = 0
     common_photos: int = 0
+    # Two ads of one portal: candidates scored this run, merged, sent to the owner, and new
+    # owner-queue pairs left for the next run by DEDUP_MAX_SAME_SOURCE_UNSURE_PER_RUN.
+    same_source_scored: int = 0
+    same_source_same: int = 0
+    same_source_unsure: int = 0
+    same_source_deferred: int = 0
     ai_available: bool = False
     created_cluster_ids: list[int] = field(default_factory=list)
 
@@ -834,11 +865,36 @@ def _cached_match(row: DedupPair) -> Match:
     return Match(method, confidence, str(signals.get("reasoning", "")), signals)
 
 
+def _same_source_signal(row: DedupPair) -> bool:
+    return isinstance(row.signals, dict) and isinstance(row.signals.get("same_source"), dict)
+
+
 def _is_final(row: DedupPair) -> bool:
-    """A cached verdict to reuse. A fuzzy "unsure" is a pair waiting for the judge."""
-    return row.decided_by == DecidedBy.AI or (
-        row.decided_by == DecidedBy.FUZZY and row.decision != Decision.UNSURE
-    )
+    """A cached verdict to reuse. A cross-portal fuzzy "unsure" is a pair waiting for the
+    judge; a one-portal one waits for the owner and is final while its content holds."""
+    if row.decided_by == DecidedBy.AI:
+        return True
+    if row.decided_by != DecidedBy.FUZZY:
+        return False
+    return row.decision != Decision.UNSURE or _same_source_signal(row)
+
+
+def _photo_partners(photos: PhotoIndex) -> dict[int, set[int]]:
+    """Listing id -> the other listings showing one of its (usable) photos."""
+    partners: dict[int, set[int]] = defaultdict(set)
+    for x, y in photos.pairs:
+        partners[x].add(y)
+        partners[y].add(x)
+    return partners
+
+
+def _scoring_order(item: tuple[Listing, Listing, str, list[str], fuzzy.PairScore]) -> tuple:
+    """Cross-portal pairs first, in pk order (they use the judge's cap); then one-portal
+    pairs, most alike first (they fill the owner's queue up to its cap)."""
+    a, b, _, _, score = item
+    if a.source != b.source:
+        return (0, 0.0, a.pk, b.pk)
+    return (1, -score.score, a.pk, b.pk)
 
 
 def run_dedup(radius_m: float | None = None, *, rescore: bool = False) -> DedupReport:
@@ -905,9 +961,11 @@ def run_dedup(radius_m: float | None = None, *, rescore: bool = False) -> DedupR
 
     ambiguous = _ambiguous([(a, b) for a, b, _, _, score in scored if score.verdict == "same"])
     report.ambiguous = len(ambiguous)
+    partners = _photo_partners(photos)
+    owner_cap = settings.DEDUP_MAX_SAME_SOURCE_UNSURE_PER_RUN
 
     # Pass 2: decide, ask the judge for the grey band, cluster.
-    for a, b, key, reasons, score in scored:
+    for a, b, key, reasons, score in sorted(scored, key=_scoring_order):
         signals = {**score.as_dict(), "candidate": reasons}
         verdict_kind = score.verdict
         if verdict_kind == "same" and (a.pk, b.pk) in ambiguous:
@@ -915,6 +973,42 @@ def run_dedup(radius_m: float | None = None, *, rescore: bool = False) -> DedupR
             signals["ambiguous"] = True  # several ads of one portal match the same ad
         # The row always carries the fuzzy score; an AI confidence goes into signals["ai"].
         save = partial(_save_pair, a, b, key, score=score.score, signals=signals)
+
+        if a.source == b.source:
+            # One portal: never the judge. Photos merge; what looks alike waits for the owner.
+            report.same_source_scored += 1
+            shared = bool((partners[a.pk] | partners[b.pk]) - {a.pk, b.pk})
+            portal = fuzzy.same_portal_verdict(
+                score,
+                facts(a, photos),
+                facts(b, photos),
+                min_photos=settings.DEDUP_SAME_SOURCE_MIN_PHOTOS,
+                review_min=settings.DEDUP_SAME_SOURCE_REVIEW_MIN,
+                shared_elsewhere=shared,
+            )
+            if portal.verdict == "same" and (a.pk, b.pk) in ambiguous:
+                portal = fuzzy.PortalVerdict("grey", "ambiguous", portal.score)
+            signals["same_source"] = {
+                "strong": portal.verdict == "same",
+                "reason": portal.reason,
+                "label": portal.label,
+            }
+            if portal.verdict == "same":
+                reasoning = signals["reasoning"] = f"{portal.label}. {score.summary_lt()}"
+                save(Decision.SAME)
+                report.same += 1
+                report.same_source_same += 1
+                file(a, b, Match(ListingCluster.Method.FUZZY, score.score, reasoning, signals))
+            elif portal.verdict == "different":
+                save(Decision.DIFFERENT)
+                report.different += 1
+            elif report.same_source_unsure >= owner_cap:
+                report.same_source_deferred += 1  # scored again next run
+            else:
+                save(Decision.UNSURE)
+                report.unsure += 1
+                report.same_source_unsure += 1
+            continue
 
         if verdict_kind == "same":
             signals["reasoning"] = score.summary_lt()
