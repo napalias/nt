@@ -16,6 +16,7 @@ from apps.listings.models import Listing, PriceChange, ScrapeRun
 from apps.listings.normalize import legacy_source_id, stable_source_id
 from apps.listings.store import save_scraped
 from apps.personal.models import ListingMark
+from apps.personal.scoring import active_rules, score_text
 
 pytestmark = pytest.mark.django_db
 
@@ -251,8 +252,12 @@ class TestUntouched:
         listing.refresh_from_db()
         mark.refresh_from_db()
         assert mark.is_favourite and mark.note == "Skambinti"
-        assert listing.keyword_score == 4.5
-        assert listing.keyword_hits == ["miškas"]
+        # The store never writes the ranking columns. They are derived: when an update
+        # rewrites the ad's text, the keyword-scoring signal (apps/personal/signals.py)
+        # recomputes them from the rules, so the made-up 4.5 above does not survive.
+        score, hits = score_text(listing.search_text, active_rules())
+        assert listing.keyword_score == score
+        assert listing.keyword_hits == hits
         assert listing.last_checked_at == checked
         assert listing.last_check_result == Listing.CheckResult.OK
         assert Listing.objects.count() == 1
