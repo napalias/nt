@@ -6,7 +6,8 @@ change stamps) are plain functions with their own tests. Nothing here deletes a 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from enum import Enum
 
 from django.conf import settings
 from django.contrib.gis.geos import Point
@@ -27,6 +28,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from apps.listings.models import Listing
+from apps.personal.marks import fold_marks
 from apps.personal.models import DislikedLocation, ListingMark, UserSettings
 from apps.personal.queries import sources_for
 
@@ -127,19 +129,36 @@ def set_location_active(location: DislikedLocation, active: bool, now: datetime)
     location.is_active = active
 
 
+class Keep(Enum):
+    """Leave this mark field alone: for the fields where None means "clear"."""
+
+    KEEP = "keep"
+
+
+KEEP = Keep.KEEP
+
+
 def apply_mark(
     listing: Listing,
     *,
     is_favourite: bool | None,
     note: str | None,
     seen: bool | None,
+    stage: str | None = None,
+    viewing_at: datetime | None | Keep = KEEP,
+    remind_at: date | None | Keep = KEEP,
+    stage_stamp: datetime | None = None,
     now: datetime | None = None,
 ) -> ListingMark:
     """Apply a partial mark change, stamping each timestamp only when its value changes.
 
     Unfavouriting clears `favourited_at` (it says when the ad became a favourite); `seen`
-    false clears `seen_at`. A call that changes nothing on an unmarked ad creates no row and
-    returns an unsaved, empty mark."""
+    false clears `seen_at`. `stage` None leaves it, "" clears it; a different stage stamps
+    `stage_changed_at` with `stage_stamp` (default: now). `viewing_at` and `remind_at` are
+    left alone with KEEP and cleared with None. A call that changes nothing on an unmarked ad
+    creates no row and returns an unsaved, empty mark."""
+    if stage and stage not in ListingMark.Stage.values:
+        raise ValueError(f"Unknown stage {stage!r}")
     now = now or timezone.now()
     with transaction.atomic():
         mark = ListingMark.objects.select_for_update().filter(listing=listing).first()
@@ -160,6 +179,16 @@ def apply_mark(
         elif seen is False and mark.seen_at is not None:
             mark.seen_at = None
             changed = True
+        if stage is not None and stage != mark.stage:
+            mark.stage = stage
+            mark.stage_changed_at = stage_stamp or now
+            changed = True
+        if viewing_at is not KEEP and viewing_at != mark.viewing_at:
+            mark.viewing_at = viewing_at
+            changed = True
+        if remind_at is not KEEP and remind_at != mark.remind_at:
+            mark.remind_at = remind_at
+            changed = True
         if changed:
             mark.save()
     return mark
@@ -171,20 +200,42 @@ def apply_mark_to_property(
     is_favourite: bool | None,
     note: str | None,
     seen: bool | None,
+    stage: str | None = None,
+    viewing_at: datetime | None | Keep = KEEP,
+    remind_at: date | None | Keep = KEEP,
     now: datetime | None = None,
 ) -> ListingMark:
     """Apply a mark change to the listing and every listing clustered with it.
 
     The feed shows one row per property and reads its marks from all of its listings
     (favourite if any is), so an unfavourite or a cleared note must reach all of them, or
-    the row would keep showing the old value. Returns the given listing's mark."""
+    the row would keep showing the old value. Returns the given listing's mark.
+
+    The stage is the property's: `stage_changed_at` moves only when the new stage differs
+    from the property's current one (marks.fold_marks). Listings that lag behind (an ad that
+    joined the property later) take the stage with the property's existing time."""
     now = now or timezone.now()
     with transaction.atomic():
         members = sources_for([listing])[listing.pk]
+        stage_stamp = None
+        if stage is not None:
+            marks = ListingMark.objects.select_for_update().filter(listing__in=members)
+            current = fold_marks(marks)
+            stage_stamp = current.stage_changed_at if stage == current.stage else now
+        change = {
+            "is_favourite": is_favourite,
+            "note": note,
+            "seen": seen,
+            "stage": stage,
+            "viewing_at": viewing_at,
+            "remind_at": remind_at,
+            "stage_stamp": stage_stamp,
+            "now": now,
+        }
         for member in members:
             if member.pk != listing.pk:
-                apply_mark(member, is_favourite=is_favourite, note=note, seen=seen, now=now)
-        return apply_mark(listing, is_favourite=is_favourite, note=note, seen=seen, now=now)
+                apply_mark(member, **change)
+        return apply_mark(listing, **change)
 
 
 @dataclass(frozen=True)

@@ -8,13 +8,16 @@ has no "empty" state. A field typed `X | None = None` may be sent as null to cle
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum
 from typing import Annotated, Any
 
 from django.conf import settings
+from django.utils import timezone
 from ninja import Field, Schema
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
+
+from apps.personal.models import ListingMark
 
 _WEST, _SOUTH, _EAST, _NORTH = settings.LITHUANIA_BBOX
 
@@ -156,12 +159,39 @@ class MarkOut(Schema):
     note: str
     note_updated_at: datetime | None
     seen_at: datetime | None
+    stage: str = Field(description="'' (no stage) or a ListingMark.Stage value")
+    stage_label: str = Field(description="Lithuanian label of the stage; '' without one")
+    viewing_at: datetime | None
+    remind_at: date | None
+    stage_changed_at: datetime | None = Field(
+        description="When the property's stage last took a different value"
+    )
 
 
 class MarkIn(Schema):
+    """Partial. The stage fields go to every listing of the property, like the rest; a
+    stage changes nothing else (nothing is hidden or sent)."""
+
     is_favourite: bool = None
     note: Note = None
     seen: bool = Field(default=None, description="false clears seen_at")
+    stage: ListingMark.Stage | None = Field(default=None, description="null or '' clears the stage")
+    viewing_at: datetime | None = Field(
+        default=None, description="null or '' clears; a time without a zone is Lithuanian time"
+    )
+    remind_at: date | None = Field(default=None, description="YYYY-MM-DD; null or '' clears")
+
+    @field_validator("stage", "viewing_at", "remind_at", mode="before")
+    @classmethod
+    def _empty_clears(cls, value: Any) -> Any:
+        return None if value == "" else value
+
+    @field_validator("viewing_at")
+    @classmethod
+    def _local_when_naive(cls, value: datetime | None) -> datetime | None:
+        if value is not None and timezone.is_naive(value):
+            return timezone.make_aware(value)  # settings.TIME_ZONE, Europe/Vilnius
+        return value
 
 
 class SeenIn(Schema):
@@ -189,6 +219,7 @@ class FeedView(str, Enum):
 
 class FeedSort(str, Enum):
     NEWEST = "newest"
+    OLDEST = "oldest"
     SCORE = "score"
     PRICE_ASC = "price_asc"
     PRICE_DESC = "price_desc"
@@ -219,6 +250,17 @@ class FeedFilters(Schema):
         default=None, description="Comma-separated portals; a property matches if any carries it"
     )
     price_dropped: bool = Field(default=False, description="Only ads with a recent price cut")
+    hide_reserved: bool = Field(default=False, description="Leave out ads marked reserved")
+    land_purpose: str | None = Field(
+        default=None, description="Comma-separated Listing.LandPurpose values; any of them"
+    )
+    utilities: str | None = Field(
+        default=None, description="Comma-separated Listing.Utility codes; all of them"
+    )
+    stage: str | None = Field(
+        default=None,
+        description="Comma-separated ListingMark.Stage values, any of them; 'any': has a stage",
+    )
     lat: Lat | None = None
     lng: Lng | None = None
     radius_m: AreaRadius = settings.DEFAULT_SEARCH_RADIUS_M
@@ -293,6 +335,24 @@ class FeedListingOut(Schema):
     is_hidden: bool
     hidden_by: list[int] = Field(description="Ids of the active disliked locations hiding it")
     home_distance_m: float | None = Field(description="None while no home point is set")
+    is_reserved: bool = Field(description="The portal says the ad is reserved")
+    land_purpose: str = Field(description="'' or a Listing.LandPurpose value")
+    land_purpose_label: str
+    utilities: list[str] = Field(description="Listing.Utility codes the ad names")
+    utility_labels: list[str] = Field(description="Their labels, same order; unknown: the code")
+    stage: str = Field(description="The property's stage: '' or a ListingMark.Stage value")
+    stage_label: str
+    viewing_at: datetime | None
+    remind_at: date | None
+    stage_changed_at: datetime | None
+    days_on_market: int = Field(
+        description="Whole days from the first sighting on any portal to now, or to when the "
+        "property went inactive"
+    )
+    price_drop_count: int = Field(description="Recorded price changes to a lower price")
+    price_drop_total_pct: float | None = Field(
+        description="Per cent below the first recorded price, 1 decimal; None when not lower"
+    )
 
 
 class FeedCountsOut(Schema):
@@ -340,6 +400,16 @@ class PriceHistoryOut(Schema):
     changed_at: datetime
 
 
+class ListingChangeOut(Schema):
+    field: str
+    old_value: str
+    new_value: str
+    changed_at: datetime
+
+
 class FeedListingDetailOut(FeedListingOut):
     description: str
     price_history: list[PriceHistoryOut] = Field(description="Newest first")
+    change_history: list[ListingChangeOut] = Field(
+        description="What scans found changed besides the price, newest first"
+    )

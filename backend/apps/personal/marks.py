@@ -1,0 +1,74 @@
+"""How a property's marks are read from the marks of its listings.
+
+A property (one feed row) can be several listings, one per portal, each with its own
+ListingMark row. Writes go to all of them (services.apply_mark_to_property), so they
+normally agree; they disagree when an ad joins the property after the others were marked.
+`fold_marks` decides what the property's mark is then, the same way for the feed rows and
+for the write path, which compares a new stage with the property's current one."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any
+
+from apps.personal.models import ListingMark
+
+
+@dataclass(frozen=True)
+class PropertyMark:
+    is_favourite: bool = False
+    seen_at: datetime | None = None
+    note: str = ""
+    stage: str = ""
+    stage_changed_at: datetime | None = None
+    viewing_at: datetime | None = None
+    remind_at: date | None = None
+
+
+def _written_key(mark: ListingMark) -> tuple:
+    # updated_at is set on every saved row; pk breaks a tie between two rows of one write.
+    return (mark.updated_at, mark.pk or 0)
+
+
+def _latest_value(marks: list[ListingMark], field: str) -> Any:
+    """The value of `field` on the most recently written mark that has one, else None. A
+    clear reaches every listing of the property, so "none has one" is the cleared state."""
+    with_value = [m for m in marks if getattr(m, field) is not None]
+    if not with_value:
+        return None
+    return getattr(max(with_value, key=_written_key), field)
+
+
+def fold_marks(marks: Iterable[ListingMark]) -> PropertyMark:
+    """One property's mark from its listings' marks:
+
+    - favourite if any listing is; seen at the earliest seen mark;
+    - the note most recently edited (else the first non-empty one);
+    - the stage of the listing whose stage changed last (a cleared stage included), with that
+      change's time; with no change time anywhere, the first non-empty stage;
+    - viewing time and reminder: the value on the most recently written mark that has one.
+    """
+    own = list(marks)
+    seen = [m.seen_at for m in own if m.seen_at is not None]
+    noted = [m for m in own if m.note_updated_at is not None]
+    if noted:
+        note = max(noted, key=lambda m: m.note_updated_at).note
+    else:
+        note = next((m.note for m in own if m.note), "")
+    stamped = [m for m in own if m.stage_changed_at is not None]
+    if stamped:
+        latest = max(stamped, key=lambda m: (m.stage_changed_at, m.pk or 0))
+        stage, stage_changed_at = latest.stage, latest.stage_changed_at
+    else:
+        stage, stage_changed_at = next((m.stage for m in own if m.stage), ""), None
+    return PropertyMark(
+        is_favourite=any(m.is_favourite for m in own),
+        seen_at=min(seen) if seen else None,
+        note=note,
+        stage=stage,
+        stage_changed_at=stage_changed_at,
+        viewing_at=_latest_value(own, "viewing_at"),
+        remind_at=_latest_value(own, "remind_at"),
+    )

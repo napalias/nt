@@ -95,8 +95,16 @@ class DislikedLocation(models.Model):
 
 
 class ListingMark(models.Model):
-    """The owner's marks on one ad: seen, favourite, note. One row per listing, made on the
-    first mark. PROTECT: a listing that carries the owner's notes cannot be deleted."""
+    """The owner's marks on one ad: seen, favourite, note, and where the property stands in
+    the search (stage, viewing time, reminder). One row per listing, made on the first mark.
+    PROTECT: a listing that carries the owner's notes cannot be deleted."""
+
+    class Stage(models.TextChoices):
+        CALL = "call", "Skambinti"
+        VIEWING_PLANNED = "viewing_planned", "Suplanuota apžiūra"
+        VIEWED = "viewed", "Apžiūrėta"
+        NEGOTIATING = "negotiating", "Derybos"
+        REJECTED = "rejected", "Atmesta"
 
     listing = models.OneToOneField(
         Listing, on_delete=models.PROTECT, related_name="mark", verbose_name="Skelbimas"
@@ -106,6 +114,14 @@ class ListingMark(models.Model):
     favourited_at = models.DateTimeField(null=True, blank=True, verbose_name="Pažymėta mėgstamu")
     note = models.TextField(blank=True, verbose_name="Pastaba")
     note_updated_at = models.DateTimeField(null=True, blank=True, verbose_name="Pastaba atnaujinta")
+    # "" = no stage. A stage only labels the property: it hides nothing and sends nothing.
+    stage = models.CharField(
+        max_length=16, choices=Stage.choices, blank=True, default="", verbose_name="Etapas"
+    )
+    viewing_at = models.DateTimeField(null=True, blank=True, verbose_name="Apžiūros laikas")
+    remind_at = models.DateField(null=True, blank=True, db_index=True, verbose_name="Priminti")
+    # When `stage` last took a different value (a clear counts); a repeat does not move it.
+    stage_changed_at = models.DateTimeField(null=True, blank=True, verbose_name="Etapas pakeistas")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="Atnaujinta")
 
     class Meta:

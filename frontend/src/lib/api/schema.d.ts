@@ -780,8 +780,9 @@ export interface paths {
         };
         /**
          * Feed Detail
-         * @description One ad in full: all photos, the description, price history and every source. Any
-         *     listing id works, also one that is not its property's representative.
+         * @description One ad in full: all photos, the description, price history, the other recorded
+         *     changes and every source. Any listing id works, also one that is not its property's
+         *     representative.
          */
         get: operations["apps_personal_feed_feed_detail"];
         put?: never;
@@ -891,7 +892,8 @@ export interface paths {
          * Put Mark
          * @description Partial: only the fields sent change. The mark row is made on first use. The change
          *     goes to every listing of the same property (cross-source duplicates), because the feed
-         *     shows them as one row.
+         *     shows them as one row. `stage`, `viewing_at` and `remind_at` are cleared by null or "";
+         *     `stage_changed_at` moves only when the property's stage really changes.
          */
         put: operations["apps_personal_api_put_mark"];
         post?: never;
@@ -1385,6 +1387,13 @@ export interface components {
             hide_disliked: boolean;
             /** Include In Digest */
             include_in_digest: boolean;
+            /** Instant Alert */
+            instant_alert: boolean;
+            /**
+             * Alert Min Score
+             * @description None: every match is alerted
+             */
+            alert_min_score: number | null;
             /** Is Active */
             is_active: boolean;
             /**
@@ -1501,6 +1510,17 @@ export interface components {
              */
             include_in_digest: boolean;
             /**
+             * Instant Alert
+             * @description Send a new match at once
+             * @default false
+             */
+            instant_alert: boolean;
+            /**
+             * Alert Min Score
+             * @description Instant alerts only for ads with keyword_score >= this
+             */
+            alert_min_score?: number | null;
+            /**
              * Is Active
              * @default true
              */
@@ -1551,6 +1571,13 @@ export interface components {
             hide_disliked?: boolean;
             /** Include In Digest */
             include_in_digest?: boolean;
+            /** Instant Alert */
+            instant_alert?: boolean;
+            /**
+             * Alert Min Score
+             * @description null: no threshold
+             */
+            alert_min_score?: number | null;
             /** Is Active */
             is_active?: boolean;
         };
@@ -2287,6 +2314,27 @@ export interface components {
              * @default false
              */
             price_dropped: boolean;
+            /**
+             * Hide Reserved
+             * @description Leave out ads marked reserved
+             * @default false
+             */
+            hide_reserved: boolean;
+            /**
+             * Land Purpose
+             * @description Comma-separated Listing.LandPurpose values; any of them
+             */
+            land_purpose?: string | null;
+            /**
+             * Utilities
+             * @description Comma-separated Listing.Utility codes; all of them
+             */
+            utilities?: string | null;
+            /**
+             * Stage
+             * @description Comma-separated ListingMark.Stage values, any of them; 'any': has a stage
+             */
+            stage?: string | null;
             /** Lat */
             lat?: number | null;
             /** Lng */
@@ -2313,7 +2361,7 @@ export interface components {
              */
             max_home_distance_m?: number | null;
             /** @default newest */
-            sort: "newest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
+            sort: "newest" | "oldest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
             /**
              * Page
              * @default 1
@@ -2329,7 +2377,7 @@ export interface components {
          * FeedSort
          * @enum {string}
          */
-        FeedSort: "newest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
+        FeedSort: "newest" | "oldest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
         /**
          * FeedView
          * @enum {string}
@@ -2454,6 +2502,56 @@ export interface components {
              * @description None while no home point is set
              */
             home_distance_m: number | null;
+            /**
+             * Is Reserved
+             * @description The portal says the ad is reserved
+             */
+            is_reserved: boolean;
+            /**
+             * Land Purpose
+             * @description '' or a Listing.LandPurpose value
+             */
+            land_purpose: string;
+            /** Land Purpose Label */
+            land_purpose_label: string;
+            /**
+             * Utilities
+             * @description Listing.Utility codes the ad names
+             */
+            utilities: string[];
+            /**
+             * Utility Labels
+             * @description Their labels, same order; unknown: the code
+             */
+            utility_labels: string[];
+            /**
+             * Stage
+             * @description The property's stage: '' or a ListingMark.Stage value
+             */
+            stage: string;
+            /** Stage Label */
+            stage_label: string;
+            /** Viewing At */
+            viewing_at: string | null;
+            /** Remind At */
+            remind_at: string | null;
+            /** Stage Changed At */
+            stage_changed_at: string | null;
+            /**
+             * Days On Market
+             * @description Whole days from the first sighting on any portal to now, or to when the property went inactive
+             */
+            days_on_market: number;
+            /**
+             * Price Drop Count
+             * @description Recorded price changes to a lower price
+             */
+            price_drop_count: number;
+            /**
+             * Price Drop Total Pct
+             * @description Per cent below the first recorded price, 1 decimal; None when not lower
+             */
+            price_drop_total_pct: number | null;
         };
         /** FeedPageOut */
         FeedPageOut: {
@@ -2574,6 +2672,27 @@ export interface components {
              * @default false
              */
             price_dropped: boolean;
+            /**
+             * Hide Reserved
+             * @description Leave out ads marked reserved
+             * @default false
+             */
+            hide_reserved: boolean;
+            /**
+             * Land Purpose
+             * @description Comma-separated Listing.LandPurpose values; any of them
+             */
+            land_purpose?: string | null;
+            /**
+             * Utilities
+             * @description Comma-separated Listing.Utility codes; all of them
+             */
+            utilities?: string | null;
+            /**
+             * Stage
+             * @description Comma-separated ListingMark.Stage values, any of them; 'any': has a stage
+             */
+            stage?: string | null;
             /** Lat */
             lat?: number | null;
             /** Lng */
@@ -2600,7 +2719,7 @@ export interface components {
              */
             max_home_distance_m?: number | null;
             /** @default newest */
-            sort: "newest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
+            sort: "newest" | "oldest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
         };
         /** MapOut */
         MapOut: {
@@ -2747,6 +2866,56 @@ export interface components {
              * @description None while no home point is set
              */
             home_distance_m: number | null;
+            /**
+             * Is Reserved
+             * @description The portal says the ad is reserved
+             */
+            is_reserved: boolean;
+            /**
+             * Land Purpose
+             * @description '' or a Listing.LandPurpose value
+             */
+            land_purpose: string;
+            /** Land Purpose Label */
+            land_purpose_label: string;
+            /**
+             * Utilities
+             * @description Listing.Utility codes the ad names
+             */
+            utilities: string[];
+            /**
+             * Utility Labels
+             * @description Their labels, same order; unknown: the code
+             */
+            utility_labels: string[];
+            /**
+             * Stage
+             * @description The property's stage: '' or a ListingMark.Stage value
+             */
+            stage: string;
+            /** Stage Label */
+            stage_label: string;
+            /** Viewing At */
+            viewing_at: string | null;
+            /** Remind At */
+            remind_at: string | null;
+            /** Stage Changed At */
+            stage_changed_at: string | null;
+            /**
+             * Days On Market
+             * @description Whole days from the first sighting on any portal to now, or to when the property went inactive
+             */
+            days_on_market: number;
+            /**
+             * Price Drop Count
+             * @description Recorded price changes to a lower price
+             */
+            price_drop_count: number;
+            /**
+             * Price Drop Total Pct
+             * @description Per cent below the first recorded price, 1 decimal; None when not lower
+             */
+            price_drop_total_pct: number | null;
             /** Description */
             description: string;
             /**
@@ -2754,6 +2923,25 @@ export interface components {
              * @description Newest first
              */
             price_history: components["schemas"]["PriceHistoryOut"][];
+            /**
+             * Change History
+             * @description What scans found changed besides the price, newest first
+             */
+            change_history: components["schemas"]["ListingChangeOut"][];
+        };
+        /** ListingChangeOut */
+        ListingChangeOut: {
+            /** Field */
+            field: string;
+            /** Old Value */
+            old_value: string;
+            /** New Value */
+            new_value: string;
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
         };
         /** PriceHistoryOut */
         PriceHistoryOut: {
@@ -2931,8 +3119,31 @@ export interface components {
             note_updated_at: string | null;
             /** Seen At */
             seen_at: string | null;
+            /**
+             * Stage
+             * @description '' (no stage) or a ListingMark.Stage value
+             */
+            stage: string;
+            /**
+             * Stage Label
+             * @description Lithuanian label of the stage; '' without one
+             */
+            stage_label: string;
+            /** Viewing At */
+            viewing_at: string | null;
+            /** Remind At */
+            remind_at: string | null;
+            /**
+             * Stage Changed At
+             * @description When the property's stage last took a different value
+             */
+            stage_changed_at: string | null;
         };
-        /** MarkIn */
+        /**
+         * MarkIn
+         * @description Partial. The stage fields go to every listing of the property, like the rest; a
+         *     stage changes nothing else (nothing is hidden or sent).
+         */
         MarkIn: {
             /** Is Favourite */
             is_favourite?: boolean;
@@ -2943,7 +3154,24 @@ export interface components {
              * @description false clears seen_at
              */
             seen?: boolean;
+            /** @description null or '' clears the stage */
+            stage?: components["schemas"]["Stage"] | null;
+            /**
+             * Viewing At
+             * @description null or '' clears; a time without a zone is Lithuanian time
+             */
+            viewing_at?: string | null;
+            /**
+             * Remind At
+             * @description YYYY-MM-DD; null or '' clears
+             */
+            remind_at?: string | null;
         };
+        /**
+         * Stage
+         * @enum {string}
+         */
+        Stage: "call" | "viewing_planned" | "viewed" | "negotiating" | "rejected";
         /** SeenOut */
         SeenOut: {
             /**
@@ -4444,6 +4672,14 @@ export interface operations {
                 sources?: string | null;
                 /** @description Only ads with a recent price cut */
                 price_dropped?: boolean;
+                /** @description Leave out ads marked reserved */
+                hide_reserved?: boolean;
+                /** @description Comma-separated Listing.LandPurpose values; any of them */
+                land_purpose?: string | null;
+                /** @description Comma-separated Listing.Utility codes; all of them */
+                utilities?: string | null;
+                /** @description Comma-separated ListingMark.Stage values, any of them; 'any': has a stage */
+                stage?: string | null;
                 lat?: number | null;
                 lng?: number | null;
                 /** @description Radius in metres */
@@ -4454,7 +4690,7 @@ export interface operations {
                 saved_search?: number | null;
                 /** @description Absent: the settings limit; 0: no limit */
                 max_home_distance_m?: number | null;
-                sort?: "newest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
+                sort?: "newest" | "oldest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
                 page?: number;
                 page_size?: number;
             };
@@ -4507,6 +4743,14 @@ export interface operations {
                 sources?: string | null;
                 /** @description Only ads with a recent price cut */
                 price_dropped?: boolean;
+                /** @description Leave out ads marked reserved */
+                hide_reserved?: boolean;
+                /** @description Comma-separated Listing.LandPurpose values; any of them */
+                land_purpose?: string | null;
+                /** @description Comma-separated Listing.Utility codes; all of them */
+                utilities?: string | null;
+                /** @description Comma-separated ListingMark.Stage values, any of them; 'any': has a stage */
+                stage?: string | null;
                 lat?: number | null;
                 lng?: number | null;
                 /** @description Radius in metres */
@@ -4517,7 +4761,7 @@ export interface operations {
                 saved_search?: number | null;
                 /** @description Absent: the settings limit; 0: no limit */
                 max_home_distance_m?: number | null;
-                sort?: "newest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
+                sort?: "newest" | "oldest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
             };
             header?: never;
             path?: never;

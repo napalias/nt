@@ -143,6 +143,9 @@
 			max_home_distance_m: home && num(homeKm) ? Math.round(num(homeKm)! * 1000) : null,
 			hide_disliked: hideDisliked,
 			include_in_digest: inDigest,
+			// No control for these yet: keep what the filter has, so an edit does not reset them.
+			instant_alert: initial?.instant_alert ?? false,
+			alert_min_score: initial?.alert_min_score ?? null,
 			is_active: initial?.is_active ?? true
 		};
 	}

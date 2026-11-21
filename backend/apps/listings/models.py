@@ -57,6 +57,24 @@ class Listing(models.Model):
         STALE = "stale", "Nebegalioja"
         MANUAL = "manual", "Išjungta rankiniu būdu"
 
+    class LandPurpose(models.TextChoices):
+        HOUSE_PLOT = "house_plot", "Namų valda"
+        AGRICULTURAL = "agricultural", "Žemės ūkio"
+        FOREST = "forest", "Miškų ūkio"
+        RECREATIONAL = "recreational", "Rekreacinė"
+        COMMERCIAL = "commercial", "Komercinė"
+        OTHER = "other", "Kita"
+
+    class Utility(models.TextChoices):
+        """The codes `utilities` may hold. It is a JSON list, so these are not a field's
+        choices: the writer keeps to them, and readers show an unknown code as itself."""
+
+        ELECTRICITY = "electricity", "Elektra"
+        WATER = "water", "Vanduo"
+        SEWAGE = "sewage", "Kanalizacija"
+        GAS = "gas", "Dujos"
+        PAVED_ROAD = "paved_road", "Asfaltuotas privažiavimas"
+
     # --- Source tracking ---
     source = models.CharField(max_length=32, db_index=True, verbose_name="Šaltinis")
     source_url = models.URLField(max_length=500, verbose_name="Šaltinio nuoroda")
@@ -149,6 +167,19 @@ class Listing(models.Model):
     cadastral_number = models.CharField(
         max_length=64, blank=True, db_index=True, verbose_name="Kadastro numeris"
     )
+
+    # --- Reservation and land (what the portal says; set by the scans, not by the owner) ---
+    is_reserved = models.BooleanField(default=False, db_index=True, verbose_name="Rezervuotas")
+    land_purpose = models.CharField(
+        max_length=16,
+        choices=LandPurpose.choices,
+        blank=True,
+        default="",
+        db_index=True,
+        verbose_name="Žemės paskirtis",
+    )
+    # Listing.Utility codes the ad names, in no set order; [] = none named.
+    utilities = models.JSONField(default=list, blank=True, verbose_name="Komunikacijos")
 
     # --- Media ---
     photo_urls = models.JSONField(default=list, verbose_name="Nuotraukų nuorodos")
@@ -380,6 +411,37 @@ class PriceChange(models.Model):
 
     def __str__(self) -> str:
         return f"{self.listing_id}: {self.old_price} → {self.new_price}"
+
+
+class ListingChange(models.Model):
+    """One field of an ad that a scan found changed (the description, the photos, the area),
+    besides the price, which PriceChange records. One row per changed field per scan, the
+    values as text. Written by the scrapers' write pipeline; never edited, never deleted."""
+
+    listing = models.ForeignKey(
+        Listing, on_delete=models.CASCADE, related_name="changes", verbose_name="Skelbimas"
+    )
+    field = models.CharField(max_length=64, verbose_name="Laukas")
+    old_value = models.TextField(blank=True, verbose_name="Sena reikšmė")
+    new_value = models.TextField(blank=True, verbose_name="Nauja reikšmė")
+    changed_at = models.DateTimeField(default=timezone.now, db_index=True, verbose_name="Pastebėta")
+    scrape_run = models.ForeignKey(
+        ScrapeRun,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="listing_changes",
+        verbose_name="Nuskaitymas",
+    )
+
+    class Meta:
+        verbose_name = "Skelbimo pakeitimas"
+        verbose_name_plural = "Skelbimų pakeitimai"
+        ordering = ["-changed_at", "-pk"]
+        indexes = [models.Index(fields=["listing", "-changed_at"])]
+
+    def __str__(self) -> str:
+        return f"{self.listing_id}: {self.field}"
 
 
 class ListingPhotoHash(models.Model):
