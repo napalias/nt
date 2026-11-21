@@ -209,6 +209,9 @@ class NormalizePipeline:
         self._photos(item, spider)
         self._coordinates(item, spider)
         item["address_key"] = normalize.address_key(item.get("address"), item.get("city"))
+        # After the key, which stays what the source's own city gives: a source city is kept
+        # as written, a missing one comes from the address (or stays "" when unsure).
+        item["city"] = normalize.listing_city(item.get("address"), item.get("city"))
 
         if not item.get("scraped_at"):
             item["scraped_at"] = datetime.now(UTC).isoformat()
