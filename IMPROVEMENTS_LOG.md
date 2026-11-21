@@ -218,6 +218,36 @@ D1. Each branch is reviewed, tested (`scripts/wt.sh`), then merged into `main` o
   `SCAN_PROPERTY_TYPES=house,plot`. Two things T14 found on the way: pamario-nt lists no
   Kretinga plots today, and the existing house spiders still store ads carrying a "sold"
   badge as if they were for sale (only the new plot branch skips them).
+- **D1, update 2 (21 Nov).** T14 is merged and tested. Plots are off until you add
+  `SCAN_PROPERTY_TYPES=house,plot` to `.env`.
+- **D7. The 30 ads in your database today are leftovers, and none is from the Kretinga
+  area.** I rehearsed the migrations on a copy of your real data and looked at the rows:
+  20 domoplius houses from all over Lithuania (Kėdainiai, Vilnius, Kaunas, Druskininkai,
+  Utena) and 10 skelbiu rows that are not real estate at all (car ads and building services,
+  with the category path where the address should be, and no price). They come from early
+  test runs. So the honest count of useful ads you own right now is zero.
+  I deleted nothing and changed nothing in those rows. Left alone they do two things: they
+  show up in the new list as if they were current, and they jam removed-ad detection for
+  domoplius and skelbiu (every scan sees "most of the known ads are missing", takes itself
+  for broken, and switches nothing off). *You decide:* switch them off with one command
+  (they stay in the database and under "Neaktualūs"; a later sighting switches an ad back on):
+  `docker compose exec backend python manage.py retire_listings --source domoplius --not-seen-since 2026-11-21 --dry-run`
+  then the same without `--dry-run`, and again with `--source skelbiu`. Until you do, the
+  app tells you about the jam in the needs-attention list instead of staying silent (T16).
+- **D8. Every ordinary spider introduces itself as Chrome 124 on Windows.** That is the
+  project-wide `USER_AGENT` in `scrapers/realestate_spiders/settings.py`, from before this
+  run. It is a disguise, a mild one, and it is why some sites answer at all. The new pieces
+  from this run do not disguise themselves: the photo fetcher says `NTBot/1.0`, the session
+  browser sends its own real user agent, and the evasion flags in the aruodas spider are
+  gone. I left the old setting alone because changing it can break working scans while you
+  are away. *You decide:* keep it, or switch to an honest name and see which sites still
+  answer. For a personal tool at one request every three seconds I would try the honest name.
+- **D9. Docker's disk is almost full.** 47 GB, of which your databases use under 1 GB; the
+  rest is images (25 GB) and build cache from all your projects. It hit 100% during this run
+  and Postgres stopped accepting writes for a few minutes. I freed about 5 GB (dependency
+  caches of merged worktrees and unused build cache; no data). *You do:* raise the disk limit
+  in Docker Desktop (Settings, Resources) or run `docker system prune` yourself after
+  checking what it lists. A full disk under a database is the fastest way to lose data here.
 
 ---
 
