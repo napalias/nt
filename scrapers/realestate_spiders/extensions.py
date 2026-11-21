@@ -17,6 +17,9 @@ from apps.listings.lifecycle import apply_scan_result  # noqa: E402
 from apps.listings.models import ScrapeRun  # noqa: E402
 from apps.listings.scrape_runs import (  # noqa: E402
     RUN_ID_SETTING,
+    SCREENED_STAT,
+    SOLD_DOUBTED_REASON,
+    SOLD_DOUBTED_STAT,
     DroppedItemLog,
     clip_start_url,
     normalize_drop_reason,
@@ -24,11 +27,17 @@ from apps.listings.scrape_runs import (  # noqa: E402
     summarize_stats,
 )
 from apps.listings.sources import PROPERTY_TYPES  # noqa: E402
+from apps.listings.store import settle_sold  # noqa: E402
 from django.utils import timezone  # noqa: E402
 from scrapy import Request, Spider, signals  # noqa: E402
 from scrapy.crawler import Crawler  # noqa: E402
 
+from realestate_spiders.availability import SOLD_DROP_REASON, SoldOnPortal  # noqa: E402
+
 logger = logging.getLogger(__name__)
+
+# Held rows the recorder switched off as sold when the crawl closed (store.settle_sold).
+SOLD_SWITCHED_OFF_STAT = "nt/items_sold_switched_off"
 
 # Push live counts to the /scans page every N items, so a running scan shows progress.
 FLUSH_EVERY = 10
@@ -64,8 +73,12 @@ class ScrapeRunRecorder:
         # The same ads for the owner to read (URL, reason, title), capped. The removed-ad step
         # still gets every URL through `dropped_urls`, whatever the cap.
         self.dropped = DroppedItemLog()
+        # Ads the AvailabilityPipeline dropped as sold: settled together when the crawl has
+        # finished (`_settle_sold`), never while it runs. Keyed by row, so a repeat is one ad.
+        self.sold_identities: dict[tuple[str, str], dict[str, str]] = {}
+        self.sold_items = 0
         self.property_type = ""
-        self.seen = 0
+        self.seen = 0  # items saved or dropped: every ad the crawl built
 
     @classmethod
     def from_crawler(cls, crawler: Crawler) -> ScrapeRunRecorder:
@@ -133,11 +146,53 @@ class ScrapeRunRecorder:
             self.dropped_urls.add(url)
             title = item.get("title")  # only the ad's address and title are kept, no contacts
             self.dropped.add(url, str(exception), title if isinstance(title, str) else None)
+        if isinstance(exception, SoldOnPortal):
+            self.sold_items += 1
+            identity = exception.identity
+            if identity:
+                self.sold_identities[(identity["source"], identity["source_id"])] = identity
         self._tick()
 
     def spider_closed(self, spider: Spider, reason: str) -> None:
+        self._settle_sold(reason)  # first: it decides how the sold drops count in the status
         self._save({**self.stats.get_stats(), "finish_reason": reason}, running=False)
         self._apply_lifecycle(spider)
+
+    def _settle_sold(self, reason: str) -> None:
+        """Switch off the held rows of ads this crawl saw marked sold (store.settle_sold).
+
+        Only a crawl that finished settles anything: one that was stopped, cut or crashed
+        switches nothing off (a killed process never gets here at all, and nothing was written
+        while it ran). The mass-sold guard, judged on the source's active rows of the run's
+        property type (`self.property_type`), may refuse: then nothing is switched off, the drops
+        are filed under SOLD_DOUBTED_REASON and SOLD_DOUBTED_STAT makes the run partial. When
+        the sightings are applied, the drops count as screened, so they do not make it partial.
+        A failure is logged; the drops then count as trouble, as for any unexplained drop."""
+        if not self.sold_items:
+            return
+        if reason != "finished":
+            logger.warning(
+                "Crawl closed as %r: %d ads marked sold, nothing switched off",
+                reason,
+                self.sold_items,
+            )
+            return
+        try:
+            result = settle_sold(
+                list(self.sold_identities.values()), property_type=self.property_type
+            )
+        except Exception:
+            logger.warning("Could not settle %d sold ads", self.sold_items, exc_info=True)
+            return
+        if result["applied"]:
+            self.stats.inc_value(SCREENED_STAT, self.sold_items)
+            self.stats.set_value(SOLD_SWITCHED_OFF_STAT, result["switched_off"])
+        else:
+            self.stats.set_value(SOLD_DOUBTED_STAT, self.sold_items)
+            moved = self.drop_reasons.pop(SOLD_DROP_REASON, 0)
+            if moved:
+                self.drop_reasons[SOLD_DOUBTED_REASON] += moved
+        logger.info("Sold ads of this crawl: %s", result)
 
     def _apply_lifecycle(self, spider: Spider) -> None:
         """Count misses for ads this run did not see (apps/listings/lifecycle.py), on the row as
