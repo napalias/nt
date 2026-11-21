@@ -62,6 +62,8 @@ export interface Filters {
 	types: string[];
 	minPrice: number | null;
 	maxPrice: number | null;
+	/** Smallest living area in m². Judges buildings only: plots have none and stay in the list. */
+	minArea: number | null;
 	/** Plot size in ares (the API's unit). */
 	minPlot: number | null;
 	maxPlot: number | null;
@@ -87,6 +89,7 @@ export const emptyFilters = (): Filters => ({
 	types: [],
 	minPrice: null,
 	maxPrice: null,
+	minArea: null,
 	minPlot: null,
 	maxPlot: null,
 	maxDistKm: null,
@@ -131,6 +134,7 @@ export function parseFilters(params: URLSearchParams): Filters {
 			.filter((t) => PROPERTY_TYPES.some((p) => p.value === t)),
 		minPrice: num(params.get('min_price')),
 		maxPrice: num(params.get('max_price')),
+		minArea: num(params.get('min_area')),
 		minPlot: num(params.get('min_plot')),
 		maxPlot: num(params.get('max_plot')),
 		maxDistKm: num(params.get('max_km')),
@@ -170,6 +174,7 @@ export function filtersToParams(filters: Filters, base: URLSearchParams): URLSea
 	set('types', filters.types.join(','));
 	set('min_price', filters.minPrice);
 	set('max_price', filters.maxPrice);
+	set('min_area', filters.minArea);
 	set('min_plot', filters.minPlot);
 	set('max_plot', filters.maxPlot);
 	set('max_km', filters.maxDistKm);
@@ -193,6 +198,7 @@ export function activeFilterCount(f: Filters): number {
 		f.q.trim() !== '',
 		f.types.length > 0,
 		f.minPrice !== null || f.maxPrice !== null,
+		f.minArea !== null,
 		f.minPlot !== null || f.maxPlot !== null,
 		f.maxDistKm !== null,
 		f.showHidden,
@@ -219,6 +225,7 @@ export function toFeedQuery(
 		property_types: f.types.length ? f.types.join(',') : undefined,
 		min_price: f.minPrice ?? undefined,
 		max_price: f.maxPrice ?? undefined,
+		min_area_sqm: f.minArea ?? undefined,
 		min_plot_ares: f.minPlot ?? undefined,
 		max_plot_ares: f.maxPlot ?? undefined,
 		max_home_distance_m: f.maxDistKm !== null ? Math.round(f.maxDistKm * 1000) : undefined,

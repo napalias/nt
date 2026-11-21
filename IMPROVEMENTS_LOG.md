@@ -724,3 +724,21 @@ overlap. No task had to be redone with a stronger model.
    of it feels like before widening it.
 5. Backup from before this migration: `backups/realestate_20261121_151819.dump`. The restore
    drill on it passed (row counts match).
+
+## 11. After the third round (21 Nov, 22:40): three changes you asked for
+
+- **Land and houses look different on the map.** A house is a round pin, land is a square;
+  the colour still shows the status. The legend names both. Seen in a screenshot of the
+  test data, not yet on your real ads.
+- **House size filter on the list:** "Namo plotas nuo" (m²). It narrows the houses and
+  leaves land alone, because a plot has no living area. A house whose ad gives no area is
+  dropped by it. The same rule now holds for the area range of a saved filter, so a filter
+  "houses from 100 m², any type" keeps the plots in the digest and in alerts.
+- **Missed scans.** The old rule waited until a source had no scan for 26 hours. After a
+  late scan one evening, a morning scan slept through would have waited until the next
+  evening. Now a source is behind when it has not been scanned since its last scheduled
+  time, and that is checked every 10 minutes and when the workers start. Proven by tests
+  with a frozen clock. Your stack caught up seven sources tonight under the old rule; the
+  new rule has not yet met a real sleep and wake.
+
+Scans still run once a day per source. More scan times per day is a separate, small change.

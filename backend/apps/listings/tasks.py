@@ -5,12 +5,14 @@ import time
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from datetime import time as time_of_day
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import requests
 from celery import shared_task
 from celery.exceptions import SoftTimeLimitExceeded
+from celery.schedules import crontab
 from django.conf import settings
 from django.db import transaction
 from django.db.models import F, Q
@@ -109,8 +111,8 @@ def _skip_reason(source: Source, trigger: str, catch_up: bool, now: datetime) ->
     runs = ScrapeRun.objects.filter(spider=source.spider)
     if catch_up:
         # Another trigger got there while this run waited in the queue. A crawl that is still
-        # running started inside the window too, so it counts.
-        if runs.filter(started_at__gte=now - catch_up_window(source)).exists():
+        # running started since the scan time too, so it counts.
+        if runs.filter(started_at__gte=missed_since(source, now)).exists():
             return "scanned since the catch-up was queued"
         return ""
     if trigger != ScrapeRun.Trigger.BEAT:
@@ -306,20 +308,43 @@ def _queue_retry(run: ScrapeRun, delay: timedelta) -> None:
 # --- Missed schedules -------------------------------------------------------------------
 
 
-def catch_up_window(source: Source) -> timedelta:
-    """How long a scheduled source may go without a run before a catch-up run is due: about
-    a day for daily sources, a week for those that run on some weekdays only."""
-    if source.schedule.day_of_week.strip() == "*":
-        return timedelta(hours=settings.SCAN_CATCH_UP_AFTER_HOURS)
-    return timedelta(days=7, hours=settings.SCAN_CATCH_UP_SLACK_HOURS)
+def last_slot(source: Source, now: datetime) -> datetime:
+    """The latest moment at or before `now` at which the source's schedule said "scan".
+    Schedules are local time (settings.TIME_ZONE), like the beat entries made from them."""
+    days = crontab(**source.schedule.crontab_kwargs()).day_of_week  # 0 = Sunday
+    local = timezone.localtime(now)
+    at = time_of_day(source.schedule.hour, source.schedule.minute)
+    for back in range(8):
+        day = local.date() - timedelta(days=back)
+        if day.isoweekday() % 7 not in days:
+            continue
+        slot = timezone.make_aware(datetime.combine(day, at))
+        if slot <= now:
+            return slot
+    raise ValueError(f"{source.spider}: its schedule names no day of the week")
+
+
+def missed_since(source: Source, now: datetime) -> datetime:
+    """A scheduled source is behind when no run started at or after this moment.
+
+    It is the source's last scan time that is at least SCAN_CATCH_UP_GRACE_MINUTES old (a
+    time that just passed is left to the scheduled run, which may still wait in the queue),
+    less SCAN_CATCH_UP_SLACK_HOURS (a scan started shortly before its time counts for it).
+    So a morning scan slept through is due as soon as the laptop is awake, however late the
+    previous day's scan ran."""
+    slot = last_slot(source, now - timedelta(minutes=settings.SCAN_CATCH_UP_GRACE_MINUTES))
+    return slot - timedelta(hours=settings.SCAN_CATCH_UP_SLACK_HOURS)
 
 
 @shared_task
 def catch_up_missed_scans() -> dict:
-    """Queue one run for each scheduled source whose scan time passed while the stack was
-    off. Runs when a worker starts and hourly (config/celery.py).
+    """Queue one run for each scheduled source whose scan time passed without a scan: the
+    laptop slept, the stack was off, or the run was lost. Runs when a worker starts and every
+    SCAN_CATCH_UP_EVERY_MINUTES (config/celery.py), so a missed scan starts within minutes of
+    the machine being back.
 
-    A source is due when no run started within its catch-up window. Never two: a source with
+    A source is due when no run started since its last scan time (`missed_since`). Never
+    two: a source with
     a retry or catch-up already queued (SourceState.backoff_until ahead) is left alone, the
     row is locked while deciding, and the queued run checks again when it starts. Runs are
     spaced SCAN_CATCH_UP_SPACING_MINUTES apart, so the one scraper worker takes them in turn.
@@ -329,9 +354,9 @@ def catch_up_missed_scans() -> dict:
     skipped: dict[str, str] = {}
     for source in scheduled_sources():
         try:
-            since = now - catch_up_window(source)
+            since = missed_since(source, now)
             if ScrapeRun.objects.filter(spider=source.spider, started_at__gte=since).exists():
-                continue  # scanned within its window (a crawl still running counts too)
+                continue  # scanned since its scan time (a crawl still running counts too)
             countdown = (
                 settings.SCAN_CATCH_UP_FIRST_DELAY_S
                 + len(queued) * settings.SCAN_CATCH_UP_SPACING_MINUTES * 60

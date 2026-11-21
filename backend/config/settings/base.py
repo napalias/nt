@@ -224,10 +224,16 @@ SCAN_RETRY_FACTOR = env.int("SCAN_RETRY_FACTOR", default=3)
 SCAN_RETRY_MAX_RETRIES = env.int("SCAN_RETRY_MAX_RETRIES", default=3)
 # Failures in a row (failed, empty or blocked runs) at which a source counts as failing.
 SCAN_FAILING_AFTER = env.int("SCAN_FAILING_AFTER", default=3)
-# Missed schedules (beat does not run scans whose time passed while the laptop was off): a
-# scheduled source with no run started this long ago gets one catch-up run. Sources that run
-# on some weekdays only wait a week plus SCAN_CATCH_UP_SLACK_HOURS.
-SCAN_CATCH_UP_AFTER_HOURS = env.int("SCAN_CATCH_UP_AFTER_HOURS", default=26)
+# Missed schedules (the laptop slept or the stack was off at a source's scan time): a
+# scheduled source with no run started since its last scan time gets one catch-up run
+# (apps/listings/tasks.missed_since). The check runs when a worker starts and every
+# SCAN_CATCH_UP_EVERY_MINUTES (a divisor of 60), so a missed scan starts within minutes of
+# the machine being back.
+SCAN_CATCH_UP_EVERY_MINUTES = 10
+# A scan time younger than this is not "missed" yet: its scheduled run may still be queued.
+SCAN_CATCH_UP_GRACE_MINUTES = 30
+# A run started up to this long before a scan time counts for it (a scan by hand at 05:00
+# covers the 06:00 one).
 SCAN_CATCH_UP_SLACK_HOURS = 2
 # Catch-up runs start this long after the check, then one every SCAN_CATCH_UP_SPACING_MINUTES,
 # so the single scraper worker gets them one by one.

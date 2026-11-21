@@ -104,7 +104,15 @@
 			form.land = [];
 			form.utilities = [];
 		}
+		// The same for the living area when only plots are left: a plot has none.
+		if (form.types.length > 0 && form.types.every((t) => t === 'plot')) form.minArea = null;
 	}
+
+	// The living-area filter judges buildings: shown unless only plots are chosen, and kept
+	// while it is set so it can be cleared.
+	const areaFilter = $derived(
+		form.types.length === 0 || form.types.some((t) => t !== 'plot') || form.minArea !== null
+	);
 
 	// Land purpose and utilities show when plots are in the list (plots chosen, or no type
 	// chosen), and stay while one of them is set so it can be turned off.
@@ -197,6 +205,16 @@
 			<NumberInput unit="€" min={0} placeholder="Kaina nuo" aria-label="Kaina nuo" class="min-w-0 flex-1 sm:w-40 sm:flex-none" bind:value={form.minPrice} />
 			<NumberInput unit="€" min={0} placeholder="iki" aria-label="Kaina iki" class="min-w-0 flex-1 sm:w-32 sm:flex-none" bind:value={form.maxPrice} />
 		</div>
+		{#if areaFilter}
+			<NumberInput
+				unit="m²"
+				min={0}
+				placeholder="Namo plotas nuo"
+				aria-label="Gyvenamasis plotas nuo, m²"
+				class="w-full sm:w-48"
+				bind:value={form.minArea}
+			/>
+		{/if}
 		<div role="group" aria-label="Sklypo dydis" class="flex w-full gap-2 sm:w-auto">
 			<NumberInput unit="a" min={0} placeholder="Sklypas nuo" aria-label="Sklypo dydis nuo, arais" class="min-w-0 flex-1 sm:w-40 sm:flex-none" bind:value={form.minPlot} />
 			<NumberInput unit="a" min={0} placeholder="iki" aria-label="Sklypo dydis iki, arais" class="min-w-0 flex-1 sm:w-32 sm:flex-none" bind:value={form.maxPlot} />

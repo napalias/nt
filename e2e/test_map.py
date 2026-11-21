@@ -78,3 +78,10 @@ class MapPage(E2ETestCase):
         # "Rodyti paslėptus" brings back the rejected one together with the disliked area's ad.
         self.open_map("?hidden=1")
         self.assertEqual(11, self.map_count())
+
+    def test_the_legend_tells_a_house_from_a_plot(self):
+        self.open_map()
+        legend = self.page.locator("#map-legend-list")
+        expect(legend).to_be_visible()
+        expect(legend.get_by_text("Namas", exact=True)).to_be_visible()
+        expect(legend.get_by_text("Sklypas", exact=True)).to_be_visible()

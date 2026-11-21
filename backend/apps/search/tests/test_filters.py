@@ -83,6 +83,17 @@ class TestBounds:
         assert unknown.pk in applied(search())
 
 
+def test_a_living_area_bound_does_not_judge_plots():
+    big = listing(property_type=Listing.PropertyType.HOUSE, area_sqm=Decimal("140"))
+    listing(property_type=Listing.PropertyType.HOUSE, area_sqm=Decimal("80"))
+    listing(property_type=Listing.PropertyType.HOUSE, area_sqm=None)
+    plot = listing(property_type=Listing.PropertyType.PLOT, area_sqm=None)
+
+    assert applied(search(min_area_sqm=Decimal("100"))) == {big.pk, plot.pk}
+    assert applied(search(min_area_sqm=Decimal("100"), property_types=["house"])) == {big.pk}
+    assert plot.pk in applied(search(max_area_sqm=Decimal("100")))
+
+
 def test_rooms_is_an_exact_match():
     three = listing(rooms=3)
     listing(rooms=4)

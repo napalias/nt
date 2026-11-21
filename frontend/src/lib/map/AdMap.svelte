@@ -28,10 +28,19 @@
 		groupApproximate,
 		isApproximate,
 		pinKind,
+		pinShape,
 		type PinKind,
 		type ViewState
 	} from './geo';
-	import { HOME_COLOUR, MAP_BACKGROUND, PIN_STYLES, ZONE_COLOUR } from './pins';
+	import {
+		APPROX_SQUARE,
+		HOME_COLOUR,
+		MAP_BACKGROUND,
+		PIN_STROKE,
+		PIN_STYLES,
+		ZONE_COLOUR,
+		squareSide
+	} from './pins';
 
 	interface Props {
 		points: MapPoint[];
@@ -129,7 +138,50 @@
 	}
 	const empty = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection;
 
+	// Land is drawn as a square, buildings as the round pins below. A circle layer cannot draw
+	// a square, so the squares are small images made here, one per status colour, and shown
+	// by symbol layers. Drawn at twice the size so they stay sharp on a dense screen.
+	const IMAGE_SCALE = 2;
+	const isSquare: Expr = ['==', ['get', 'shape'], 'square'];
+	const notSquare: Expr = ['!=', ['get', 'shape'], 'square'];
+
+	function squareImage(side: number, stroke: number, fill: string, line: string): ImageData {
+		const pad = 1; // room for the anti-aliased edge
+		const size = (side + 2 * pad) * IMAGE_SCALE;
+		const canvas = document.createElement('canvas');
+		canvas.width = size;
+		canvas.height = size;
+		const ctx = canvas.getContext('2d')!;
+		ctx.scale(IMAGE_SCALE, IMAGE_SCALE);
+		const inset = pad + stroke / 2;
+		ctx.beginPath();
+		ctx.roundRect(inset, inset, side - stroke, side - stroke, 2);
+		ctx.fillStyle = fill;
+		ctx.fill();
+		ctx.lineWidth = stroke;
+		ctx.strokeStyle = line;
+		ctx.stroke();
+		return ctx.getImageData(0, 0, size, size);
+	}
+
+	function addSquareImages(m: MapLibreMap): void {
+		for (const kind of kinds) {
+			const style = PIN_STYLES[kind];
+			m.addImage(
+				`plot-${kind}`,
+				squareImage(squareSide(style.radius), PIN_STROKE, style.fill, style.stroke),
+				{ pixelRatio: IMAGE_SCALE }
+			);
+			m.addImage(
+				`plot-approx-${kind}`,
+				squareImage(APPROX_SQUARE.side, APPROX_SQUARE.stroke, '#ffffff', style.ring),
+				{ pixelRatio: IMAGE_SCALE }
+			);
+		}
+	}
+
 	function addLayers(m: MapLibreMap): void {
+		addSquareImages(m);
 		m.addSource(ZONES, { type: 'geojson', data: empty });
 		m.addSource(ADS, {
 			type: 'geojson',
@@ -157,7 +209,7 @@
 			id: 'approx-ring',
 			type: 'circle',
 			source: APPROX,
-			filter: ['==', ['get', 'count'], 1],
+			filter: ['all', ['==', ['get', 'count'], 1], notSquare],
 			paint: {
 				'circle-radius': 8,
 				'circle-color': '#ffffff',
@@ -165,16 +217,40 @@
 				'circle-stroke-color': byKind((k) => PIN_STYLES[k].ring, '#4f5667')
 			}
 		});
+		// The same for a plot: a hollow square.
+		m.addLayer({
+			id: 'approx-plot',
+			type: 'symbol',
+			source: APPROX,
+			filter: ['all', ['==', ['get', 'count'], 1], isSquare],
+			layout: {
+				'icon-image': ['concat', 'plot-approx-', ['get', 'kind']],
+				'icon-allow-overlap': true,
+				'icon-ignore-placement': true
+			}
+		});
 		m.addLayer({
 			id: 'ads-pin',
 			type: 'circle',
 			source: ADS,
-			filter: ['!', ['has', 'point_count']],
+			filter: ['all', ['!', ['has', 'point_count']], notSquare],
 			paint: {
 				'circle-radius': byKind((k) => PIN_STYLES[k].radius, 6),
 				'circle-color': byKind((k) => PIN_STYLES[k].fill, '#4f5667'),
-				'circle-stroke-width': 2,
+				'circle-stroke-width': PIN_STROKE,
 				'circle-stroke-color': byKind((k) => PIN_STYLES[k].stroke, '#ffffff')
+			}
+		});
+		// Land: the same colours as squares.
+		m.addLayer({
+			id: 'ads-plot',
+			type: 'symbol',
+			source: ADS,
+			filter: ['all', ['!', ['has', 'point_count']], isSquare],
+			layout: {
+				'icon-image': ['concat', 'plot-', ['get', 'kind']],
+				'icon-allow-overlap': true,
+				'icon-ignore-placement': true
 			}
 		});
 		for (const [id, source] of [
@@ -187,7 +263,8 @@
 				source,
 				filter: ['in', ['get', 'id'], ['literal', []]],
 				paint: {
-					'circle-radius': 13,
+					// A square reaches further out at its corners than a round pin of the same size.
+					'circle-radius': ['case', isSquare, 16, 13],
 					'circle-color': '#ffffff',
 					'circle-opacity': 0,
 					'circle-stroke-width': 2.5,
@@ -203,7 +280,7 @@
 		return {
 			type: 'Feature',
 			geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
-			properties: { id: p.id, kind: pinKind(p), ...extra }
+			properties: { id: p.id, kind: pinKind(p), shape: pinShape(p), ...extra }
 		};
 	}
 
@@ -316,7 +393,8 @@
 					properties: {
 						id: g.ids[0],
 						count: g.ids.length,
-						kind: first ? pinKind(first) : 'plain'
+						kind: first ? pinKind(first) : 'plain',
+						shape: first ? pinShape(first) : 'round'
 					}
 				};
 				return feature;
@@ -416,7 +494,9 @@
 			[e.point.x - reach, e.point.y - reach],
 			[e.point.x + reach, e.point.y + reach]
 		];
-		return m.queryRenderedFeatures(box, { layers: ['ads-pin', 'approx-ring'] });
+		return m.queryRenderedFeatures(box, {
+			layers: ['ads-pin', 'ads-plot', 'approx-ring', 'approx-plot']
+		});
 	}
 
 	function zoneAt(e: MapMouseEvent): DislikedLocation | undefined {

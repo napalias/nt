@@ -92,10 +92,11 @@ OTHER_ENTRIES = {
         "task": "apps.listings.tasks.notify_scrape_problems",
         "schedule": crontab(minute=45),
     },
-    # Scans whose time passed while the stack was off get one late run (also on worker start).
+    # Scans whose time passed while the laptop slept or the stack was off get one late run.
+    # Checked every few minutes and on worker start, so it follows a wake-up closely.
     "catch-up-missed-scans": {
         "task": CATCH_UP_TASK,
-        "schedule": crontab(minute=15),
+        "schedule": crontab(minute=f"*/{settings.SCAN_CATCH_UP_EVERY_MINUTES}"),
     },
 }
 

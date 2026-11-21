@@ -49,6 +49,31 @@ class ListRound3(E2ETestCase):
         expect(self.cards()).to_have_count(VISI)
         expect(self.card(RESERVED_PLOT)).to_have_count(1)
 
+    # --- house size ---
+
+    def test_a_house_size_filter_narrows_the_houses_and_keeps_the_land(self):
+        self.open("/listings")
+        expect(self.cards()).to_have_count(VISI)
+        field = self.filters().get_by_label("Gyvenamasis plotas nuo, m²")
+        field.fill("100")
+        expect(self.page).to_have_url(re.compile(r"[?&]min_area=100"))
+
+        expected = {row["title"] for row in self.api.listings(min_area_sqm=100)["results"]}
+        expect(self.cards()).to_have_count(len(expected))
+        titles = self.titles()
+        self.assertEqual(expected, titles)
+        self.assertLess(len(titles), VISI)
+        # The 84 m² house is gone; a plot has no living area to judge, so all three stay.
+        self.assertNotIn(OTHER_HOUSE, titles)
+        for plot in (RESERVED_PLOT, UTILITY_PLOT, FARM_PLOT):
+            self.assertIn(plot, titles)
+
+        # With only plots chosen there is nothing for it to judge: it goes away and clears.
+        self.filters().get_by_role("button", name="Sklypai").click()
+        expect(field).to_have_count(0)
+        expect(self.page).not_to_have_url(re.compile(r"min_area"))
+        expect(self.cards()).to_have_count(3)
+
     # --- land ---
 
     def test_land_purpose_and_utilities_filter_the_plots(self):

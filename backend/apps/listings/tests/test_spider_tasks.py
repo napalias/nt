@@ -8,8 +8,9 @@ consumed by `scraper_worker`, where the scrapers project is mounted at /app.
 import dataclasses
 import importlib
 import subprocess
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
 from celery.exceptions import SoftTimeLimitExceeded
@@ -26,6 +27,7 @@ from apps.listings.tasks import (
     LOG_TAIL_CHARS,
     LOG_TAIL_LINES,
     catch_up_missed_scans,
+    last_slot,
     run_spider,
 )
 from config.celery import CATCH_UP_ON_START_DELAY_S
@@ -553,6 +555,51 @@ def _old_run(spider: str, hours: float, status: str = "ok", trigger: str = "beat
     )
 
 
+VILNIUS = ZoneInfo("Europe/Vilnius")
+# A Monday morning after every daily scan time (06:00 to 08:20) and after Sunday's 04:00.
+MONDAY_9 = datetime(2026, 11, 23, 9, 0, tzinfo=VILNIUS)
+
+
+def _at(day: int, hour: int, minute: int = 0) -> datetime:
+    """A moment in November 2026, Lithuanian time (the 22nd is a Sunday)."""
+    return datetime(2026, 11, day, hour, minute, tzinfo=VILNIUS)
+
+
+def _run_at(spider: str, when: datetime, status: str = "ok", trigger: str = "beat") -> ScrapeRun:
+    return baker.make(ScrapeRun, spider=spider, status=status, trigger=trigger, started_at=when)
+
+
+def _queued_spiders(queued) -> list[str]:
+    return [c.kwargs["args"][0] for c in queued.call_args_list]
+
+
+class TestLastSlot:
+    def test_a_daily_source_after_and_before_its_time(self) -> None:
+        domoplius = get_source("domoplius")
+        assert (domoplius.schedule.hour, domoplius.schedule.minute) == (6, 0)
+        assert last_slot(domoplius, _at(23, 9)) == _at(23, 6)
+        assert last_slot(domoplius, _at(23, 6)) == _at(23, 6)
+        assert last_slot(domoplius, _at(23, 5, 59)) == _at(22, 6)
+
+    def test_a_weekly_source_goes_back_to_its_weekday(self) -> None:
+        tpdris = get_source("tpdris")
+        assert (tpdris.schedule.day_of_week, tpdris.schedule.hour) == ("sun", 4)
+        assert last_slot(tpdris, _at(23, 9)) == _at(22, 4)  # Monday: yesterday
+        assert last_slot(tpdris, _at(28, 23)) == _at(22, 4)  # Saturday: six days back
+        assert last_slot(tpdris, _at(22, 3)) == _at(15, 4)  # Sunday before 04:00: a week back
+
+
+@pytest.fixture
+def monday(monkeypatch):
+    """Freeze the clock the catch-up code reads; returns a setter to move it."""
+
+    def set_now(when: datetime) -> None:
+        monkeypatch.setattr(tasks.timezone, "now", lambda: when)
+
+    set_now(MONDAY_9)
+    return set_now
+
+
 class TestCatchUp:
     def test_queues_every_scheduled_source_once_spaced_out(self, queued, settings) -> None:
         result = catch_up_missed_scans()
@@ -577,26 +624,67 @@ class TestCatchUp:
         assert result["queued"] == []
         assert set(result["skipped"].values()) == {"a retry or catch-up is already queued"}
 
-    def test_recently_scanned_or_running_sources_are_left_alone(self, queued) -> None:
-        _old_run("domoplius", hours=2)
-        _old_run("realu", hours=1, status="running")
-        _old_run("alio", hours=30)  # missed
+    def test_sources_scanned_since_their_time_or_running_are_left_alone(
+        self, queued, monday
+    ) -> None:
+        _run_at("domoplius", _at(23, 6, 1))  # on time this morning
+        _run_at("realu", _at(23, 8), status="running")  # still crawling
+        _run_at("alio", _at(22, 6, 20))  # yesterday's scan; today's 06:20 was missed
         catch_up_missed_scans()
-        spiders = [c.kwargs["args"][0] for c in queued.call_args_list]
+        spiders = _queued_spiders(queued)
         assert "domoplius" not in spiders
         assert "realu" not in spiders
         assert "alio" in spiders
 
-    def test_a_weekly_source_waits_a_week(self, queued) -> None:
-        assert get_source("tpdris").schedule.day_of_week == "sun"
-        _old_run("tpdris", hours=3 * 24)
+    def test_a_morning_missed_asleep_is_caught_up_even_after_a_late_scan_yesterday(
+        self, queued, monday
+    ) -> None:
+        # The laptop slept through 06:00. Yesterday's scan was itself a late one (21:30), so
+        # "no scan for a day" would wait until this evening; the scan time is what counts.
+        _run_at("domoplius", _at(22, 21, 30))
         catch_up_missed_scans()
-        assert ["tpdris"] not in [c.kwargs["args"] for c in queued.call_args_list]
+        assert "domoplius" in _queued_spiders(queued)
+
+    def test_before_today_s_time_yesterday_s_scan_is_enough(self, queued, monday) -> None:
+        monday(_at(23, 5))  # 05:00: today's 06:00 has not come yet
+        _run_at("domoplius", _at(22, 6, 1))
+        catch_up_missed_scans()
+        assert "domoplius" not in _queued_spiders(queued)
+
+    def test_a_scan_time_that_just_passed_is_given_time_to_start(
+        self, queued, monday, settings
+    ) -> None:
+        settings.SCAN_CATCH_UP_GRACE_MINUTES = 30
+        _run_at("domoplius", _at(22, 6, 1))
+        monday(_at(23, 6, 10))  # ten minutes after 06:00: the scheduled run may still be queued
+        catch_up_missed_scans()
+        assert "domoplius" not in _queued_spiders(queued)
+        monday(_at(23, 6, 40))
         SourceState.objects.update(backoff_until=None)
-        ScrapeRun.objects.update(started_at=timezone.now() - timedelta(days=8))
         queued.reset_mock()
         catch_up_missed_scans()
-        assert ["tpdris"] in [c.kwargs["args"] for c in queued.call_args_list]
+        assert "domoplius" in _queued_spiders(queued)
+
+    def test_a_scan_shortly_before_its_time_counts_for_it(self, queued, monday, settings) -> None:
+        settings.SCAN_CATCH_UP_SLACK_HOURS = 2
+        _run_at("domoplius", _at(23, 5), trigger="manual")  # by hand, an hour early
+        _run_at("alio", _at(23, 3), trigger="manual")  # too early for 06:20
+        catch_up_missed_scans()
+        spiders = _queued_spiders(queued)
+        assert "domoplius" not in spiders
+        assert "alio" in spiders
+
+    def test_a_weekly_source_is_due_when_its_weekday_passed_without_a_scan(
+        self, queued, monday
+    ) -> None:
+        _run_at("tpdris", _at(22, 4, 5))  # yesterday, Sunday 04:05
+        catch_up_missed_scans()
+        assert "tpdris" not in _queued_spiders(queued)
+        SourceState.objects.update(backoff_until=None)
+        ScrapeRun.objects.filter(spider="tpdris").update(started_at=_at(20, 12))  # Friday
+        queued.reset_mock()
+        catch_up_missed_scans()
+        assert "tpdris" in _queued_spiders(queued)
 
     def test_paused_and_unbuilt_sources_are_not_caught_up(self, queued) -> None:
         catch_up_missed_scans()
@@ -612,10 +700,10 @@ class TestCatchUp:
         assert len(result["queued"]) == len(scheduled_sources()) - 1
         assert not SourceState.objects.filter(spider=first, backoff_until__isnull=False).exists()
 
-    def test_queued_catch_up_skips_when_the_source_was_scanned_meanwhile(self) -> None:
+    def test_queued_catch_up_skips_when_the_source_was_scanned_meanwhile(self, monday) -> None:
         catch_up_missed_scans()
-        SourceState.objects.filter(spider="domoplius").update(backoff_until=timezone.now())
-        _old_run("domoplius", hours=0.5)
+        SourceState.objects.filter(spider="domoplius").update(backoff_until=MONDAY_9)
+        _run_at("domoplius", _at(23, 8, 30))
         with patch("subprocess.run") as run:
             result = run_spider("domoplius", trigger="beat", catch_up=True)
         run.assert_not_called()
@@ -631,10 +719,12 @@ class TestCatchUp:
         assert _backoff() is None
         assert ScrapeRun.objects.get().trigger == ScrapeRun.Trigger.BEAT
 
-    def test_runs_hourly_and_when_a_worker_starts(self) -> None:
+    def test_runs_every_few_minutes_and_when_a_worker_starts(self) -> None:
         entry = celery_app.conf.beat_schedule["catch-up-missed-scans"]
         assert entry["task"] == "apps.listings.tasks.catch_up_missed_scans"
-        assert entry["schedule"] == crontab(minute=15)
+        assert entry["schedule"] == crontab(
+            minute=f"*/{django_settings.SCAN_CATCH_UP_EVERY_MINUTES}"
+        )
         with patch.object(celery_app, "send_task") as send:
             worker_ready.send(sender=None)
         send.assert_called_once_with(

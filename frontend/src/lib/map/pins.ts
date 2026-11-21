@@ -3,7 +3,7 @@
  * the values are mirrored here from `tailwind.config.js` (status colours, DESIGN.md "Status
  * vocabulary"). The legend reads the same table, so the legend and the map cannot drift apart.
  */
-import type { PinKind } from './geo';
+import type { PinKind, PinShape } from './geo';
 
 export interface PinStyle {
 	label: string;
@@ -40,3 +40,18 @@ export const MAP_BACKGROUND = '#eef0f4';
 
 /** Order of the kinds in the legend. */
 export const PIN_ORDER: PinKind[] = ['new', 'favourite', 'drop', 'inactive', 'hidden', 'plain'];
+
+/** What each shape stands for (the legend's first rows). Buildings other than houses are round too. */
+export const SHAPE_LABELS: Record<PinShape, string> = { round: 'Namas', square: 'Sklypas' };
+
+/** Stroke width of a pin, as the round pins are painted. */
+export const PIN_STROKE = 2;
+
+/**
+ * Outer side of a square pin, in CSS pixels. A square of a circle's full width looks heavier
+ * than the circle, so it is drawn a little narrower: the two then read as the same size.
+ */
+export const squareSide = (radius: number): number => Math.round(2 * radius + PIN_STROKE + 1);
+
+/** The hollow square of a plot whose position is only known to the town (as the hollow ring). */
+export const APPROX_SQUARE = { side: 19, stroke: 3 };

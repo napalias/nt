@@ -45,6 +45,16 @@ export function pinKind(point: MapPoint): PinKind {
 }
 
 /**
+ * The shape of a pin says what is for sale: land is a square, every building is round. The
+ * colour (pinKind) stays free for the status, so a new plot is a blue square.
+ */
+export type PinShape = 'round' | 'square';
+
+export function pinShape(point: Pick<MapPoint, 'property_type'>): PinShape {
+	return point.property_type === 'plot' ? 'square' : 'round';
+}
+
+/**
  * City-level (or unknown) precision means the point is the town centre, not the ad: it must
  * not look exact. Street-level and exact points are drawn as real positions.
  */

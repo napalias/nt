@@ -334,10 +334,24 @@ class TestFilters:
         make(property_type="flat", area_sqm=Decimal("60"), rooms=2)
 
         assert set(ids(feed(client, property_types="plot,house"))) == {plot.pk, house.pk}
-        assert ids(feed(client, min_area_sqm=100, max_area_sqm=120)) == [house.pk]
+        # A living-area bound judges buildings; a plot has no living area and stays.
+        assert set(ids(feed(client, min_area_sqm=100, max_area_sqm=120))) == {house.pk, plot.pk}
+        assert ids(feed(client, min_area_sqm=100, property_types="house")) == [house.pk]
         assert ids(feed(client, min_plot_ares=20)) == [plot.pk]
         assert ids(feed(client, max_plot_ares=10)) == [house.pk]
         assert ids(feed(client, min_rooms=3)) == [house.pk]
+
+    def test_a_living_area_bound_keeps_land_and_drops_small_or_unmeasured_houses(self, client):
+        big = make(area_sqm=Decimal("140"))
+        make(area_sqm=Decimal("80"))
+        make(area_sqm=None)  # a house whose area the ad does not give
+        plot = make(property_type="plot", plot_area_ares=Decimal("12"), area_sqm=None)
+        # Some portals put a plot's own size in the area field: still not a living area.
+        measured_plot = make(property_type="plot", area_sqm=Decimal("60"))
+
+        assert set(ids(feed(client, min_area_sqm=100))) == {big.pk, plot.pk, measured_plot.pk}
+        assert set(ids(feed(client, max_area_sqm=100))) >= {plot.pk, measured_plot.pk}
+        assert big.pk not in ids(feed(client, max_area_sqm=100))
 
     def test_q_needs_every_word(self, client):
         both = make(title="Namas prie miško", description="Yra šulinys")

@@ -97,7 +97,7 @@ from apps.personal.schemas import (
     PriceDropOut,
     PriceHistoryOut,
 )
-from apps.search.filters import apply_saved_search
+from apps.search.filters import apply_saved_search, living_area_q
 from apps.search.models import SavedSearch
 
 router = Router(tags=["listings"])
@@ -217,7 +217,6 @@ def _apply_filters(qs: QuerySet[Listing], filters: FeedFilters, ctx: FeedContext
         qs = apply_saved_search(qs, search)
     bounds = (
         ("price", filters.min_price, filters.max_price),
-        ("area_sqm", filters.min_area_sqm, filters.max_area_sqm),
         ("plot_area_ares", filters.min_plot_ares, filters.max_plot_ares),
     )
     for field, low, high in bounds:
@@ -225,6 +224,14 @@ def _apply_filters(qs: QuerySet[Listing], filters: FeedFilters, ctx: FeedContext
             qs = qs.filter(**{f"{field}__gte": Decimal(str(low))})
         if high is not None:
             qs = qs.filter(**{f"{field}__lte": Decimal(str(high))})
+    # Living area: buildings only, plots pass (apps/search/filters.living_area_q).
+    area_low, area_high = filters.min_area_sqm, filters.max_area_sqm
+    qs = qs.filter(
+        living_area_q(
+            None if area_low is None else Decimal(str(area_low)),
+            None if area_high is None else Decimal(str(area_high)),
+        )
+    )
     if filters.min_rooms is not None:
         qs = qs.filter(rooms__gte=filters.min_rooms)
     types = _property_types(filters.property_types)
