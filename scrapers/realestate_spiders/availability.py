@@ -26,10 +26,12 @@ import unicodedata
 from collections.abc import Iterable
 from enum import StrEnum
 
+from scrapy.exceptions import DropItem
 from scrapy.http import Response
 from scrapy.selector import SelectorList
 
 MAX_MARK_LENGTH = 60
+SOLD_DROP_REASON = "Sold on the portal"
 
 _SOLD_WORDS = frozenset(
     {
@@ -53,6 +55,16 @@ class Availability(StrEnum):
 
     SOLD = "sold"
     RESERVED = "reserved"
+
+
+class SoldOnPortal(DropItem):
+    """The drop of an ad the portal marks sold. It carries the row identity the store looks up
+    (source, source_id, source_url; None without a usable URL), so the ScrapeRunRecorder can
+    collect the crawl's sold sightings from `item_dropped` and settle them when it closes."""
+
+    def __init__(self, identity: dict[str, str] | None) -> None:
+        super().__init__(SOLD_DROP_REASON)
+        self.identity = identity
 
 
 def _words(text: str) -> set[str]:

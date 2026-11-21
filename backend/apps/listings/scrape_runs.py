@@ -29,8 +29,14 @@ RUN_ID_SETTING = "NT_SCRAPE_RUN_ID"
 
 # A run that saved items but dropped more than this share of what it found is partial.
 MAX_DROPPED_SHARE = 0.3
-# Counted by the scrapers' JevScreenPipeline for each ad it drops as "not a house for sale".
+# Counted by the scrapers' JevScreenPipeline for each ad it drops as "not a house for sale",
+# and by the ScrapeRunRecorder for the ads it applied as sold when the crawl closed.
 SCREENED_STAT = "nt/items_screened"
+# Set by the ScrapeRunRecorder when the mass-sold guard tripped (apps/listings/store.settle_sold):
+# how many ads the crawl dropped as sold while nothing was switched off. Such a run is never ok.
+SOLD_DOUBTED_STAT = "nt/items_sold_doubted"
+# The drop reason the recorder puts those drops under on the /scans page.
+SOLD_DOUBTED_REASON = "Sold on the portal (marker doubted: most ads marked sold, none switched off)"
 
 # How each index walk of a ListingSpider ended, one count per start URL (written by
 # scrapers/realestate_spiders/spiders/listings/base.py, which keeps the same literals because
@@ -154,8 +160,8 @@ def summarize_stats(stats: Mapping) -> dict:
     failed: the crawl did not finish normally, and not because a site blocked it.
     blocked: nothing saved and a block was hit (this includes Scrapy closing the crawl with
     "robotstxt_denied"). empty: nothing saved, no block. partial: saved some, but logged
-    errors, got 401/403/429 answers or a block page, or dropped more than 30% of what it
-    found. ok: the rest. walk_complete: see walk_complete_from_stats.
+    errors, got 401/403/429 answers or a block page, dropped more than 30% of what it found,
+    or tripped the mass-sold guard. ok: the rest. walk_complete: see walk_complete_from_stats.
     """
     saved = stats.get("item_scraped_count", 0)
     dropped = stats.get("item_dropped_count", 0)
@@ -177,7 +183,7 @@ def summarize_stats(stats: Mapping) -> dict:
         status = ScrapeRun.Status.BLOCKED
     elif saved == 0:
         status = ScrapeRun.Status.EMPTY
-    elif errors or block_kind is not None or dropped_too_many:
+    elif errors or block_kind is not None or dropped_too_many or stats.get(SOLD_DOUBTED_STAT):
         status = ScrapeRun.Status.PARTIAL
     else:
         status = ScrapeRun.Status.OK

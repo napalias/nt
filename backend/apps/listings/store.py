@@ -12,19 +12,24 @@ Rules:
 - Only the scraped columns are written (SCRAPED_FIELDS). The owner's marks, keyword scores,
   validity-check results and anything else on the row are left alone.
 - An ad the portal marks sold is never a for-sale sighting (switch_off_sold): a held, active
-  row is switched off at once, reason "stale" ("Nebegalioja"), and nothing else on it changes;
-  an ad not held creates nothing. Offered for sale again later, its next sighting through
+  row is switched off, reason "stale" ("Nebegalioja"), and nothing else on it changes; an ad
+  not held creates nothing. Offered for sale again later, its next sighting through
   save_scraped makes it active, like any ad that comes back.
+- A crawl's sold sightings are applied together when it closes (settle_sold), behind a
+  mass-sold guard: a marker that calls most of what the crawl saw sold is taken for broken and
+  switches nothing off.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
@@ -258,3 +263,49 @@ def switch_off_sold(
         for name, value in changes.items():
             setattr(row, name, value)
         return row, "switched_off"
+
+
+def sold_guard_trips(sold: int, seen: int) -> bool:
+    """Whether `sold` ads marked sold out of `seen` ads one crawl built look like a broken marker:
+    at least SOLD_GUARD_MIN_COUNT of them and more than SOLD_GUARD_MAX_SHARE of what was seen."""
+    if sold < settings.SOLD_GUARD_MIN_COUNT:
+        return False
+    return sold > settings.SOLD_GUARD_MAX_SHARE * max(seen, sold)
+
+
+def settle_sold(identities: Sequence[Mapping[str, str]], *, sold: int, seen: int) -> dict:
+    """Apply one finished crawl's sold sightings, unless the mass-sold guard trips.
+
+    `identities` are the (source, source_id, source_url) of the ads the crawl saw marked sold,
+    `sold` how many sold items it dropped (an item without a usable URL has no identity but
+    counts), `seen` how many items it built in all (saved or dropped, for any reason).
+
+    Guard tripped: nothing is switched off, a warning names the numbers, and the result says
+    `applied: False, reason: "guard"`; the caller makes the run show it. Otherwise every
+    identity goes through switch_off_sold, each in its own transaction, so a failing one does
+    not undo the rest; the counts per outcome are returned."""
+    result: dict[str, Any] = {"sold": sold, "seen": seen, "applied": False}
+    if sold_guard_trips(sold, seen):
+        logger.warning(
+            "Mass-sold guard: %d of %d ads marked sold (more than %.0f%%, at least %d); "
+            "the marker is taken for broken and nothing is switched off",
+            sold,
+            seen,
+            settings.SOLD_GUARD_MAX_SHARE * 100,
+            settings.SOLD_GUARD_MIN_COUNT,
+        )
+        return {**result, "reason": "guard"}
+    outcomes: Counter[str] = Counter()
+    for identity in identities:
+        _, outcome = switch_off_sold(
+            source=identity["source"],
+            source_id=identity["source_id"],
+            source_url=identity["source_url"],
+        )
+        outcomes[outcome] += 1
+    return {
+        **result,
+        "applied": True,
+        "reason": "applied",
+        **{name: outcomes[name] for name in ("switched_off", "already_inactive", "not_held")},
+    }

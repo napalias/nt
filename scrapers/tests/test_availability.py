@@ -1,13 +1,15 @@
 """Sold and reserved ads: the badge vocabulary (realestate_spiders/availability.py), the
-AvailabilityPipeline, how a sold drop fits the run record and the removed-ad step, and what each
-spider whose marker is known passes on.
+AvailabilityPipeline, how the ScrapeRunRecorder settles a crawl's sold ads when it closes (the
+mass-sold guard, the run status, the removed-ad step), and what each spider whose marker is
+known passes on.
 
 Run inside the scraper container (stdlib unittest, no pytest in that image):
     docker compose exec scraper_worker python -m unittest discover -s tests
 
-The database is never touched: store.switch_off_sold is mocked, and so is the ScrapeRun table.
-Saved pages come from tests/fixtures/ (see its README). Where a test edits a saved page to show a
-marker no saved page shows, it says so.
+The database is never touched: store.switch_off_sold is mocked (the guard in store.settle_sold
+runs for real, it only reads settings), and so is the ScrapeRun table. Saved pages come from
+tests/fixtures/ (see its README). Where a test edits a saved page to show a marker no saved page
+shows, it says so.
 """
 
 import html
@@ -27,14 +29,13 @@ from spider_helpers import (
 from test_pipelines import make_item
 from test_pipelines import make_spider as pipeline_spider
 
-from realestate_spiders.availability import Availability, CardMarks, availability
+from realestate_spiders.availability import Availability, CardMarks, SoldOnPortal, availability
 from realestate_spiders.items import ListingItem
 from realestate_spiders.pipelines import (
     RESERVED_STAT,
     SCREENED_STAT,
     SOLD_DROP_REASON,
     SOLD_STAT,
-    SOLD_SWITCHED_OFF_STAT,
     AvailabilityPipeline,
     NormalizePipeline,
 )
@@ -44,18 +45,22 @@ from realestate_spiders.spiders.listings.pamario_nt import PamarioNtSpider
 from realestate_spiders.spiders.listings.realu import RealuSpider
 from realestate_spiders.spiders.listings.skelbiu import SkelbiuSpider
 
-SWITCH_OFF = "realestate_spiders.pipelines.store.switch_off_sold"
+# The one function that writes a sold switch-off; settle_sold calls it by this name.
+SWITCH_OFF = "apps.listings.store.switch_off_sold"
 
 
-def through_availability(item: ListingItem, spider=None, outcome: str = "switched_off"):
-    """(item or None if dropped, the switch_off_sold mock, the spider) after the pipeline."""
+def through_availability(item: ListingItem, spider=None):
+    """(item, or None if dropped; the SoldOnPortal drop or None; the spider) after the pipeline,
+    which must never write: the store is patched and asserted untouched."""
     spider = spider or pipeline_spider()
-    with patch(SWITCH_OFF, return_value=(MagicMock(pk=41), outcome)) as switch_off:
+    with patch(SWITCH_OFF) as switch_off:
         try:
-            return AvailabilityPipeline().process_item(item, spider), switch_off, spider
-        except DropItem as drop:
-            assert str(drop) == SOLD_DROP_REASON, drop
-            return None, switch_off, spider
+            out, drop = AvailabilityPipeline().process_item(item, spider), None
+        except SoldOnPortal as sold:
+            assert str(sold) == SOLD_DROP_REASON, sold
+            out, drop = None, sold
+    switch_off.assert_not_called()
+    return out, drop, spider
 
 
 # --- the vocabulary ---------------------------------------------------------------------------
@@ -102,14 +107,13 @@ class UnmarkedTest(unittest.TestCase):
     def test_an_unmarked_item_passes_unchanged_without_the_field(self) -> None:
         item = make_item(_status_marks=[])
         before = {k: v for k, v in dict(item).items() if k != "_status_marks"}
-        out, switch_off, _ = through_availability(item)
+        out, drop, _ = through_availability(item)
         self.assertEqual(dict(out), before)
-        switch_off.assert_not_called()
+        self.assertIsNone(drop)
 
     def test_an_item_without_the_field_passes(self) -> None:
-        out, switch_off, _ = through_availability(make_item())
+        out, _, _ = through_availability(make_item())
         self.assertNotIn("availability", out["raw_data"])
-        switch_off.assert_not_called()
 
     def test_permit_items_pass_through(self) -> None:
         other = {"permit_number": "1"}
@@ -117,55 +121,49 @@ class UnmarkedTest(unittest.TestCase):
 
 
 class SoldTest(unittest.TestCase):
-    def test_a_sold_ad_is_dropped_after_its_row_is_switched_off(self) -> None:
+    def test_a_sold_ad_is_dropped_with_its_row_identity_and_nothing_written(self) -> None:
         item = make_item(url="https://domoplius.lt/skelbimai/namas-123.html?utm_source=x#top")
         item["_status_marks"] = ["Parduota"]
-        out, switch_off, spider = through_availability(item)
+        out, drop, spider = through_availability(item)  # asserts the store was not called
         self.assertIsNone(out)  # never stored as for sale
-        switch_off.assert_called_once_with(
-            source="domoplius",
-            source_id="123",  # the id NormalizePipeline would give it
-            source_url="https://domoplius.lt/skelbimai/namas-123.html",
+        self.assertIsInstance(drop, DropItem)
+        self.assertEqual(
+            drop.identity,
+            {
+                "source": "domoplius",
+                "source_id": "123",  # the id NormalizePipeline would give it
+                "source_url": "https://domoplius.lt/skelbimai/namas-123.html",
+            },
         )
         stats = spider.crawler.stats.values
         self.assertEqual(stats[SOLD_STAT], 1)
-        self.assertEqual(stats[SOLD_SWITCHED_OFF_STAT], 1)
-        # Counted with the screens' drops: a run is not partial for listing sold ads.
-        self.assertEqual(stats[SCREENED_STAT], 1)
+        # Screened or not is decided when the crawl closes (the recorder), not here.
+        self.assertNotIn(SCREENED_STAT, stats)
         # The URL the recorder will count as present is the stored, canonical one.
         self.assertEqual(item["url"], "https://domoplius.lt/skelbimai/namas-123.html")
 
     def test_the_identity_matches_what_the_write_pipeline_would_store(self) -> None:
         item = make_item(source_id="8816944", _status_marks=["Parduotas"])
-        _, switch_off, _ = through_availability(item)
-        self.assertEqual(switch_off.call_args.kwargs["source_id"], "8816944")
+        _, drop, _ = through_availability(item)
+        self.assertEqual(drop.identity["source_id"], "8816944")
 
-    def test_a_sold_ad_not_held_is_dropped_and_creates_nothing(self) -> None:
-        item = make_item(_status_marks=["Parduotas"])
-        out, switch_off, spider = through_availability(item, outcome="not_held")
-        self.assertIsNone(out)
-        switch_off.assert_called_once()  # the store looked; it created nothing (store tests)
-        self.assertNotIn(SOLD_SWITCHED_OFF_STAT, spider.crawler.stats.values)
-        self.assertEqual(spider.crawler.stats.values[SOLD_STAT], 1)
-
-    def test_a_sold_ad_without_a_usable_url_is_dropped_without_a_lookup(self) -> None:
+    def test_a_sold_ad_without_a_usable_url_is_dropped_without_an_identity(self) -> None:
         item = make_item(url="not a url", _status_marks=["Parduota"])
-        out, switch_off, _ = through_availability(item)
+        out, drop, _ = through_availability(item)
         self.assertIsNone(out)
-        switch_off.assert_not_called()
+        self.assertIsNone(drop.identity)
 
 
 class ReservedTest(unittest.TestCase):
     def test_a_reserved_ad_is_kept_active_and_the_fact_recorded(self) -> None:
         item = make_item(_status_marks=["Objektas rezervuotas"])
-        out, switch_off, spider = through_availability(item)
-        self.assertIsNotNone(out)
+        out, drop, spider = through_availability(item)
+        self.assertIsNone(drop)
         self.assertNotIn("_status_marks", out)
         self.assertEqual(out["raw_data"]["availability"], "reserved")
         self.assertEqual(out["raw_data"]["availability_marks"], ["Objektas rezervuotas"])
         self.assertEqual(out["raw_data"]["namo tipas"], "Mūrinis")  # the rest is kept
         self.assertEqual(spider.crawler.stats.values[RESERVED_STAT], 1)
-        switch_off.assert_not_called()
 
     def test_a_reservation_changes_the_hash_and_no_reservation_keeps_the_old_one(self) -> None:
         def hashed(marks):
@@ -178,47 +176,123 @@ class ReservedTest(unittest.TestCase):
         self.assertEqual(hashed(["Rezervuota"]), hashed(["Objektas rezervuotas"]))
 
 
-# --- the run record and the removed-ad step ---------------------------------------------------
-class RunRecordTest(unittest.TestCase):
-    def test_sold_drops_do_not_make_a_run_partial(self) -> None:
-        from apps.listings.models import ScrapeRun
-        from apps.listings.scrape_runs import summarize_stats
+# --- settling at close: the recorder, the guard, the run status --------------------------------
+def sold_item(n: int) -> tuple[ListingItem, SoldOnPortal]:
+    """Ad n marked sold, as the AvailabilityPipeline leaves it: (dropped item, its drop)."""
+    item = make_item(url=f"https://domoplius.lt/skelbimai/namas-{n}.html", source_id=str(n))
+    item["_status_marks"] = ["Parduota"]
+    _, drop, _ = through_availability(item)
+    return item, drop
 
-        stats = {
-            "finish_reason": "finished",
-            "item_scraped_count": 3,
-            "item_dropped_count": 7,  # all of them sold
-            SCREENED_STAT: 7,
-        }
-        self.assertEqual(summarize_stats(stats)["status"], ScrapeRun.Status.OK)
 
-    def test_the_sold_ad_counts_as_present_for_the_removed_ad_step(self) -> None:
+class SettleAtCloseTest(unittest.TestCase):
+    """A crawl of `total` ads, `sold` of them marked sold, through the real ScrapeRunRecorder
+    and the real guard; switch_off_sold, the ScrapeRun table and the removed-ad step are mocks."""
+
+    def crawl(self, total: int, sold: int, reason: str = "finished", outcome="switched_off"):
         from apps.listings.models import ScrapeRun
         from scrapy import Spider, signals
         from test_scrape_run_recorder import LIFECYCLE, _send, _wired
 
-        item = make_item(url="https://domoplius.lt/skelbimai/namas-123.html?utm_source=x")
-        item["_status_marks"] = ["Parduota"]
-        _, _, _ = through_availability(item)  # drops it, leaving the canonical URL on it
-
         spider = Spider(name="domoplius", target="house")
         spider.index_link_urls = frozenset()
-        crawler, _recorder, _ = _wired()
-        with patch.object(ScrapeRun, "objects") as objects, patch(LIFECYCLE) as lifecycle:
-            _send(crawler, signals.spider_opened, spider=spider)
-            _send(
-                crawler,
-                signals.item_dropped,
-                item=item,
-                response=None,
-                spider=spider,
-                exception=DropItem(SOLD_DROP_REASON),
-            )
-            _send(crawler, signals.spider_closed, spider=spider, reason="finished", error=None)
-        lifecycle.assert_called_once_with(
-            objects.get.return_value,
-            present_urls={"https://domoplius.lt/skelbimai/namas-123.html"},
+        crawler, recorder, _ = _wired()  # its CoreStats counts the items the signals carry
+        self.urls = set()
+        with (
+            patch.object(ScrapeRun, "objects") as objects,
+            patch(LIFECYCLE) as lifecycle,
+            patch(SWITCH_OFF, return_value=(MagicMock(pk=1), outcome)) as switch_off,
+        ):
+            recorder.run = MagicMock(pk=5)
+            for _ in range(total - sold):
+                _send(crawler, signals.item_scraped, item={}, response=None, spider=spider)
+            for n in range(sold):
+                item, drop = sold_item(n)
+                self.urls.add(item["url"])
+                _send(
+                    crawler,
+                    signals.item_dropped,
+                    item=item,
+                    response=None,
+                    spider=spider,
+                    exception=drop,
+                )
+            _send(crawler, signals.spider_closed, spider=spider, reason=reason, error=None)
+        saved = objects.filter.return_value.update.call_args.kwargs  # the closing save
+        self.assertEqual(
+            (saved["items_saved"], saved["items_dropped"]), (total - sold, sold), "the counts"
         )
+        return switch_off, saved, lifecycle, crawler.stats
+
+    def test_one_sold_ad_of_twenty_is_switched_off_at_close_and_the_run_is_ok(self) -> None:
+        from apps.listings.models import ScrapeRun
+
+        switch_off, saved, lifecycle, stats = self.crawl(total=20, sold=1)
+        switch_off.assert_called_once_with(
+            source="domoplius",
+            source_id="0",
+            source_url="https://domoplius.lt/skelbimai/namas-0.html",
+        )
+        self.assertEqual(saved["status"], ScrapeRun.Status.OK)
+        self.assertEqual(saved["drop_reasons"], {SOLD_DROP_REASON: 1})
+        self.assertEqual(stats.get_value(SCREENED_STAT), 1)
+        self.assertEqual(stats.get_value("nt/items_sold_switched_off"), 1)
+        # The sold ad was on the portal: present for the removed-ad step.
+        self.assertEqual(lifecycle.call_args.kwargs["present_urls"], self.urls)
+
+    def test_fifteen_sold_of_twenty_switch_nothing_off_and_the_run_is_partial(self) -> None:
+        from apps.listings.models import ScrapeRun
+        from apps.listings.scrape_runs import SOLD_DOUBTED_REASON, SOLD_DOUBTED_STAT
+
+        with self.assertLogs("apps.listings.store", "WARNING") as logs:
+            switch_off, saved, lifecycle, stats = self.crawl(total=20, sold=15)
+        switch_off.assert_not_called()
+        self.assertIn("15 of 20 ads marked sold", logs.output[0])
+        self.assertEqual(saved["status"], ScrapeRun.Status.PARTIAL)
+        self.assertEqual(saved["drop_reasons"], {SOLD_DOUBTED_REASON: 15})
+        self.assertEqual(stats.get_value(SOLD_DOUBTED_STAT), 15)
+        self.assertIsNone(stats.get_value(SCREENED_STAT))
+        # The removed-ad step still runs (it refuses a partial run by itself) and still sees
+        # the dropped ads as present.
+        self.assertEqual(lifecycle.call_args.kwargs["present_urls"], self.urls)
+
+    def test_a_small_source_with_one_sold_ad_of_two_still_works(self) -> None:
+        from apps.listings.models import ScrapeRun
+
+        switch_off, saved, _, _ = self.crawl(total=2, sold=1)
+        switch_off.assert_called_once()
+        self.assertEqual(saved["status"], ScrapeRun.Status.OK)
+
+    def test_two_sold_of_two_is_below_the_minimum_and_still_applied(self) -> None:
+        from apps.listings.models import ScrapeRun
+
+        switch_off, saved, _, _ = self.crawl(total=2, sold=2)
+        self.assertEqual(switch_off.call_count, 2)
+        self.assertEqual(saved["status"], ScrapeRun.Status.EMPTY)  # nothing saved: as before
+
+    def test_a_crawl_that_did_not_finish_switches_nothing_off(self) -> None:
+        with self.assertLogs("realestate_spiders.extensions", "WARNING") as logs:
+            switch_off, _, _, stats = self.crawl(total=20, sold=1, reason="shutdown")
+        switch_off.assert_not_called()
+        self.assertIn("nothing switched off", logs.output[-1])
+        self.assertIsNone(stats.get_value(SCREENED_STAT))
+
+    def test_a_crawl_without_sold_ads_settles_nothing(self) -> None:
+        from apps.listings.models import ScrapeRun
+
+        switch_off, saved, _, _ = self.crawl(total=5, sold=0)
+        switch_off.assert_not_called()
+        self.assertEqual(saved["status"], ScrapeRun.Status.OK)
+
+    def test_the_same_ad_dropped_twice_is_one_sighting(self) -> None:
+        from test_scrape_run_recorder import _wired
+
+        _, recorder, _ = _wired()
+        item, drop = sold_item(7)
+        recorder.item_dropped(item, drop)
+        recorder.item_dropped(item, drop)
+        self.assertEqual(list(recorder.sold_identities.values()), [drop.identity])
+        self.assertEqual(recorder.sold_items, 2)  # both drops count for the guard's share
 
 
 # --- per source -------------------------------------------------------------------------------
@@ -228,21 +302,21 @@ class SpiderMarksMixin:
 
     def assert_sold(self, item: ListingItem, marks: list[str]) -> None:
         self.assertEqual(item["_status_marks"], marks)
-        out, switch_off, _ = through_availability(item)
+        out, drop, _ = through_availability(item)
         self.assertIsNone(out)
-        switch_off.assert_called_once()
+        self.assertIsNotNone(drop.identity)
 
     def assert_reserved(self, item: ListingItem, marks: list[str]) -> None:
         self.assertEqual(item["_status_marks"], marks)
-        out, switch_off, _ = through_availability(item)
+        out, drop, _ = through_availability(item)
         self.assertEqual(out["raw_data"]["availability"], "reserved")
-        switch_off.assert_not_called()
+        self.assertIsNone(drop)
 
     def assert_for_sale(self, item: ListingItem) -> None:
         self.assertIsNone(availability(item.get("_status_marks") or []))
-        out, switch_off, spider = through_availability(item)
+        out, drop, spider = through_availability(item)
         self.assertNotIn("availability", out["raw_data"])
-        switch_off.assert_not_called()
+        self.assertIsNone(drop)
         run_pipelines(spider, out)  # still a valid for-sale item
 
 
