@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from ninja import Router, Schema
+from ninja import Field, Router, Schema
 
 from apps.listings.health import next_retry_at, sync_states
 from apps.listings.models import AttentionItem, Listing, ScrapeRun, SourceState
@@ -27,6 +27,11 @@ class ScrapeRunOut(Schema):
     finish_reason: str
     args: dict[str, str]
     start_url: str
+    property_type: str  # the Listing.PropertyType this crawl scanned; "" for gov sources
+    attempt: int  # 1 for a first try, counting up for automatic retries
+    # The id of the run this one retries. Read from the foreign key's own column
+    # (`retry_of_id`), so listing runs costs no query per row.
+    retry_of: int | None = Field(default=None, alias="retry_of_id")
     pages_crawled: int
     links_seen: int
     items_found: int
