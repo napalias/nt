@@ -370,6 +370,11 @@ DEDUP_PHOTO_MAX_BYTES = 5_000_000
 # stop accepting writes. A warning only: nothing is ever pruned or deleted because of it.
 DISK_WARN_FREE_GB = env.float("DISK_WARN_FREE_GB", default=5)
 
+# --- CSV export (apps/personal/export_api.py) ---
+# Most properties one /api/export/listings.csv file holds. When more match, the file stops here
+# and its last line says so; narrow the filters to get the rest.
+EXPORT_CSV_MAX_ROWS = 5000
+
 # --- Rate limiting ---
 RATELIMIT_USE_CACHE = "default"
 RATELIMIT_VIEW_RATE = "60/m"  # default fallback rate

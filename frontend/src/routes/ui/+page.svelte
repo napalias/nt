@@ -32,6 +32,8 @@
 		plural,
 		toast
 	} from '$lib/ui';
+	import ExportCsvButton from '$lib/export/ExportCsvButton.svelte';
+	import PrintLink from '$lib/export/PrintLink.svelte';
 	import { iconNames } from '$lib/ui/Icon.svelte';
 	import type { BadgeTone } from '$lib/ui';
 
@@ -226,6 +228,24 @@
 				<Button size="sm" variant="danger">sm pavojingas</Button>
 			</div>
 			<Button block variant="primary" class="sm:hidden">block (tik telefone)</Button>
+		</Card>
+	</section>
+
+	<!-- Export and print (lib/export) -->
+	<section class="flex flex-col gap-3" aria-labelledby="export">
+		<h2 id="export" class="text-lg font-semibold">Eksportas ir spausdinimas</h2>
+		<Card class="flex flex-col gap-3">
+			<p class="text-sm text-ink-muted">
+				<code>ExportCsvButton</code> (prop <code>query</code>: tai, ką grąžina
+				<code>toFeedQuery</code>) ir <code>PrintLink</code> (prop <code>id</code>). Abu tylūs.
+			</p>
+			<div class="flex flex-wrap items-center gap-3">
+				<ExportCsvButton query={{ view: 'all', sort: 'newest' }} />
+				<ExportCsvButton query={{ view: 'favourites', sort: 'price_asc' }} size="sm" />
+				<ExportCsvButton query={{}} disabled />
+				<PrintLink id={1} />
+				<PrintLink id={1} size="sm" />
+			</div>
 		</Card>
 	</section>
 

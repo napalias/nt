@@ -645,6 +645,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/export/listings.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Listings
+         * @description The list as a spreadsheet file. Same parameters as GET /api/listings/ (a page number is
+         *     ignored: the file holds every match up to the row cap, with a last line saying when the
+         *     cap was hit).
+         */
+        get: operations["apps_personal_export_api_export_listings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/keywords/": {
         parameters: {
             query?: never;
@@ -2207,6 +2229,126 @@ export interface components {
              */
             force: boolean;
         };
+        /**
+         * FeedFilters
+         * @description Query parameters shared by the list and the map. Comma-separated lists are strings;
+         *     an unknown value in one is a 422.
+         */
+        FeedFilters: {
+            /** @default all */
+            view: "all" | "new" | "favourites" | "hidden" | "inactive";
+            /**
+             * Show Hidden
+             * @description Hidden ads in all/new/inactive too
+             * @default false
+             */
+            show_hidden: boolean;
+            /**
+             * Include Inactive
+             * @description Inactive in all/new/hidden too
+             * @default false
+             */
+            include_inactive: boolean;
+            /** Min Price */
+            min_price?: number | null;
+            /** Max Price */
+            max_price?: number | null;
+            /**
+             * Property Types
+             * @description Comma-separated: house,plot
+             */
+            property_types?: string | null;
+            /** Min Area Sqm */
+            min_area_sqm?: number | null;
+            /** Max Area Sqm */
+            max_area_sqm?: number | null;
+            /** Min Plot Ares */
+            min_plot_ares?: number | null;
+            /** Max Plot Ares */
+            max_plot_ares?: number | null;
+            /** Min Rooms */
+            min_rooms?: number | null;
+            /**
+             * Q
+             * @description Words that must all start a word of the ad, any order
+             */
+            q?: string | null;
+            /**
+             * Sources
+             * @description Comma-separated portals; a property matches if any carries it
+             */
+            sources?: string | null;
+            /**
+             * Price Dropped
+             * @description Only ads with a recent price cut
+             * @default false
+             */
+            price_dropped: boolean;
+            /**
+             * Hide Reserved
+             * @description Leave out ads marked reserved
+             * @default false
+             */
+            hide_reserved: boolean;
+            /**
+             * Hide Rejected
+             * @description Leave out properties the owner gave the stage rejected
+             * @default false
+             */
+            hide_rejected: boolean;
+            /**
+             * Land Purpose
+             * @description Comma-separated Listing.LandPurpose values; any of them
+             */
+            land_purpose?: string | null;
+            /**
+             * Utilities
+             * @description Comma-separated Listing.Utility codes; all of them
+             */
+            utilities?: string | null;
+            /**
+             * Stage
+             * @description Comma-separated ListingMark.Stage values, any of them; 'any': has a stage
+             */
+            stage?: string | null;
+            /** Lat */
+            lat?: number | null;
+            /** Lng */
+            lng?: number | null;
+            /**
+             * Radius M
+             * @description Radius in metres
+             * @default 5000
+             */
+            radius_m: number;
+            /**
+             * Bbox
+             * @description west,south,east,north in degrees
+             */
+            bbox?: string | null;
+            /**
+             * Saved Search
+             * @description Apply this saved filter; the other parameters narrow it
+             */
+            saved_search?: number | null;
+            /**
+             * Max Home Distance M
+             * @description Absent: the settings limit; 0: no limit
+             */
+            max_home_distance_m?: number | null;
+            /** @default newest */
+            sort: "newest" | "oldest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
+        };
+        /**
+         * FeedSort
+         * @enum {string}
+         */
+        FeedSort: "newest" | "oldest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
+        /**
+         * FeedView
+         * @enum {string}
+         */
+        FeedView: "all" | "new" | "favourites" | "hidden" | "inactive";
         /** KeywordRuleOut */
         KeywordRuleOut: {
             /** Id */
@@ -2422,16 +2564,6 @@ export interface components {
              */
             page_size: number;
         };
-        /**
-         * FeedSort
-         * @enum {string}
-         */
-        FeedSort: "newest" | "oldest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
-        /**
-         * FeedView
-         * @enum {string}
-         */
-        FeedView: "all" | "new" | "favourites" | "hidden" | "inactive";
         /** FeedCountsOut */
         FeedCountsOut: {
             /** All */
@@ -2665,116 +2797,6 @@ export interface components {
              * Format: date-time
              */
             changed_at: string;
-        };
-        /**
-         * FeedFilters
-         * @description Query parameters shared by the list and the map. Comma-separated lists are strings;
-         *     an unknown value in one is a 422.
-         */
-        FeedFilters: {
-            /** @default all */
-            view: "all" | "new" | "favourites" | "hidden" | "inactive";
-            /**
-             * Show Hidden
-             * @description Hidden ads in all/new/inactive too
-             * @default false
-             */
-            show_hidden: boolean;
-            /**
-             * Include Inactive
-             * @description Inactive in all/new/hidden too
-             * @default false
-             */
-            include_inactive: boolean;
-            /** Min Price */
-            min_price?: number | null;
-            /** Max Price */
-            max_price?: number | null;
-            /**
-             * Property Types
-             * @description Comma-separated: house,plot
-             */
-            property_types?: string | null;
-            /** Min Area Sqm */
-            min_area_sqm?: number | null;
-            /** Max Area Sqm */
-            max_area_sqm?: number | null;
-            /** Min Plot Ares */
-            min_plot_ares?: number | null;
-            /** Max Plot Ares */
-            max_plot_ares?: number | null;
-            /** Min Rooms */
-            min_rooms?: number | null;
-            /**
-             * Q
-             * @description Words that must all start a word of the ad, any order
-             */
-            q?: string | null;
-            /**
-             * Sources
-             * @description Comma-separated portals; a property matches if any carries it
-             */
-            sources?: string | null;
-            /**
-             * Price Dropped
-             * @description Only ads with a recent price cut
-             * @default false
-             */
-            price_dropped: boolean;
-            /**
-             * Hide Reserved
-             * @description Leave out ads marked reserved
-             * @default false
-             */
-            hide_reserved: boolean;
-            /**
-             * Hide Rejected
-             * @description Leave out properties the owner gave the stage rejected
-             * @default false
-             */
-            hide_rejected: boolean;
-            /**
-             * Land Purpose
-             * @description Comma-separated Listing.LandPurpose values; any of them
-             */
-            land_purpose?: string | null;
-            /**
-             * Utilities
-             * @description Comma-separated Listing.Utility codes; all of them
-             */
-            utilities?: string | null;
-            /**
-             * Stage
-             * @description Comma-separated ListingMark.Stage values, any of them; 'any': has a stage
-             */
-            stage?: string | null;
-            /** Lat */
-            lat?: number | null;
-            /** Lng */
-            lng?: number | null;
-            /**
-             * Radius M
-             * @description Radius in metres
-             * @default 5000
-             */
-            radius_m: number;
-            /**
-             * Bbox
-             * @description west,south,east,north in degrees
-             */
-            bbox?: string | null;
-            /**
-             * Saved Search
-             * @description Apply this saved filter; the other parameters narrow it
-             */
-            saved_search?: number | null;
-            /**
-             * Max Home Distance M
-             * @description Absent: the settings limit; 0: no limit
-             */
-            max_home_distance_m?: number | null;
-            /** @default newest */
-            sort: "newest" | "oldest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
         };
         /** MapOut */
         MapOut: {
@@ -4895,6 +4917,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DigestSendOut"];
+                };
+            };
+        };
+    };
+    apps_personal_export_api_export_listings: {
+        parameters: {
+            query?: {
+                view?: "all" | "new" | "favourites" | "hidden" | "inactive";
+                /** @description Hidden ads in all/new/inactive too */
+                show_hidden?: boolean;
+                /** @description Inactive in all/new/hidden too */
+                include_inactive?: boolean;
+                min_price?: number | null;
+                max_price?: number | null;
+                /** @description Comma-separated: house,plot */
+                property_types?: string | null;
+                min_area_sqm?: number | null;
+                max_area_sqm?: number | null;
+                min_plot_ares?: number | null;
+                max_plot_ares?: number | null;
+                min_rooms?: number | null;
+                /** @description Words that must all start a word of the ad, any order */
+                q?: string | null;
+                /** @description Comma-separated portals; a property matches if any carries it */
+                sources?: string | null;
+                /** @description Only ads with a recent price cut */
+                price_dropped?: boolean;
+                /** @description Leave out ads marked reserved */
+                hide_reserved?: boolean;
+                /** @description Leave out properties the owner gave the stage rejected */
+                hide_rejected?: boolean;
+                /** @description Comma-separated Listing.LandPurpose values; any of them */
+                land_purpose?: string | null;
+                /** @description Comma-separated Listing.Utility codes; all of them */
+                utilities?: string | null;
+                /** @description Comma-separated ListingMark.Stage values, any of them; 'any': has a stage */
+                stage?: string | null;
+                lat?: number | null;
+                lng?: number | null;
+                /** @description Radius in metres */
+                radius_m?: number;
+                /** @description west,south,east,north in degrees */
+                bbox?: string | null;
+                /** @description Apply this saved filter; the other parameters narrow it */
+                saved_search?: number | null;
+                /** @description Absent: the settings limit; 0: no limit */
+                max_home_distance_m?: number | null;
+                sort?: "newest" | "oldest" | "score" | "price_asc" | "price_desc" | "price_drop" | "distance" | "plot_desc";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
