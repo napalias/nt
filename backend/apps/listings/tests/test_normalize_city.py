@@ -81,6 +81,9 @@ CITIES = {
     "Jono Karolio Chodkevičiaus g., Kretingos m., Kretingos r. sav.": "Kretinga",
     "Kretingos m., Kretingos r. sav.": "Kretinga",
     "Medomiškių k., Kretingos r. sav.": "",  # "-ių" outside the table: -iai, -ės or -ys
+    "Klibių k., Kretingos r. sav.": "Klibiai",  # in the table (name as the map labels it)
+    "Pryšmančių k., Kretingos r. sav.": "Pryšmančiai",
+    "Užpelkių k., Kretingos r. sav.": "Užpelkiai",
     "Liepų g., Žibininkų k., Kretingos r. sav.": "Žibininkai",
     "Kluonalių k., Kretingos r. sav.": "Kluonaliai",
     "Jokūbavo k., Kretingos r. sav.": "Jokūbavas",
@@ -131,7 +134,6 @@ CITIES = {
     "Panevėžyje": "Panevėžys",
     "Kalnalyje": "",  # "-yje": -is or -ys
     "Kretingos r. sav., Kalnalio k.": "",  # "-io": -is, -ys or -ias
-    "Užpelkių k., Kretingos r. sav.": "",
     "Šventojoje, Jūros g. 3A": "Šventoji",
     "Salantų m.": "Salantai",
     "Gargždų m.": "Gargždai",
