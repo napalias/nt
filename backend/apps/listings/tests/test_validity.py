@@ -589,14 +589,33 @@ class TestRedirectedPages:
 
 @pytest.mark.django_db
 class TestCheckValidityAPI:
-    def test_check_validity_endpoint(self, get):
+    def test_check_validity_endpoint_queues_the_task(self, get):
+        # B8: the check takes minutes, so the endpoint queues it and answers at once.
+        from unittest.mock import MagicMock, patch
+
         from django.test import Client
 
         _listing()
+        with patch(
+            "apps.listings.tasks.check_listing_validity.delay",
+            return_value=MagicMock(id="task-1"),
+        ) as delay:
+            resp = Client().post("/api/check-validity")
 
-        resp = Client().post("/api/check-validity")
+        assert resp.status_code == 202
+        assert resp.json() == {"queued": True, "task_id": "task-1", "batch_size": 50}
+        delay.assert_called_once_with(batch_size=50)
+        assert get.urls == []  # nothing fetched inside the request
 
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["checked"] == 1
-        assert data["deactivated"] == 0
+    def test_check_validity_endpoint_without_a_queue_says_so(self):
+        from unittest.mock import patch
+
+        from django.test import Client
+
+        with patch(
+            "apps.listings.tasks.check_listing_validity.delay", side_effect=OSError("redis down")
+        ):
+            resp = Client().post("/api/check-validity")
+
+        assert resp.status_code == 503
+        assert "detail" in resp.json()
