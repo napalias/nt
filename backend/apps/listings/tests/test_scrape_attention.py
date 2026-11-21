@@ -1,7 +1,8 @@
-"""Open scan problems (/api/scrapes/attention) and the e-mail that tells the principal.
+"""Open scan problems (/api/scrapes/attention) and the message that tells the principal.
 
-Mail goes to Django's locmem backend (pytest-django swaps it in), never to Mailpit or SMTP.
-conftest sets NOTIFY_EMAIL to a placeholder address.
+Delivery goes through `channels.send`: e-mail to Django's locmem backend (pytest-django swaps
+it in, never Mailpit or SMTP), Telegram to a faked `requests.post`. conftest sets NOTIFY_EMAIL
+to a placeholder address and blanks the Telegram settings; a test of Telegram sets fake ones.
 """
 
 from datetime import timedelta
@@ -12,8 +13,9 @@ from django.test import Client
 from django.utils import timezone
 from model_bakery import baker
 
+from apps.listings import attention, channels
 from apps.listings.blocks import BlockKind
-from apps.listings.models import ScrapeRun
+from apps.listings.models import AttentionItem, ScrapeRun
 from apps.listings.notify import ProblemKind, open_problems, send_problem_notifications
 from apps.listings.tasks import notify_scrape_problems
 
@@ -32,6 +34,55 @@ def _run(spider: str, hours_ago: float, status: str, **kw) -> ScrapeRun:
         finished_at=None if status == S.RUNNING else started + timedelta(minutes=5),
         **kw,
     )
+
+
+class FakeTelegram:
+    """Stands in for requests.post: records every call; `fail` makes Telegram refuse."""
+
+    def __init__(self, fail: bool = False):
+        self.calls: list[dict] = []
+        self.fail = fail
+
+    def __call__(self, url, **kwargs):
+        self.calls.append({"url": url, **kwargs})
+        fail = self.fail
+
+        class Response:
+            status_code = 500 if fail else 200
+
+            def json(self):
+                return {"ok": False, "description": "boom"} if fail else {"ok": True}
+
+        return Response()
+
+    @property
+    def texts(self) -> list[str]:
+        return [call["json"]["text"] for call in self.calls]
+
+
+@pytest.fixture(autouse=True)
+def no_real_network(monkeypatch):
+    """Any test that reaches requests.post without the `telegram` fixture fails loudly."""
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("a test reached the network")
+
+    monkeypatch.setattr(channels.requests, "post", refuse)
+
+
+@pytest.fixture
+def telegram(settings, monkeypatch, no_real_network) -> FakeTelegram:
+    """Telegram configured with fake values and a mocked HTTP call."""
+    settings.TELEGRAM_BOT_TOKEN = "123456:fake-token-for-tests"
+    settings.TELEGRAM_CHAT_ID = "424242"
+    fake = FakeTelegram()
+    monkeypatch.setattr(channels.requests, "post", fake)
+    return fake
+
+
+def _item(spider: str, kind: str = "captcha", **kw) -> AttentionItem:
+    kw.setdefault("status", "open")
+    return baker.make(AttentionItem, spider=spider, kind=kind, **kw)
 
 
 def _by_spider() -> dict:
@@ -182,7 +233,7 @@ class TestNotifications:
         assert send_problem_notifications()["notified"] == []
         assert mailoutbox == []
 
-    def test_no_recipient_skips_with_a_log_line_and_keeps_the_problem_pending(
+    def test_nothing_configured_sends_nothing_and_keeps_the_problem_pending(
         self, mailoutbox, settings, caplog
     ):
         settings.NOTIFY_EMAIL = ""
@@ -190,19 +241,26 @@ class TestNotifications:
         with caplog.at_level("INFO", logger="apps.listings.notify"):
             result = send_problem_notifications()
         assert result["notified"] == []
-        assert result["skipped"] == "NOTIFY_EMAIL is not set"
-        assert "NOTIFY_EMAIL" in caplog.text
+        assert result["skipped"] == "no notification channel is configured"
+        assert "channel" in caplog.text
         assert mailoutbox == []
         run.refresh_from_db()
         assert run.notified_at is None
 
-    def test_send_failure_leaves_the_problem_pending(self, mailoutbox):
+    def test_pending_problem_is_sent_once_a_channel_is_configured(self, mailoutbox, settings):
+        settings.NOTIFY_EMAIL = ""
+        _run("domoplius", 1, S.FAILED)
+        assert send_problem_notifications()["skipped"]
+        settings.NOTIFY_EMAIL = "later@example.test"
+        assert send_problem_notifications()["notified"] == ["domoplius"]
+        assert mailoutbox[0].to == ["later@example.test"]
+
+    def test_delivery_failure_does_not_raise_and_leaves_the_problem_pending(self, mailoutbox):
         run = _run("domoplius", 1, S.FAILED)
-        with (
-            patch("apps.listings.notify.send_mail", side_effect=OSError("smtp down")),
-            pytest.raises(OSError),
-        ):
-            send_problem_notifications()
+        with patch("apps.listings.channels.EmailMultiAlternatives.send", side_effect=OSError("x")):
+            result = send_problem_notifications()
+        assert result["notified"] == []
+        assert result["channels"]["email"].startswith("error:")
         run.refresh_from_db()
         assert run.notified_at is None
 
@@ -210,6 +268,158 @@ class TestNotifications:
         _run("domoplius", 1, S.FAILED)
         assert notify_scrape_problems()["notified"] == ["domoplius"]
         assert len(mailoutbox) == 1
+
+
+class TestChannels:
+    """The message goes through channels.send; delivered means one channel said "sent"."""
+
+    def test_email_only(self, mailoutbox):
+        _run("domoplius", 1, S.FAILED, finish_reason="shutdown")
+        result = send_problem_notifications()
+        assert result["notified"] == ["domoplius"]
+        assert result["channels"] == {"email": "sent"}
+        assert len(mailoutbox) == 1
+        assert mailoutbox[0].subject == "[NT] Nuskaitymams reikia dėmesio: Domoplius.lt"
+
+    def test_telegram_only(self, mailoutbox, settings, telegram):
+        settings.NOTIFY_EMAIL = ""
+        run = _run("domoplius", 1, S.FAILED, finish_reason="shutdown")
+        result = send_problem_notifications()
+        assert result["notified"] == ["domoplius"]
+        assert result["channels"] == {"telegram": "sent"}
+        assert mailoutbox == []
+        assert len(telegram.calls) == 1
+        assert telegram.calls[0]["url"].startswith("https://api.telegram.org/bot")
+        text = telegram.texts[0]
+        assert "Nuskaitymams reikia dėmesio: Domoplius.lt" in text
+        assert "Domoplius.lt (domoplius): nepavyko" in text
+        run.refresh_from_db()
+        assert run.notified_at is not None
+
+    def test_both_channels_get_the_same_message(self, mailoutbox, telegram):
+        _run("domoplius", 1, S.FAILED, finish_reason="shutdown")
+        result = send_problem_notifications()
+        assert result["channels"] == {"email": "sent", "telegram": "sent"}
+        assert len(mailoutbox) == 1
+        assert len(telegram.calls) == 1
+        assert "Domoplius.lt (domoplius): nepavyko" in mailoutbox[0].body
+
+    def test_one_channel_failing_while_the_other_succeeds_counts_as_delivered(
+        self, mailoutbox, telegram
+    ):
+        telegram.fail = True
+        run = _run("domoplius", 1, S.FAILED)
+        result = send_problem_notifications()
+        assert result["notified"] == ["domoplius"]
+        assert result["channels"]["email"] == "sent"
+        assert result["channels"]["telegram"].startswith("error:")
+        run.refresh_from_db()
+        assert run.notified_at is not None
+        assert len(mailoutbox) == 1
+        assert send_problem_notifications()["notified"] == []  # not sent again
+
+    def test_email_failing_while_telegram_succeeds_counts_as_delivered(self, telegram):
+        run = _run("domoplius", 1, S.FAILED)
+        with patch("apps.listings.channels.EmailMultiAlternatives.send", side_effect=OSError("x")):
+            result = send_problem_notifications()
+        assert result["notified"] == ["domoplius"]
+        assert result["channels"]["email"].startswith("error:")
+        assert result["channels"]["telegram"] == "sent"
+        run.refresh_from_db()
+        assert run.notified_at is not None
+
+    def test_all_channels_failing_leaves_it_pending_and_the_next_pass_retries(
+        self, mailoutbox, telegram
+    ):
+        telegram.fail = True
+        run = _run("domoplius", 1, S.FAILED)
+        with patch("apps.listings.channels.EmailMultiAlternatives.send", side_effect=OSError("x")):
+            result = send_problem_notifications()  # does not raise
+        assert result["notified"] == []
+        assert set(result["channels"]) == {"email", "telegram"}
+        assert all(answer.startswith("error:") for answer in result["channels"].values())
+        run.refresh_from_db()
+        assert run.notified_at is None
+
+        telegram.fail = False  # next hourly pass: Telegram is back
+        result = send_problem_notifications()
+        assert result["notified"] == ["domoplius"]
+        run.refresh_from_db()
+        assert run.notified_at is not None
+
+    def test_the_bot_token_never_reaches_the_result(self, telegram):
+        telegram.fail = True
+        _run("domoplius", 1, S.FAILED)
+        assert "fake-token-for-tests" not in str(send_problem_notifications())
+
+    def test_the_throttle_still_holds_with_two_channels(self, mailoutbox, telegram):
+        _run("domoplius", 5, S.FAILED, notified_at=timezone.now() - timedelta(hours=4))
+        _run("domoplius", 1, S.FAILED)
+        assert send_problem_notifications()["notified"] == []
+        assert mailoutbox == [] and telegram.calls == []
+
+
+class TestNoDoubleMessage:
+    """One message per problem: the attention queue's, or the hourly notifier's, not both."""
+
+    def test_a_source_the_queue_already_told_is_not_sent_again(self, mailoutbox, telegram):
+        _run("aruodas", 1, S.BLOCKED, block_kind=BlockKind.CAPTCHA, needs_human=True)
+        _item("aruodas", notified_at=timezone.now())
+        result = send_problem_notifications()
+        assert result["notified"] == []
+        assert mailoutbox == [] and telegram.calls == []
+        # The run is not claimed, and the problem still shows on the list.
+        assert ScrapeRun.objects.filter(notified_at__isnull=False).count() == 0
+        assert "aruodas" in _by_spider()
+
+    def test_other_sources_are_still_sent(self, mailoutbox):
+        _run("aruodas", 1, S.BLOCKED, block_kind=BlockKind.CAPTCHA, needs_human=True)
+        _run("domoplius", 1, S.FAILED)
+        _item("aruodas", notified_at=timezone.now())
+        assert send_problem_notifications()["notified"] == ["domoplius"]
+        assert "Aruodas" not in mailoutbox[0].body
+
+    def test_end_to_end_with_the_real_queue(self, mailoutbox):
+        # A crawl meets a captcha: the queue opens an item and messages once. The hourly pass
+        # for the same blocked run then stays quiet.
+        run = _run("aruodas", 1, S.BLOCKED, block_kind=BlockKind.CAPTCHA, needs_human=True)
+        attention.open_for_block("aruodas", "captcha", "https://aruodas.lt/x", run.pk)
+        assert len(mailoutbox) == 1
+        assert send_problem_notifications()["notified"] == []
+        assert len(mailoutbox) == 1
+
+    def test_a_closed_item_no_longer_covers_the_problem(self, mailoutbox):
+        _run("aruodas", 1, S.BLOCKED, block_kind=BlockKind.CAPTCHA, needs_human=True)
+        _item("aruodas", status="dismissed", notified_at=timezone.now())
+        assert send_problem_notifications()["notified"] == ["aruodas"]
+
+    def test_a_removed_ad_item_does_not_cover_a_crawl_problem(self, mailoutbox):
+        _run("domoplius", 1, S.FAILED)
+        _item("domoplius", kind="mass_miss", notified_at=timezone.now())
+        assert send_problem_notifications()["notified"] == ["domoplius"]
+
+    def test_the_hourly_notifier_carries_it_when_the_queue_could_not_tell_the_owner(
+        self, mailoutbox
+    ):
+        # Item open, notified_at empty: the queue's own send failed.
+        _run("aruodas", 1, S.BLOCKED, block_kind=BlockKind.CAPTCHA, needs_human=True)
+        item = _item("aruodas", notified_at=None)
+        assert send_problem_notifications()["notified"] == ["aruodas"]
+        assert len(mailoutbox) == 1
+        # The item is marked told, so the queue's next refresh does not repeat the message.
+        item.refresh_from_db()
+        assert item.notified_at is not None
+        assert attention.notify_item(item) is False
+        assert len(mailoutbox) == 1
+
+    def test_a_failed_hourly_send_leaves_the_item_untold(self, telegram, settings):
+        settings.NOTIFY_EMAIL = ""
+        telegram.fail = True
+        _run("aruodas", 1, S.BLOCKED, block_kind=BlockKind.CAPTCHA, needs_human=True)
+        item = _item("aruodas", notified_at=None)
+        assert send_problem_notifications()["notified"] == []
+        item.refresh_from_db()
+        assert item.notified_at is None
 
 
 class TestAttentionApi:
