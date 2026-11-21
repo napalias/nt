@@ -122,7 +122,7 @@ def _rule_out(subject: market.Subject, rule: market.Rule) -> MarketRuleOut:
 @router.get("/context/{listing_id}", response={200: MarketContextOut, 404: ErrorOut})
 def market_context(request, listing_id: int):
     """How the ad's asking price per size sits among similar ads held now. Any listing id
-    works. Two queries for the answer, one more for the ad."""
+    works. Two queries in all: the ad and its comparables (one when it cannot be compared)."""
     listing = get_object_or_404(Listing, pk=listing_id)
     context = market.market_context(listing)
     subject = market.subject_of(listing)
@@ -150,8 +150,8 @@ def market_context(request, listing_id: int):
 @router.get("/similar/{listing_id}", response={200: SimilarOut, 404: ErrorOut, 422: ErrorOut})
 def similar(request, listing_id: int, limit: int = settings.MARKET_SIMILAR_DEFAULT_LIMIT):
     """The closest similar ads, as list items. Left out: inactive ads, ads in a disliked area,
-    ads hidden with "hide this ad", and the ad's own property. The fixed query cost of a
-    list page plus three (the ad, its candidates, the winners)."""
+    ads hidden with "hide this ad", and the ad's own property. Eight queries in all: the ad,
+    its candidates, then settings, the winners, sources (2), hiders and marks."""
     if not 1 <= limit <= settings.MARKET_SIMILAR_MAX_LIMIT:
         raise HttpError(422, f"limit must be from 1 to {settings.MARKET_SIMILAR_MAX_LIMIT}")
     listing = get_object_or_404(Listing, pk=listing_id)

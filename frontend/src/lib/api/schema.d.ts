@@ -793,6 +793,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/market/context/{listing_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Market Context
+         * @description How the ad's asking price per size sits among similar ads held now. Any listing id
+         *     works. Two queries in all: the ad and its comparables (one when it cannot be compared).
+         */
+        get: operations["apps_personal_market_api_market_context"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/market/similar/{listing_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Similar
+         * @description The closest similar ads, as list items. Left out: inactive ads, ads in a disliked area,
+         *     ads hidden with "hide this ad", and the ad's own property. Eight queries in all: the ad,
+         *     its candidates, then settings, the winners, sources (2), hiders and marks.
+         */
+        get: operations["apps_personal_market_api_similar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/settings": {
         parameters: {
             query?: never;
@@ -2955,6 +2998,317 @@ export interface components {
              */
             changed_at: string;
         };
+        /** MarketContextOut */
+        MarketContextOut: {
+            /** Listing Id */
+            listing_id: number;
+            /**
+             * Status
+             * @description ok: the numbers and verdict are given; not_enough: fewer similar ads than the minimum, only the count; cannot_compare: the ad lacks a price or a size
+             * @enum {string}
+             */
+            status: "ok" | "not_enough" | "cannot_compare";
+            /**
+             * Verdict
+             * @description Only when status is ok
+             */
+            verdict: ("cheaper" | "similar" | "dearer") | null;
+            /**
+             * Reason
+             * @description Why the ad cannot be compared; only when status is cannot_compare
+             */
+            reason: ("no_price" | "no_size") | null;
+            /**
+             * Reason Text
+             * @description The reason in Lithuanian; '' when there is none
+             */
+            reason_text: string;
+            /**
+             * Unit
+             * @description Unit of the price per size: '€/m²', '€/a'; 'per mėn.' for rent
+             */
+            unit: string;
+            /**
+             * Value
+             * @description This ad's price per size, 2 decimals
+             */
+            value: number | null;
+            /** Median */
+            median: number | null;
+            /**
+             * Q1
+             * @description First quartile of the comparables
+             */
+            q1: number | null;
+            /**
+             * Q3
+             * @description Third quartile of the comparables
+             */
+            q3: number | null;
+            /**
+             * Difference Pct
+             * @description This ad against the median, per cent, 1 decimal; negative is cheaper
+             */
+            difference_pct: number | null;
+            /**
+             * Sample Size
+             * @description Similar ads found, also below the minimum
+             */
+            sample_size: number;
+            /** Min Sample */
+            min_sample: number;
+            rule: components["schemas"]["MarketRuleOut"];
+            /**
+             * Subject Location Approximate
+             * @description The ad's pin is only a town centre, so distances to it are a guess
+             */
+            subject_location_approximate: boolean;
+            /**
+             * Approximate Comparables
+             * @description How many of the comparables have only a town-centre pin
+             */
+            approximate_comparables: number;
+            /**
+             * Notes
+             * @description Plain Lithuanian caveats to show with the numbers: asking prices, not sale prices, and the approximate-pin warnings
+             */
+            notes: string[];
+        };
+        /**
+         * MarketRuleOut
+         * @description What "similar" meant for this answer, from the settings and the ad's own size.
+         */
+        MarketRuleOut: {
+            /**
+             * Text
+             * @description The rule in plain Lithuanian words
+             */
+            text: string;
+            /** Radius M */
+            radius_m: number;
+            /** Size Tolerance Pct */
+            size_tolerance_pct: number;
+            /** Min Sample */
+            min_sample: number;
+            /**
+             * Verdict Band Pct
+             * @description The verdict is 'similar' while the difference from the median is inside plus or minus this
+             */
+            verdict_band_pct: number;
+            /**
+             * Basis
+             * @description What size is compared: living area, or plot size for a plot
+             * @enum {string}
+             */
+            basis: "living_area" | "plot_area";
+            /**
+             * Size Unit
+             * @description 'm²' or 'a'
+             */
+            size_unit: string;
+            /**
+             * Size Min
+             * @description Lowest comparable size; None without a size
+             */
+            size_min: number | null;
+            /** Size Max */
+            size_max: number | null;
+        };
+        /**
+         * SimilarAdOut
+         * @description A list item, plus how it relates to the ad it is similar to.
+         */
+        SimilarAdOut: {
+            /**
+             * Id
+             * @description The listing that stands for the property
+             */
+            id: number;
+            /** Title */
+            title: string;
+            /** Property Type */
+            property_type: string;
+            /** Listing Type */
+            listing_type: string;
+            /** Price */
+            price: number | null;
+            /** Currency */
+            currency: string;
+            /** Price Per Sqm */
+            price_per_sqm: number | null;
+            /** Area Sqm */
+            area_sqm: number | null;
+            /** Plot Area Ares */
+            plot_area_ares: number | null;
+            /** Rooms */
+            rooms: number | null;
+            /** Year Built */
+            year_built: number | null;
+            /** Is New Construction */
+            is_new_construction: boolean;
+            /** Address Raw */
+            address_raw: string;
+            /** City */
+            city: string;
+            /** Municipality */
+            municipality: string;
+            /** Lat */
+            lat: number;
+            /** Lng */
+            lng: number;
+            /** Location Precision */
+            location_precision: string;
+            /**
+             * Photo Urls
+             * @description The first 5 here; all of them in the detail
+             */
+            photo_urls: string[];
+            /** Photo Count */
+            photo_count: number;
+            /**
+             * First Seen At
+             * Format: date-time
+             */
+            first_seen_at: string;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /** Is Active */
+            is_active: boolean;
+            /** Inactive Since */
+            inactive_since: string | null;
+            /** Inactive Reason */
+            inactive_reason: string;
+            /**
+             * Sources
+             * @description Every portal carrying it, this one first
+             */
+            sources: components["schemas"]["FeedSourceOut"][];
+            price_drop: components["schemas"]["PriceDropOut"] | null;
+            /** Is New */
+            is_new: boolean;
+            /**
+             * Seen At
+             * @description Earliest seen mark on any of its listings
+             */
+            seen_at: string | null;
+            /**
+             * Is Favourite
+             * @description A favourite on any of its listings
+             */
+            is_favourite: boolean;
+            /**
+             * Note
+             * @description The most recently edited note on any of its listings
+             */
+            note: string;
+            /** Keyword Score */
+            keyword_score: number;
+            /**
+             * Keyword Hits
+             * @description As stored by keyword scoring
+             */
+            keyword_hits: unknown[];
+            /** Is Hidden */
+            is_hidden: boolean;
+            /**
+             * Hidden By
+             * @description Ids of the active disliked locations hiding it
+             */
+            hidden_by: number[];
+            /**
+             * Home Distance M
+             * @description None while no home point is set
+             */
+            home_distance_m: number | null;
+            /**
+             * Is Reserved
+             * @description The portal says the ad is reserved
+             */
+            is_reserved: boolean;
+            /**
+             * Land Purpose
+             * @description '' or a Listing.LandPurpose value
+             */
+            land_purpose: string;
+            /** Land Purpose Label */
+            land_purpose_label: string;
+            /**
+             * Utilities
+             * @description Listing.Utility codes the ad names
+             */
+            utilities: string[];
+            /**
+             * Utility Labels
+             * @description Their labels, same order; unknown: the code
+             */
+            utility_labels: string[];
+            /**
+             * Stage
+             * @description The property's stage: '' or a ListingMark.Stage value
+             */
+            stage: string;
+            /** Stage Label */
+            stage_label: string;
+            /** Viewing At */
+            viewing_at: string | null;
+            /** Remind At */
+            remind_at: string | null;
+            /** Stage Changed At */
+            stage_changed_at: string | null;
+            /**
+             * Days On Market
+             * @description Whole days from the first sighting on any portal to now, or to when the property went inactive
+             */
+            days_on_market: number;
+            /**
+             * Price Drop Count
+             * @description Recorded price changes to a lower price
+             */
+            price_drop_count: number;
+            /**
+             * Price Drop Total Pct
+             * @description Per cent below the first recorded price, 1 decimal; None when not lower
+             */
+            price_drop_total_pct: number | null;
+            /**
+             * Distance M
+             * @description Metres from the ad asked about, on the spheroid
+             */
+            distance_m: number;
+            /**
+             * Similarity Score
+             * @description 0 is identical, up to 1 is far; lower is more similar (see apps/personal/market.py similarity_score)
+             */
+            similarity_score: number;
+        };
+        /** SimilarOut */
+        SimilarOut: {
+            /** Listing Id */
+            listing_id: number;
+            /** Limit */
+            limit: number;
+            /**
+             * Candidates
+             * @description How many ads qualified, before the limit
+             */
+            candidates: number;
+            /**
+             * Reason
+             * @description Why nothing can be matched: the ad has no size
+             */
+            reason: "no_size" | null;
+            /** Reason Text */
+            reason_text: string;
+            rule: components["schemas"]["MarketRuleOut"];
+            /**
+             * Results
+             * @description Most similar first
+             */
+            results: components["schemas"]["SimilarAdOut"][];
+        };
         /** HomePointOut */
         HomePointOut: {
             /** Lat */
@@ -4811,6 +5165,79 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    apps_personal_market_api_market_context: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listing_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketContextOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    apps_personal_market_api_similar: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                listing_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimilarOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

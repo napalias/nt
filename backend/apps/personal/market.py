@@ -240,8 +240,7 @@ def verdict_for(difference_pct: Decimal, band_pct: Decimal) -> Verdict:
 
 
 def market_context(listing: Listing, rule: Rule | None = None) -> Context:
-    """Two queries at most: the comparables' (price, size, precision) rows, and nothing else
-    (the caller has the listing)."""
+    """One query: the comparables' (price, size, precision) rows. The caller has the listing."""
     rule = rule or current_rule()
     subject = subject_of(listing)
     reason = subject.reason
