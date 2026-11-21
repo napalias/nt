@@ -37,12 +37,20 @@ logger = logging.getLogger(__name__)
 
 SETTING = "CAPTCHA_HANDLER"
 DEFAULT_HANDLER = "human"
+STAT_PREFIX = "nt/captcha/"
+# Requests dropped because a handler stopped the crawl.
+SKIPPED_STAT = f"{STAT_PREFIX}requests_skipped"
 
 # The kinds a person can clear in a browser. ROBOTS is a rule, not a wall: nobody solves
 # it, the owner decides. 403 and 429 often clear by waiting (blocks.NEEDS_HUMAN).
 HANDLED_KINDS: frozenset[BlockKind] = frozenset(
     {BlockKind.CAPTCHA, BlockKind.CHALLENGE, BlockKind.LOGIN}
 )
+
+
+def stat(kind: BlockKind) -> str:
+    """Scrapy stats key holding the handler's outcome for one block kind."""
+    return f"{STAT_PREFIX}{kind.value}"
 
 
 @dataclass(frozen=True)
