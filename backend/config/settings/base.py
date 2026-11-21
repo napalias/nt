@@ -189,6 +189,39 @@ JEV_THRESHOLDS: dict[str, dict[str, float]] = {
     "same_property": {"yes": DEDUP_GREY_BAND_HIGH, "no": DEDUP_GREY_BAND_LOW},
 }
 
+# --- Dedup: deterministic cross-source matching (apps/classifier/fuzzy.py, dedup.py) ---
+# Score at or above AUTO_SAME (with two kinds of evidence, one a full address or photo
+# match) clusters the pair without AI; at or below AUTO_DIFFERENT it is "different"; between
+# them the judge above decides. Pinned by apps/classifier/tests/test_fuzzy.py
+# (TestThresholds): the weakest true duplicate in the table (same address and area; price 4%,
+# rooms one and year two apart: 0.85) clears 0.80, while the strongest anchored near miss
+# (same address and price, area 20% apart: 0.75) does not. Same price and area in another
+# village (0.38, 0.47 with rooms and year) falls under 0.50, while a real duplicate with a
+# stale price and area on one portal (0.55) stays above it and goes to the judge.
+DEDUP_AUTO_SAME = env.float("DEDUP_AUTO_SAME", default=0.80)
+DEDUP_AUTO_DIFFERENT = env.float("DEDUP_AUTO_DIFFERENT", default=0.50)
+# Candidate pairs: two precise pins this close, or same city with price and area (plots:
+# plot size) within this fraction.
+DEDUP_CANDIDATE_RADIUS_M = 150
+DEDUP_CANDIDATE_TOLERANCE = 0.10
+# Hard vetoes: area (plots: plot size) apart by more than this fraction; precise pins
+# further apart than this.
+DEDUP_VETO_AREA_DIFF = 0.25
+DEDUP_VETO_DISTANCE_M = 1000
+# Two photo dHashes at most this many bits apart are the same photo (re-encoded, resized).
+DEDUP_PHOTO_MAX_HAMMING = 4
+# A photo found in more listings than this is an agency logo or placeholder, not evidence.
+DEDUP_PHOTO_COMMON_MAX = 4
+# An AI "same" below this confidence is recorded as unsure and not clustered.
+DEDUP_AI_MIN_CONFIDENCE = 0.7
+# Canonical ad of a cluster, after active, photos and completeness: earlier source wins.
+DEDUP_SOURCE_PRIORITY = ["aruodas", "domoplius", "skelbiu"]
+# Photo hashing (apps/classifier/photo_hash.py): first N photos per ad, polite fetches.
+DEDUP_PHOTOS_PER_LISTING = 4
+DEDUP_PHOTO_HOST_DELAY_S = 3.0
+DEDUP_PHOTO_TIMEOUT_S = 10.0
+DEDUP_PHOTO_MAX_BYTES = 5_000_000
+
 # --- Rate limiting ---
 RATELIMIT_USE_CACHE = "default"
 RATELIMIT_VIEW_RATE = "60/m"  # default fallback rate
