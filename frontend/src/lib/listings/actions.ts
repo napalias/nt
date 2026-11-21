@@ -1,0 +1,85 @@
+/**
+ * What the owner does to an ad, shared by the list and the detail page: favourite, note and
+ * "Nepatinka ši vieta". Each function talks to the API and reports failures as toasts (or
+ * throws, where a dialog wants to show the error itself). Nothing here deletes anything:
+ * undo is `is_active: false` on the disliked location.
+ */
+import {
+	createDislikedLocation,
+	patchDislikedLocation,
+	setMark,
+	type DislikedLocation,
+	type FeedListing
+} from '$lib/api/app';
+import { errorMessage } from '$lib/api/http';
+import { plural, toast } from '$lib/ui';
+
+type Apply = (patch: Partial<FeedListing>) => void;
+
+/** Flip the favourite star at once; put it back and say so when the server refuses. */
+export async function toggleFavourite(item: FeedListing, apply: Apply): Promise<void> {
+	const next = !item.is_favourite;
+	apply({ is_favourite: next });
+	try {
+		await setMark(item.id, { is_favourite: next });
+	} catch (e) {
+		apply({ is_favourite: !next });
+		toast.error(`Nepavyko pakeisti mėgstamo: ${errorMessage(e)}`);
+	}
+}
+
+/** Save the note. Throws on failure so the dialog can show the error and stay open. */
+export async function saveNote(item: FeedListing, note: string, apply: Apply): Promise<void> {
+	const mark = await setMark(item.id, { note });
+	apply({ note: mark.note });
+}
+
+/** Distance in metres between two points on the earth (haversine). */
+export function distanceM(lat1: number, lng1: number, lat2: number, lng2: number): number {
+	const rad = Math.PI / 180;
+	const dLat = (lat2 - lat1) * rad;
+	const dLng = (lng2 - lng1) * rad;
+	const a =
+		Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) ** 2;
+	return 6371000 * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+/** Is this ad inside the disliked area? Used to take it off the list before the reload. */
+export const isInside = (loc: DislikedLocation, item: Pick<FeedListing, 'lat' | 'lng'>): boolean =>
+	distanceM(loc.lat, loc.lng, item.lat, item.lng) <= loc.radius_m;
+
+/**
+ * "Nepatinka ši vieta": make a disliked location from this ad (default radius from the
+ * settings), then tell the page so the ads in that area leave the list. The toast offers
+ * "Atšaukti", which switches the location off again and tells the page to reload.
+ */
+export async function dislikePlace(
+	item: FeedListing,
+	handlers: {
+		onhidden: (location: DislikedLocation) => void;
+		onundone: (location: DislikedLocation) => void;
+	}
+): Promise<void> {
+	let location: DislikedLocation;
+	try {
+		location = await createDislikedLocation({ listing_id: item.id, note: '' });
+	} catch (e) {
+		toast.error(`Nepavyko paslėpti vietos: ${errorMessage(e)}`);
+		return;
+	}
+	handlers.onhidden(location);
+	const n = location.hidden_count;
+	const where = location.label ? `: ${location.label}` : '';
+	toast.show(`Vieta paslėpta${where}. Paslėpta ${n} ${plural(n, 'skelbimas', 'skelbimai', 'skelbimų')}`, {
+		actionLabel: 'Atšaukti',
+		onaction: async () => {
+			try {
+				const undone = await patchDislikedLocation(location.id, { is_active: false });
+				handlers.onundone(undone);
+				toast.success('Vieta vėl rodoma');
+			} catch (e) {
+				toast.error(`Nepavyko atšaukti: ${errorMessage(e)}`);
+			}
+		}
+	});
+}
