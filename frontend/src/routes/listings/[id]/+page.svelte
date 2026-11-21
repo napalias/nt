@@ -7,17 +7,29 @@
 		markSeen,
 		type DislikedLocation,
 		type FeedListingDetail,
-		type FeedSource
+		type FeedSource,
+		type Mark
 	} from '$lib/api/app';
 	import { findClusterWith, removeFromCluster, sendVerdict } from '$lib/api/dedup';
 	import { errorMessage } from '$lib/api/http';
+	import CompareToggle from '$lib/compare/CompareToggle.svelte';
+	import CompareTray from '$lib/compare/CompareTray.svelte';
 	import { CONFLICT_TEXT, isConflict } from '$lib/duplicates/outcome';
+	import PrintLink from '$lib/export/PrintLink.svelte';
 	import { dislikePlace, saveNote, toggleFavourite } from '$lib/listings/actions';
 	import Badges from '$lib/listings/Badges.svelte';
+	import ChangeLog from '$lib/listings/detail/ChangeLog.svelte';
+	import MarketFacts from '$lib/listings/detail/MarketFacts.svelte';
+	import PriceHistory from '$lib/listings/detail/PriceHistory.svelte';
 	import { inactiveReasonLabel, placeLine, propertyTypeLabel } from '$lib/listings/labels';
 	import { readKeywordHits } from '$lib/listings/keywords';
 	import NoteDialog from '$lib/listings/NoteDialog.svelte';
+	import MarketContext from '$lib/market/MarketContext.svelte';
+	import SimilarAds from '$lib/market/SimilarAds.svelte';
+	import StageSelect from '$lib/progress/StageSelect.svelte';
+	import ViewingFields from '$lib/progress/ViewingFields.svelte';
 	import {
+		Badge,
 		Button,
 		Card,
 		cx,
@@ -74,6 +86,16 @@
 	const apply = (patch: Partial<FeedListingDetail>) => {
 		if (item) item = { ...item, ...patch };
 	};
+
+	/** The stage and dates were saved on the property: show them without reloading the page. */
+	const applyMark = (mark: Mark) =>
+		apply({
+			stage: mark.stage,
+			stage_label: mark.stage_label,
+			viewing_at: mark.viewing_at,
+			remind_at: mark.remind_at,
+			stage_changed_at: mark.stage_changed_at
+		});
 
 	const primary = $derived(item?.sources[0]);
 	const hiders = $derived(
@@ -138,19 +160,14 @@
 		if (item?.id === keep) await load();
 	}
 
-	/** Change of a price step in percent, signed, for the history list. */
-	function change(oldPrice: number | null, newPrice: number | null): string {
-		if (oldPrice === null || newPrice === null || oldPrice === 0) return '';
-		const p = ((newPrice - oldPrice) / oldPrice) * 100;
-		return `${p < 0 ? '−' : '+'}${formatNumber(Math.abs(Math.round(p * 10) / 10))} %`;
-	}
-
 	const facts = $derived(
 		item
 			? [
 					['Tipas', propertyTypeLabel(item.property_type)],
 					['Plotas', item.area_sqm ? formatArea(item.area_sqm) : ''],
 					['Sklypas', item.plot_area_ares ? formatPlot(item.plot_area_ares) : ''],
+					['Paskirtis', item.land_purpose_label],
+					['Komunikacijos', item.utility_labels.join(', ')],
 					['Kambariai', item.rooms ? String(item.rooms) : ''],
 					['Statybos metai', item.year_built ? String(item.year_built) : ''],
 					['Vieta', item.address_raw || placeLine(item.city, item.municipality)],
@@ -199,10 +216,13 @@
 		</div>
 	{:else}
 		{@const photos = item.photo_urls}
-		<div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-			<div class="min-w-0">
+		<!-- Three blocks in reading order: photos, the card (price, facts, my own stage and notes),
+		     then the rest. On a laptop the card sits beside the photos and the rest under them;
+		     on a phone they stack in that order, so the price comes before the long text. -->
+		<div class="grid gap-x-6 gap-y-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_1fr]">
+			<div class="min-w-0 lg:col-start-1 lg:row-start-1">
 				<!-- Photos: hot-linked from the portals, never re-hosted. -->
-				<div class="relative aspect-[4/3] overflow-hidden rounded-card border border-line bg-gray-100">
+				<div class="relative aspect-[4/3] overflow-hidden md:aspect-[16/10] lg:aspect-[4/3] rounded-card border border-line bg-gray-100">
 					{#if photos.length}
 						<img
 							src={photos[photoIndex]}
@@ -233,52 +253,16 @@
 						{/each}
 					</ul>
 				{/if}
-
-				<section class="mt-8" aria-labelledby="desc-title">
-					<h2 id="desc-title" class="text-lg font-semibold">Aprašymas</h2>
-					{#if item.description.trim()}
-						<p class="mt-2 max-w-prose whitespace-pre-line text-base">{item.description.trim()}</p>
-					{:else}
-						<p class="mt-2 text-sm text-ink-muted">Aprašymo skelbime nėra.</p>
-					{/if}
-				</section>
-
-				<section class="mt-8" aria-labelledby="history-title">
-					<h2 id="history-title" class="text-lg font-semibold">Kainos istorija</h2>
-					{#if item.price_history.length}
-						<table class="mt-2 w-full max-w-prose text-sm tabular-nums">
-							<thead class="text-left text-xs text-ink-subtle">
-								<tr>
-									<th class="py-1 pr-4 font-medium">Data</th>
-									<th class="py-1 pr-4 font-medium">Buvo</th>
-									<th class="py-1 pr-4 font-medium">Tapo</th>
-									<th class="py-1 text-right font-medium">Pokytis</th>
-								</tr>
-							</thead>
-							<tbody>
-								{#each item.price_history as step, i (i)}
-									<tr class="border-t border-line">
-										<td class="py-2 pr-4">{formatDate(step.changed_at)}</td>
-										<td class="py-2 pr-4 text-ink-muted">{step.old_price !== null ? formatPrice(step.old_price) : '—'}</td>
-										<td class="py-2 pr-4">{step.new_price !== null ? formatPrice(step.new_price) : '—'}</td>
-										<td class="py-2 text-right text-ink-muted">{change(step.old_price, step.new_price)}</td>
-									</tr>
-								{/each}
-							</tbody>
-						</table>
-					{:else}
-						<p class="mt-2 text-sm text-ink-muted">Kaina nesikeitė nuo tada, kai skelbimas rastas.</p>
-					{/if}
-				</section>
 			</div>
 
-			<aside class="flex flex-col gap-4 lg:self-start">
+			<aside class="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
 				<Card class="flex flex-col gap-4">
 					<div class="flex flex-wrap items-center gap-1.5 empty:hidden">
 						<Badges {item} />
+						{#if item.is_reserved}<Badge tone="warning">Rezervuotas</Badge>{/if}
 					</div>
 
-					<div class="tabular-nums">
+					<div class="flex flex-col gap-1 tabular-nums">
 						<p class="flex flex-wrap items-baseline gap-x-2">
 							<span class="text-2xl font-semibold">{item.price !== null ? formatPrice(item.price) : 'Kaina nenurodyta'}</span>
 							{#if item.price_drop}
@@ -288,6 +272,11 @@
 						{#if item.price_per_sqm}
 							<p class="text-sm text-ink-muted">{formatPrice(item.price_per_sqm)}/m²</p>
 						{/if}
+						<MarketFacts
+							daysOnMarket={item.days_on_market}
+							priceDropCount={item.price_drop_count}
+							priceDropTotalPct={item.price_drop_total_pct}
+						/>
 					</div>
 
 					{#if !item.is_active}
@@ -367,6 +356,31 @@
 						</div>
 					{/if}
 
+					<!-- My own side of this property: where it stands in the viewing process. -->
+					<div class="flex flex-col gap-3 border-t border-line pt-4">
+						<div class="flex items-baseline justify-between gap-2">
+							<h3 class="text-sm font-medium">Mano eiga</h3>
+							<a
+								href="/progress"
+								class="-my-3 py-3 text-xs text-ink-muted underline underline-offset-2 hover:text-ink"
+							>
+								Visa eiga
+							</a>
+						</div>
+						<StageSelect
+							listingId={item.id}
+							stage={item.stage}
+							stageLabel={item.stage_label}
+							onsaved={applyMark}
+						/>
+						<ViewingFields
+							listingId={item.id}
+							viewingAt={item.viewing_at}
+							remindAt={item.remind_at}
+							onsaved={applyMark}
+						/>
+					</div>
+
 					<div class="border-t border-line pt-4">
 						<h3 class="text-sm font-medium">Pastaba</h3>
 						{#if item.note}
@@ -395,6 +409,8 @@
 						>
 							Nepatinka ši vieta
 						</Button>
+						<CompareToggle listingId={item.id} />
+						<PrintLink id={item.id} />
 					</div>
 					{#if item.location_precision === 'city' || item.location_precision === ''}
 						<p class="text-xs text-ink-subtle">
@@ -404,6 +420,25 @@
 					{/if}
 				</Card>
 			</aside>
+
+			<!-- The ad's own text first, then what to compare it with, then how it changed. -->
+			<div class="flex min-w-0 flex-col gap-8 lg:col-start-1 lg:row-start-2">
+				<section aria-labelledby="desc-title">
+					<h2 id="desc-title" class="text-lg font-semibold">Aprašymas</h2>
+					{#if item.description.trim()}
+						<p class="mt-2 max-w-prose whitespace-pre-line text-base">{item.description.trim()}</p>
+					{:else}
+						<p class="mt-2 text-sm text-ink-muted">Aprašymo skelbime nėra.</p>
+					{/if}
+				</section>
+
+				<MarketContext listingId={item.id} />
+				<SimilarAds listingId={item.id} />
+
+				<PriceHistory steps={item.price_history} />
+
+				<ChangeLog changes={item.change_history} />
+			</div>
 		</div>
 	{/if}
 </div>
@@ -416,3 +451,6 @@
 		if (item) await saveNote(item, note, apply);
 	}}
 />
+
+<!-- Last on the page: the tray pins to the bottom and covers content, never another bar. -->
+<CompareTray />
