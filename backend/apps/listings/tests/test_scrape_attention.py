@@ -393,6 +393,25 @@ class TestNoDoubleMessage:
         _item("aruodas", status="dismissed", notified_at=timezone.now())
         assert send_problem_notifications()["notified"] == ["aruodas"]
 
+    @pytest.mark.parametrize("status", ["resolved", "dismissed"])
+    def test_a_problem_the_owner_just_handled_is_not_sent(self, mailoutbox, status):
+        # Closed after the blocked run began: until the next scan finishes that run is still
+        # the source's latest, and a message about it would be stale news.
+        _run("aruodas", 1, S.BLOCKED, block_kind=BlockKind.CAPTCHA, needs_human=True)
+        _item("aruodas", status=status, notified_at=None, resolved_at=timezone.now())
+        assert send_problem_notifications()["notified"] == []
+        assert mailoutbox == []
+
+    def test_an_item_closed_before_the_run_does_not_silence_a_new_problem(self, mailoutbox):
+        _run("aruodas", 1, S.BLOCKED, block_kind=BlockKind.CAPTCHA, needs_human=True)
+        _item(
+            "aruodas",
+            status="resolved",
+            notified_at=None,
+            resolved_at=timezone.now() - timedelta(hours=5),
+        )
+        assert send_problem_notifications()["notified"] == ["aruodas"]
+
     def test_a_removed_ad_item_does_not_cover_a_crawl_problem(self, mailoutbox):
         _run("domoplius", 1, S.FAILED)
         _item("domoplius", kind="mass_miss", notified_at=timezone.now())

@@ -222,6 +222,21 @@ def _told_by_the_queue() -> set[str]:
     )
 
 
+def _handled_by_the_owner(problem: Problem) -> bool:
+    """The owner closed an attention item of this source after the problem run began: he has
+    dealt with that run. It stays the source's latest finished run until the next scan ends,
+    and a message about it in that window would be about something already handled."""
+    return (
+        AttentionItem.objects.filter(
+            spider=problem.source.spider,
+            status__in=[AttentionItem.Status.RESOLVED, AttentionItem.Status.DISMISSED],
+            resolved_at__gte=problem.run.started_at,
+        )
+        .exclude(kind=AttentionItem.Kind.MASS_MISS)
+        .exists()
+    )
+
+
 def send_problem_notifications(now: datetime | None = None) -> dict:
     """Message the open problems that need a person and were not told yet; one message.
 
@@ -249,6 +264,7 @@ def send_problem_notifications(now: datetime | None = None) -> dict:
             if p.run.pk in locked
             and locked[p.run.pk].notified_at is None
             and p.source.spider not in told
+            and not _handled_by_the_owner(p)
             and not _recently_notified(p.source.spider, now)
         ]
         if not due:
