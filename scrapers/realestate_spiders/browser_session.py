@@ -380,6 +380,10 @@ def apply_session_settings(settings: BaseSettings, source: str) -> bool:
     settings.set("COOKIES_ENABLED", False, priority="spider")
     settings.set("CONCURRENT_REQUESTS", 1, priority="spider")
     settings.set("CONCURRENT_REQUESTS_PER_DOMAIN", 1, priority="spider")
+    # One context, the persistent one, created on the first request (the middleware puts it
+    # in the request meta). No startup contexts: one would take the only context slot and
+    # launch a second, profile-less browser before the profile lock is even checked.
+    settings.set("PLAYWRIGHT_CONTEXTS", {}, priority="spider")
     settings.set("PLAYWRIGHT_MAX_CONTEXTS", 1, priority="spider")
     # The middleware adds its own random extra on top of the delay; Scrapy's randomizer
     # would go as low as half the delay, under the floor.

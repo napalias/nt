@@ -6,9 +6,19 @@ Usage:
     scrapy crawl aruodas -a property_type=namai     # houses only
     scrapy crawl aruodas -a property_type=butai     # flats only
 
-IMPORTANT: Aruodas uses Cloudflare protection.
-All requests go through scrapy-playwright (chromium) with networkidle waits.
-DOWNLOAD_DELAY is set to 5s to avoid triggering rate limits.
+Switched off in the registry (apps/listings/sources.py, `enabled=False`) and meant to stay
+off: aruodas answers bots with a PerimeterX / HUMAN challenge (not Cloudflare), and its
+robots.txt disallows every crawler. This spider obeys robots.txt like every other one, so a
+crawl stops at the start URL with a `robots` block while that rule stands.
+
+It can scan through a persistent browser profile (BrowserSessionSpider, see
+docs/BROWSER_SESSIONS.md) once the owner adds it to BROWSER_SESSION_SOURCES. Research
+(scrapers/recon/ACCESS_OPTIONS.md): a solved PerimeterX session cookie lives about 5.5
+minutes and is tied to the browser's user agent, so a solve only helps while the solved
+browser itself does the fetching, soon after the solve.
+
+No evasion: no user-agent rotation, no flag that hides automation, the browser's own
+headers. Requests go through scrapy-playwright (Chromium) with networkidle waits, 5 s apart.
 """
 
 from __future__ import annotations
@@ -19,6 +29,7 @@ from datetime import UTC, datetime
 import scrapy
 from scrapy.http import HtmlResponse
 
+from realestate_spiders.browser_session import BrowserSessionSpider
 from realestate_spiders.items import ListingItem
 
 CATEGORY_PATHS: dict[str, str] = {
@@ -41,38 +52,8 @@ BUILDING_TYPE_MAP: dict[str, str] = {
     "kita": "other",
 }
 
-# Rotating user-agent pool — Cloudflare fingerprints on UA + TLS, so we rotate
-# across recent desktop Chrome versions.
-USER_AGENTS: list[str] = [
-    (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-    ),
-    (
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36"
-    ),
-    (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
-    ),
-    (
-        "Mozilla/5.0 (X11; Linux x86_64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-    ),
-    (
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-    ),
-    ("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:125.0) Gecko/20100101 Firefox/125.0"),
-]
-
-
-class AruodasSpider(scrapy.Spider):
-    """Crawls aruodas.lt house and flat listings for sale.
-
-    All requests use scrapy-playwright to bypass Cloudflare protection.
-    """
+class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
+    """Crawls aruodas.lt house and flat listings for sale, in a real browser (Playwright)."""
 
     name = "aruodas"
     allowed_domains = ["aruodas.lt", "www.aruodas.lt"]
@@ -80,15 +61,10 @@ class AruodasSpider(scrapy.Spider):
     custom_settings: dict = {
         "DOWNLOAD_DELAY": 5,
         "CONCURRENT_REQUESTS_PER_DOMAIN": 1,
-        "ROBOTSTXT_OBEY": False,  # Aruodas robots.txt blocks scrapers; we throttle politely
         "PLAYWRIGHT_BROWSER_TYPE": "chromium",
-        "PLAYWRIGHT_LAUNCH_OPTIONS": {
-            "headless": True,
-            "args": [
-                "--disable-blink-features=AutomationControlled",
-                "--no-sandbox",
-            ],
-        },
+        "PLAYWRIGHT_LAUNCH_OPTIONS": {"headless": True},
+        # The browser's own user agent and headers, not Scrapy's.
+        "PLAYWRIGHT_PROCESS_REQUEST_HEADERS": None,
         "PLAYWRIGHT_CONTEXTS": {
             "default": {
                 "locale": "lt-LT",
@@ -109,13 +85,6 @@ class AruodasSpider(scrapy.Spider):
         self.max_pages = int(max_pages)
         self.property_type = property_type
         self.current_page = 1
-        self._ua_index = 0
-
-    def _next_user_agent(self) -> str:
-        """Return the next user-agent from the rotation pool."""
-        ua = USER_AGENTS[self._ua_index % len(USER_AGENTS)]
-        self._ua_index += 1
-        return ua
 
     def _playwright_meta(self) -> dict:
         """Common meta dict for all playwright requests."""
@@ -143,7 +112,6 @@ class AruodasSpider(scrapy.Spider):
         yield scrapy.Request(
             url,
             callback=self.parse_index,
-            headers={"User-Agent": self._next_user_agent()},
             meta=self._playwright_meta(),
             dont_filter=True,
         )
@@ -193,7 +161,6 @@ class AruodasSpider(scrapy.Spider):
             yield scrapy.Request(
                 url,
                 callback=self.parse_detail,
-                headers={"User-Agent": self._next_user_agent()},
                 meta=self._playwright_meta(),
             )
 
@@ -208,7 +175,6 @@ class AruodasSpider(scrapy.Spider):
         yield scrapy.Request(
             next_url,
             callback=self.parse_index,
-            headers={"User-Agent": self._next_user_agent()},
             meta=self._playwright_meta(),
             dont_filter=True,
         )

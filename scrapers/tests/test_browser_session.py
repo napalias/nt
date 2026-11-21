@@ -223,6 +223,8 @@ class OptInTest(unittest.TestCase):
         self.assertEqual(settings.getint("CONCURRENT_REQUESTS"), 1)
         self.assertEqual(settings.getint("CONCURRENT_REQUESTS_PER_DOMAIN"), 1)
         self.assertFalse(settings.getbool("RANDOMIZE_DOWNLOAD_DELAY"))
+        self.assertEqual(settings.getdict("PLAYWRIGHT_CONTEXTS"), {})
+        self.assertEqual(settings.getint("PLAYWRIGHT_MAX_CONTEXTS"), 1)
 
     def test_an_unlisted_spider_is_untouched(self) -> None:
         settings = crawler_for(OtherSpider).settings
@@ -335,6 +337,49 @@ class MiddlewareTest(TempDirTest):
         with mock.patch("apps.listings.attention.record_session_status", create=True) as rec:
             self.mw.spider_closed()
         rec.assert_not_called()
+
+
+class AruodasCleanupTest(unittest.TestCase):
+    """Bug B10: the aruodas spider carried evasion code for a source that stays off."""
+
+    def setUp(self) -> None:
+        from realestate_spiders.spiders.listings import aruodas
+
+        self.module = aruodas
+        self.spider_cls = aruodas.AruodasSpider
+
+    def test_no_user_agent_pool(self) -> None:
+        self.assertFalse(hasattr(self.module, "USER_AGENTS"))
+        self.assertFalse(hasattr(self.spider_cls, "_next_user_agent"))
+
+    def test_obeys_robots_and_passes_no_hiding_flags(self) -> None:
+        settings = self.spider_cls.custom_settings
+        self.assertNotIn("ROBOTSTXT_OBEY", settings)
+        self.assertNotIn("args", settings["PLAYWRIGHT_LAUNCH_OPTIONS"])
+        self.assertIsNone(settings["PLAYWRIGHT_PROCESS_REQUEST_HEADERS"])
+
+    def test_docstring_names_perimeterx_not_cloudflare_as_the_wall(self) -> None:
+        self.assertIn("PerimeterX", self.module.__doc__)
+        self.assertNotIn("bypass", (self.spider_cls.__doc__ or "").lower())
+
+    def test_requests_carry_no_user_agent_of_their_own(self) -> None:
+        spider = self.spider_cls(max_pages=1)
+
+        async def first():
+            async for request in spider.start():
+                return request
+
+        request = asyncio.run(first())
+        self.assertNotIn(b"User-Agent", request.headers)
+        self.assertTrue(request.meta["playwright"])
+
+    def test_can_scan_in_a_session_but_is_off_by_default(self) -> None:
+        from apps.listings.sources import get_source
+
+        self.assertTrue(issubclass(self.spider_cls, bs.BrowserSessionSpider))
+        self.assertFalse(get_source("aruodas").enabled)
+        settings = crawler_for(self.spider_cls, BROWSER_SESSION_SOURCES=[]).settings
+        self.assertNotIn(bs.MIDDLEWARE_PATH, settings.getdict("DOWNLOADER_MIDDLEWARES"))
 
 
 class CommandLineTest(TempDirTest):
