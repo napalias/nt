@@ -19,6 +19,10 @@ export type AttentionStatus = 'open' | 'resolved' | 'dismissed' | 'all';
 /** A scan run. `retry_of` is the id of the run this one retries; `attempt` counts from 1. */
 export type ScrapeRun = S['ScrapeRunOut'];
 export type ScrapeRunDetail = S['ScrapeRunDetailOut'];
+/** An ad a run dropped: its URL, why, and its title ('' when it had none). */
+export type DroppedItem = S['DroppedItemOut'];
+/** Where a source's latest scans stopped at the page cap (removed ads are then not noticed). */
+export type CappedScans = S['CappedScansOut'];
 
 /** One row per registry source: is it working, and when is the next try. */
 export const getSourceHealth = (init?: RequestInit) =>

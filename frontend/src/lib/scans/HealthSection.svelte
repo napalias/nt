@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { SourceHealth } from '$lib/api/scrapes';
-	import { Badge, Card, cx, formatRelativeDate } from '$lib/ui';
-	import { healthTone, sessionStatus, sourceStateLabel } from './labels';
+	import { Badge, Card, cx, formatRelativeDate, plural } from '$lib/ui';
+	import { healthTone, propertyTypeLabel, sessionStatus, sourceStateLabel } from './labels';
 	import { formatClock, formatDateTime, formatUntil } from './time';
 
 	interface Props {
@@ -149,6 +149,26 @@
 								</dd>
 							</div>
 						</dl>
+
+						{#if row.capped.length > 0}
+							<!-- The scans worked; this is about what they cannot tell the owner. -->
+							<div class="flex min-w-0 flex-col gap-1 text-sm text-ink-muted lg:col-span-full lg:mt-3">
+								{#each row.capped as cap (cap.property_type)}
+									<p class="max-w-prose break-words">
+										<Badge tone="warning">Puslapių riba</Badge>
+										{#if row.capped.length > 1 && cap.property_type}
+											{propertyTypeLabel(cap.property_type)}:
+										{/if}
+										{cap.scans_in_row}
+										{plural(cap.scans_in_row, 'nuskaitymas', 'nuskaitymai', 'nuskaitymų')} iš eilės
+										sustojo ties riba{cap.max_pages ? ` (${cap.max_pages} psl.)` : ''}, todėl šiame
+										šaltinyje išnykę skelbimai nepastebimi. Padidinkite
+										<code class="font-mono text-xs text-ink">max_pages</code> faile
+										<code class="font-mono text-xs text-ink">apps/listings/sources.py</code>.
+									</p>
+								{/each}
+							</div>
+						{/if}
 					</li>
 				{/each}
 			</ul>
