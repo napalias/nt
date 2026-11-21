@@ -1,0 +1,11 @@
+# Same rules as backend/pyproject.toml (minus the Django-only DJ set). Check and format with
+#   docker run --rm -v "$PWD:/w" -w /w nt-backend sh -c "ruff check e2e && ruff format e2e"
+line-length = 100
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "I", "B"]
+
+[lint.isort]
+# seed.py imports the backend's apps; the tests import the harness next to them.
+known-first-party = ["apps", "config", "support"]
