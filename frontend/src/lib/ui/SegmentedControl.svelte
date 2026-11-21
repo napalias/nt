@@ -33,8 +33,11 @@
 	}: Props = $props();
 
 	const fallback = $derived(defaultValue ?? options[0]?.value ?? '');
+	/** The URL's value when it is one of the options, else the default (a mistyped or stale link). */
+	const known = (raw: string | null): string =>
+		raw !== null && options.some((o) => o.value === raw) ? raw : fallback;
 	const current = $derived(
-		param ? ($page.url.searchParams.get(param) ?? fallback) : value
+		param ? known($page.url.searchParams.get(param)) : value
 	);
 
 	function hrefFor(optionValue: string): string {
