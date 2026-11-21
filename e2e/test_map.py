@@ -66,3 +66,15 @@ class MapPage(E2ETestCase):
         expect(self.page.locator("p[aria-live=polite]").first).to_contain_text("11")
         self.page.get_by_role("button", name="Rodyti paslėptus").click()
         expect(self.page.locator("p[aria-live=polite]").first).to_contain_text("10")
+
+    def test_a_rejected_property_is_off_the_map_until_hidden_ones_are_shown(self):
+        listing = self.api.listing_id("Kartenoje")
+        self.addCleanup(self.api.mark, listing, stage=None)
+        self.api.mark(listing, stage="rejected")
+
+        self.open_map()
+        self.assertEqual(9, self.map_count())
+        self.assertEqual(9, self.list_count(""))
+        # "Rodyti paslėptus" brings back the rejected one together with the disliked area's ad.
+        self.open_map("?hidden=1")
+        self.assertEqual(11, self.map_count())

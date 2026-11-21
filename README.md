@@ -6,17 +6,17 @@ Nothing is ever deleted. "Remove" always means "switch off" (an inactive flag wi
 
 ## Pages
 
-Open http://localhost:5173. The header shows the three pages used most; the rest are under **Daugiau** (More).
+Open http://localhost:5173. The header shows the four pages used most (Skelbimai, Peržiūra, Eiga, Žemėlapis); the rest, saved filters included, are under **Daugiau** (More).
 
 | Page | Name in the UI | What it is for |
 |------|----------------|----------------|
-| `/listings` | Skelbimai | The main list. One card per property, with a link to every portal that has it. Views: all, new, favourites, hidden, inactive. Sort by newest, keyword score, price, biggest price drop, distance from home. Favourite, note, "Nepatinka ši vieta" (hide ads near a place). Filters in the address bar, or a saved filter. |
-| `/listings/<id>` | (ad page) | One property: all its portals, price history, photos, your note. |
+| `/listings` | Skelbimai | The main list. One card per property, with a link to every portal that has it. Views: all, new, favourites, hidden, inactive. Sort by newest, keyword score, price, biggest price drop, distance from home. Favourite, note, "Nepatinka ši vieta" (hide ads near a place). Filters in the address bar, or a saved filter. Also on each card: a "Rezervuotas" badge, land purpose and utilities, how long it has been advertised and how often the price was cut, your stage (changeable in place) and "Lyginti". More filters: hide reserved, stage, and for plots purpose and utilities; sort by longest on the market. A property you rejected leaves the list ("Rodyti atmestus" brings it back). "Eksportuoti CSV" downloads the current list for Excel; "Peržiūrėti naujus" opens triage with the same filters. |
+| `/listings/<id>` | (ad page) | One property: all its portals, photos, facts, your note, your stage with a viewing date and a reminder, the price against similar ads nearby (with how many it was compared to), similar ads, price history, and what else the seller changed ("Pakeitimų istorija"). "Spausdinimo lapas" is a one-page sheet to take to a viewing. |
 | `/triage` | Peržiūra | The new, unseen ads one at a time, with keys: F like, S skip, X reject, N note, V dislike the place, O open the original, Z back (undoes the decision). It uses the list's filters. Reject sets the stage "Atmesta"; nothing is deleted. |
 | `/progress` | Mano eiga | Where each property stands: Skambinti, Suplanuota apžiūra, Apžiūrėta, Derybos, Atmesta. A viewing date and a reminder per property, and a strip with the next viewings and due reminders. |
 | `/compare` | Palyginimas | Two to four ads side by side, one row per fact, the best price and size marked, "Tik skirtumai" hides equal rows. You get there from the "Lyginti" buttons and the bar they open. |
-| `/map` | Žemėlapis | The same ads as pins. Disliked areas are shaded and the home point is shown. |
-| `/filters` | Filtrai | Saved filters: price, property type, plot size, keywords. A filter is switched off, never deleted. The digest uses them. |
+| `/map` | Žemėlapis | The same ads as pins. Disliked areas are shaded and the home point is shown. Rejected properties are off the map unless "Rodyti paslėptus" is on. |
+| `/filters` | Filtrai | Saved filters: price, property type, plot size, keywords. A filter is switched off, never deleted. The digest uses them, and "Pranešti iškart" on a filter sends a new matching ad within minutes. |
 | `/keywords` | Raktažodžiai | Word-stem rules with weights. An ad's score is the sum of the weights of the rules it matches. Changing a rule re-scores every ad. |
 | `/locations` | Nemėgstamos vietos | Places whose ads you do not want to see: radius, undo. |
 | `/settings` | Nustatymai | Default radius, home point, maximum distance from home, and the daily digest card (status, preview, send now). |

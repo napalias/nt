@@ -79,6 +79,9 @@
 		return {
 			view,
 			show_hidden: hiddenOn,
+			// Like the list: a property the owner rejected is set aside. "Rodyti paslėptus" brings
+			// those back together with the ads in disliked areas.
+			hide_rejected: !hiddenOn,
 			include_inactive: inactiveOn,
 			saved_search: savedParam && Number.isFinite(saved) ? saved : null,
 			property_types: typeParam || null
