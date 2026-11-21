@@ -1,0 +1,300 @@
+"""/triage ("Peržiūra"): the unseen ads one at a time, a decision on each, "Atgal" to undo it.
+
+The queue is the "Nauji" view, which before any earlier visit means "not seen yet". Other tests
+(and the list itself) mark ads seen, so every test here first sets the seeded ads to a known
+state through the API and puts the owner's marks back afterwards."""
+
+import re
+
+from support import PHONE, E2ETestCase, expect
+
+
+class Triage(E2ETestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        rows = self.api.listings(view="all")["results"]
+        self.ids = [row["id"] for row in rows]
+        before = {
+            row["id"]: (row["seen_at"] is not None, row["is_favourite"], row["stage"], row["note"])
+            for row in rows
+        }
+
+        def restore() -> None:
+            for listing, (seen, favourite, stage, note) in before.items():
+                self.api.mark(
+                    listing, seen=seen, is_favourite=favourite, stage=stage or None, note=note
+                )
+
+        self.addCleanup(restore)
+        self.set_unseen(self.ids)
+
+    # -- helpers
+
+    def set_unseen(self, unseen: list[int]) -> None:
+        """Exactly these ads are unseen; every other seeded ad is seen."""
+        for listing in self.ids:
+            self.api.mark(listing, seen=listing not in unseen)
+
+    def queue_size(self) -> int:
+        return self.api.listings(view="new")["count"]
+
+    def title(self) -> str:
+        return self.page.locator("article").get_by_role("heading").first.inner_text()
+
+    def counter(self, position: int, total: int):
+        return self.page.get_by_label("Eilė").filter(has_text=f"{position} iš {total}")
+
+    def button(self, name: str):
+        # (No \b: the browser's regex word boundary knows no "ą".)
+        return self.page.get_by_role("button", name=re.compile(rf"^{name}"))
+
+    def detail(self, title: str) -> dict:
+        return self.api.get(f"/listings/{self.api.listing_id(title)}")
+
+    def open_queue(self, total: int | None = None) -> int:
+        # The count first: a page left open marks its ad seen after a moment.
+        total = self.queue_size() if total is None else total
+        self.open("/triage")
+        self.assertGreaterEqual(total, 3, "too few unseen ads: reseed with `wt.sh e2e seed`")
+        expect(self.counter(1, total)).to_be_visible()
+        return total
+
+    # -- the queue
+
+    def test_the_queue_loads_with_the_unseen_count_and_the_ad_facts(self):
+        total = self.open_queue()
+        self.assertEqual(10, total)
+        expect(self.page.get_by_role("heading", name="Peržiūra", level=1)).to_be_attached()
+        expect(self.page.locator("article img").first).to_be_visible()
+        expect(self.page.locator("article").get_by_text("Skelbiama")).to_be_visible()
+        original = self.page.get_by_role("link", name=re.compile("^Atidaryti originalą"))
+        self.assertIn(".invalid", original.get_attribute("href"))
+        expect(self.page.get_by_role("link", name="Skelbimo puslapis")).to_be_visible()
+        # The three decisions and the quiet ones, each with its key; Atgal waits for a decision.
+        for name, key in (("Atmesti", "X"), ("Praleisti", "S"), ("Patinka", "F"), ("Pastaba", "N")):
+            expect(self.button(name)).to_contain_text(key)
+        expect(self.button("Nepatinka ši vieta")).to_be_visible()
+        expect(self.button("Atgal")).to_be_disabled()
+        expect(self.page.get_by_text("Z arba Backspace")).to_be_visible()
+
+    def test_a_decision_marks_the_ad_seen_after_the_dwell_time(self):
+        self.open_queue()
+        listing = self.api.listing_id(self.title())
+        # Nothing is clicked: being on screen for a moment is enough, as on the list.
+        self.retry(
+            lambda: self.assertIsNotNone(self.api.get(f"/listings/{listing}")["seen_at"]),
+            "the ad on screen was never marked seen",
+            timeout_s=10,
+        )
+
+    def test_like_skip_and_reject_each_advance_and_are_stored(self):
+        total = self.open_queue()
+        count_before = self.api.listings(view="all")["count"]
+
+        liked = self.title()
+        self.button("Patinka").click()
+        expect(self.counter(2, total)).to_be_visible()
+        detail = self.detail(liked)
+        self.assertTrue(detail["is_favourite"])
+        self.assertIsNotNone(detail["seen_at"])
+
+        skipped = self.title()
+        self.assertNotEqual(liked, skipped)
+        self.button("Praleisti").click()
+        expect(self.counter(3, total)).to_be_visible()
+        detail = self.detail(skipped)
+        self.assertIsNotNone(detail["seen_at"])
+        self.assertFalse(detail["is_favourite"])
+        self.assertEqual("", detail["stage"])
+
+        rejected = self.title()
+        self.button("Atmesti").click()
+        expect(self.counter(4, total)).to_be_visible()
+        detail = self.detail(rejected)
+        self.assertEqual("rejected", detail["stage"])
+        self.assertFalse(detail["is_favourite"])
+        # Rejecting deletes and hides nothing: the list holds the same ads.
+        self.assertEqual(count_before, self.api.listings(view="all")["count"])
+
+        # Marks stick: a fresh queue no longer holds the three decided ads (the ad that was on
+        # screen may or may not have been seen by now, so the count is "at most").
+        self.open("/triage")
+        expect(self.page.get_by_label("Eilė")).to_have_text(re.compile(r"^1 iš [1-7]$"))
+        self.assertNotIn(self.title(), {liked, skipped, rejected})
+
+    def test_back_undoes_the_decision_on_the_ad_it_returns_to(self):
+        total = self.open_queue()
+        expect(self.button("Atgal")).to_be_disabled()
+
+        first = self.title()
+        self.button("Patinka").click()
+        second = self.title()
+        self.button("Atmesti").click()
+        expect(self.counter(3, total)).to_be_visible()
+        expect(self.button("Atgal")).to_be_enabled()
+
+        # One step back: the rejected ad returns with its stage cleared.
+        self.button("Atgal").click()
+        expect(self.counter(2, total)).to_be_visible()
+        self.assertEqual(second, self.title())
+        self.assertEqual("", self.detail(second)["stage"])
+        self.assertTrue(self.detail(first)["is_favourite"])
+
+        # And one more: the favourite goes off.
+        self.button("Atgal").click()
+        expect(self.counter(1, total)).to_be_visible()
+        self.assertEqual(first, self.title())
+        self.assertFalse(self.detail(first)["is_favourite"])
+        expect(self.button("Atgal")).to_be_disabled()
+
+    # -- the keyboard
+
+    def test_keys_decide_go_back_and_browse_photos(self):
+        total = self.open_queue()
+        first = self.title()
+
+        self.page.keyboard.press("ArrowRight")
+        expect(self.page.get_by_text("2 / 2")).to_be_visible()
+        self.page.keyboard.press("ArrowLeft")
+        expect(self.page.get_by_text("1 / 2")).to_be_visible()
+
+        self.page.keyboard.press("f")
+        expect(self.counter(2, total)).to_be_visible()
+        self.assertTrue(self.detail(first)["is_favourite"])
+
+        self.page.keyboard.press("x")
+        expect(self.counter(3, total)).to_be_visible()
+        self.page.keyboard.press("s")
+        expect(self.counter(4, total)).to_be_visible()
+
+        self.page.keyboard.press("z")
+        expect(self.counter(3, total)).to_be_visible()
+        self.page.keyboard.press("Backspace")
+        expect(self.counter(2, total)).to_be_visible()
+        self.page.keyboard.press("Backspace")
+        expect(self.counter(1, total)).to_be_visible()
+        self.assertEqual(first, self.title())
+        self.assertFalse(self.detail(first)["is_favourite"])
+
+    def test_keys_do_nothing_while_the_note_is_typed(self):
+        total = self.open_queue()
+        listing = self.api.listing_id(self.title())
+
+        self.page.keyboard.press("n")
+        dialog = self.page.get_by_role("dialog", name="Pastaba")
+        expect(dialog).to_be_visible()
+        field = dialog.get_by_label("Jūsų pastaba")
+        field.press_sequentially("fxsz vn")
+        expect(field).to_have_value("fxsz vn")
+        dialog.get_by_role("button", name="Išsaugoti").click()
+        expect(dialog).to_have_count(0)
+        expect(self.toast("Pastaba išsaugota")).to_be_visible()
+
+        # The letters went into the note; no decision was taken.
+        expect(self.counter(1, total)).to_be_visible()
+        detail = self.api.get(f"/listings/{listing}")
+        self.assertEqual("fxsz vn", detail["note"])
+        self.assertFalse(detail["is_favourite"])
+        self.assertEqual("", detail["stage"])
+        expect(self.button("Keisti pastabą")).to_be_visible()
+
+        # With the dialog closed the keys work again.
+        self.page.keyboard.press("s")
+        expect(self.counter(2, total)).to_be_visible()
+
+    def test_o_opens_the_original_ad_in_a_new_tab(self):
+        self.open_queue()
+        with self.page.context.expect_page() as opened:
+            self.page.keyboard.press("o")
+        popup = opened.value
+        self.assertIn(".invalid", popup.url)
+        popup.close()
+
+    # -- a disliked place
+
+    def test_a_disliked_place_leaves_the_queue_and_the_toast_undoes_it(self):
+        self.snapshot_locations()
+        kurmaiciai = [
+            self.api.listing_id("Sodų g. 5"),
+            self.api.listing_id("Sodų g. 9"),
+            self.api.listing_id("Sodyba prie miško Kartenoje"),
+        ]
+        self.set_unseen(kurmaiciai)
+        self.open("/triage")
+        expect(self.counter(1, 3)).to_be_visible()
+        # Skip until a Kurmaičiai ad is up (the order of equal ages is not fixed).
+        while "Kurmaičiuose" not in self.title():
+            self.button("Praleisti").click()
+        self.button("Nepatinka ši vieta").click()
+        toast = self.toast("Paslėpta 2 skelbimai")
+        expect(toast).to_be_visible()
+        # The other Kurmaičiai ad is gone from the queue (it is not shown, whatever is next).
+        self.assertTrue(
+            self.page.get_by_text("Peržiūra baigta").count()
+            or "Kurmaičiuose" not in self.title()
+        )
+        toast.get_by_role("button", name="Atšaukti").click()
+        expect(self.toast("Vieta vėl rodoma")).to_be_visible()
+        expect(self.page.get_by_label("Eilė")).to_be_visible()
+        active = [row for row in self.api.disliked() if row["is_active"]]
+        self.assertEqual(
+            len([row for row in self.disliked_at_start if row["is_active"]]), len(active)
+        )
+
+    # -- the end
+
+    def test_the_end_of_the_queue_sums_up_the_session(self):
+        a, b = self.ids[:2]
+        self.set_unseen([a, b])
+        self.open("/triage")
+        expect(self.counter(1, 2)).to_be_visible()
+        self.button("Patinka").click()
+        self.button("Atmesti").click()
+
+        expect(self.page.get_by_role("heading", name="Peržiūra baigta")).to_be_visible()
+        summary = self.page.get_by_role("region", name="Peržiūra baigta")
+        self.assertRegex(summary.inner_text(), r"1\s+Patiko\s+0\s+Praleista\s+1\s+Atmesta")
+        expect(summary.get_by_role("link", name="Į skelbimų sąrašą")).to_have_attribute(
+            "href", "/listings"
+        )
+        expect(summary.get_by_role("link", name="Mėgstami")).to_be_visible()
+
+        # "Atgal" still works from the summary.
+        self.button("Atgal").click()
+        expect(self.counter(2, 2)).to_be_visible()
+
+    def test_nothing_new_shows_the_empty_state_with_a_way_to_the_list(self):
+        self.set_unseen([])
+        self.open("/triage")
+        expect(self.page.get_by_role("heading", name="Nieko naujo")).to_be_visible()
+        expect(self.page.get_by_role("link", name="Į skelbimų sąrašą")).to_have_attribute(
+            "href", "/listings"
+        )
+        expect(self.page.locator("article")).to_have_count(0)
+
+
+class TriagePhone(E2ETestCase):
+    viewport = PHONE
+
+    def test_the_page_and_its_pinned_bar_fit_a_phone(self):
+        before = {
+            row["id"]: row["seen_at"] is not None for row in self.api.listings(view="all")["results"]
+        }
+        self.addCleanup(
+            lambda: [self.api.mark(i, seen=seen) for i, seen in before.items()],
+        )
+        for listing in before:
+            self.api.mark(listing, seen=False)
+        self.open("/triage")
+        expect(self.page.get_by_label("Eilė")).to_be_visible()
+        widths = self.page.evaluate(
+            "({doc: document.documentElement.scrollWidth, body: document.body.scrollWidth,"
+            " view: window.innerWidth})"
+        )
+        self.assertLessEqual(widths["doc"], widths["view"], f"scrolls sideways {widths}")
+        self.assertLessEqual(widths["body"], widths["view"], f"scrolls sideways {widths}")
+        # The decisions are pinned to the bottom edge and big enough to tap.
+        bar = self.page.get_by_role("button", name=re.compile("^Patinka")).bounding_box()
+        self.assertGreaterEqual(bar["height"], 40)
+        self.assertLessEqual(bar["y"] + bar["height"], 844)
+        self.assertGreater(bar["y"], 500)
