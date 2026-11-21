@@ -3,6 +3,7 @@
 	import {
 		getRunNewListings,
 		getScrapeRun,
+		type DroppedItem,
 		type RunNewListing,
 		type ScrapeRun,
 		type ScrapeRunDetail
@@ -36,6 +37,20 @@
 	const reasons = $derived(Object.entries(run.drop_reasons).sort((a, b) => b[1] - a[1]));
 	const args = $derived(Object.entries(run.args));
 
+	// The dropped ads come with the detail call (the list leaves them out). Grouped by reason,
+	// the biggest group first, in the order the scan met them within a group.
+	const droppedGroups = $derived.by(() => {
+		const groups = new Map<string, DroppedItem[]>();
+		for (const item of detail.data?.dropped_items ?? []) {
+			const list = groups.get(item.reason);
+			if (list) list.push(item);
+			else groups.set(item.reason, [item]);
+		}
+		return [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
+	});
+	const droppedShown = $derived(detail.data?.dropped_items.length ?? 0);
+	const droppedCut = $derived(detail.data?.dropped_items_cut ?? 0);
+
 	const facts = $derived<[string, string][]>([
 		['Paleista', TRIGGER[run.trigger] ?? run.trigger],
 		['Pradėta', formatDateTime(run.started_at)],
@@ -44,6 +59,9 @@
 		['Matytos nuorodos', String(run.links_seen)],
 		['Išsaugota', String(run.items_saved)],
 		['Nepakitę', String(run.items_unchanged)],
+		...(run.walk_stats.cut
+			? ([['Sąrašas', 'sustojo ties puslapių riba']] as [string, string][])
+			: []),
 		...(run.finish_reason ? ([['Pabaiga', run.finish_reason]] as [string, string][]) : []),
 		...(run.property_type
 			? ([['Turto tipas', propertyTypeLabel(run.property_type)]] as [string, string][])
@@ -103,7 +121,8 @@
 		</p>
 	{/if}
 
-	{#if reasons.length}
+	<!-- The counts alone, for runs without the list of ads (older runs, or while it loads). -->
+	{#if reasons.length && droppedGroups.length === 0}
 		<div>
 			<p class="text-xs text-ink-subtle">Kodėl atmesta</p>
 			<ul class="mt-1 text-sm text-ink">
@@ -114,6 +133,42 @@
 					</li>
 				{/each}
 			</ul>
+		</div>
+	{/if}
+
+	{#if droppedGroups.length > 0}
+		<div>
+			<p class="text-xs text-ink-subtle">Atmesti skelbimai</p>
+			<div class="mt-1 divide-y divide-line text-sm">
+				{#each droppedGroups as [reason, ads] (reason)}
+					<details class="pb-2" open={droppedGroups.length === 1}>
+						<summary class="cursor-pointer break-words py-2.5 text-ink hover:text-ink-muted">
+							<span class="font-medium tabular-nums">{ads.length}×</span>
+							{reason}
+						</summary>
+						<ul class="mt-1 flex flex-col gap-1.5 pl-4">
+							{#each ads as ad (ad.url)}
+								<li class="min-w-0">
+									<a
+										href={ad.url}
+										target="_blank"
+										rel="noopener"
+										class="break-words text-brand-700 underline-offset-2 hover:underline"
+									>
+										{ad.title || ad.url}
+									</a>
+								</li>
+							{/each}
+						</ul>
+					</details>
+				{/each}
+			</div>
+			{#if droppedCut > 0}
+				<p class="mt-1 text-xs text-ink-subtle">
+					Rodoma {droppedShown} iš {droppedShown + droppedCut} atmestų skelbimų; likusieji tik
+					suskaičiuoti.
+				</p>
+			{/if}
 		</div>
 	{/if}
 
@@ -169,7 +224,9 @@
 	<div>
 		{#if detail.error !== undefined}
 			<ErrorNotice
-				title="Nepavyko užkrauti žurnalo"
+				title={run.items_dropped > 0
+					? 'Nepavyko užkrauti žurnalo ir atmestų skelbimų'
+					: 'Nepavyko užkrauti žurnalo'}
 				error={detail.error}
 				onretry={() => detail.load()}
 			/>

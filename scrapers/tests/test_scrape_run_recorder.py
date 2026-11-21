@@ -352,5 +352,122 @@ class PropertyTypeAndWalkTest(unittest.TestCase):
         lifecycle.assert_not_called()
 
 
+class DroppedAdsAndWalkStatsTest(unittest.TestCase):
+    """The row keeps the dropped ads (URL, reason, title, capped) and how the walks ended,
+    without changing what the removed-ad step is told."""
+
+    def _crawl(self, drops: list[dict], cap: int | None = None, **stats: int):
+        spider = Spider(name="domoplius", target="house")
+        crawler, recorder, _ = _wired()
+        if cap is not None:
+            recorder.dropped.cap = cap
+        with patch.object(ScrapeRun, "objects") as objects, patch(LIFECYCLE) as lifecycle:
+            _send(crawler, signals.spider_opened, spider=spider)
+            for key, value in stats.items():
+                crawler.stats.set_value(key, value)
+            for item, message in [(d["item"], d["reason"]) for d in drops]:
+                _send(
+                    crawler,
+                    signals.item_dropped,
+                    item=item,
+                    response=None,
+                    spider=spider,
+                    exception=DropItem(message),
+                )
+            _send(crawler, signals.spider_closed, spider=spider, reason="finished", error=None)
+        return objects.filter.return_value.update.call_args.kwargs, lifecycle
+
+    def test_dropped_ads_reach_the_row(self) -> None:
+        fields, _ = self._crawl(
+            [
+                {
+                    "item": {"url": "https://x.lt/ad/1", "title": "Namas Kretingoje"},
+                    "reason": "Cannot geocode listing for: Vilniaus g. 1",
+                },
+                {"item": {"url": "https://x.lt/ad/2"}, "reason": "Missing required field: price"},
+            ]
+        )
+        self.assertEqual(
+            fields["dropped_items"],
+            [
+                {
+                    "url": "https://x.lt/ad/1",
+                    "reason": "Cannot geocode listing for",
+                    "title": "Namas Kretingoje",
+                },
+                {
+                    "url": "https://x.lt/ad/2",
+                    "reason": "Missing required field: price",
+                    "title": "",
+                },
+            ],
+        )
+        self.assertEqual(fields["dropped_items_cut"], 0)
+
+    def test_the_list_is_capped_and_the_rest_counted(self) -> None:
+        drops = [
+            {"item": {"url": f"https://x.lt/ad/{i}"}, "reason": "Missing required field: price"}
+            for i in range(5)
+        ]
+        fields, _ = self._crawl(drops, cap=3)
+        self.assertEqual(len(fields["dropped_items"]), 3)
+        self.assertEqual(fields["dropped_items_cut"], 2)
+        self.assertEqual(fields["drop_reasons"], {"Missing required field: price": 5})
+
+    def test_contact_details_in_a_title_are_not_stored(self) -> None:
+        fields, _ = self._crawl(
+            [
+                {
+                    "item": {
+                        "url": "https://x.lt/ad/1",
+                        "title": "Namas tel. +370 600 00001",
+                        "phone": "+370 600 00001",
+                        "contact": "Jonas",
+                    },
+                    "reason": "Missing required field: price",
+                }
+            ]
+        )
+        stored = repr(fields["dropped_items"])
+        self.assertNotIn("600", stored)
+        self.assertNotIn("Jonas", stored)
+
+    def test_the_removed_ad_step_still_hears_about_every_dropped_url(self) -> None:
+        drops = [
+            {"item": {"url": f"https://x.lt/ad/{i}"}, "reason": "Not a house for sale"}
+            for i in range(5)
+        ]
+        _, lifecycle = self._crawl(drops, cap=1)
+        present = lifecycle.call_args.kwargs["present_urls"]
+        self.assertEqual(present, {f"https://x.lt/ad/{i}" for i in range(5)})
+
+    def test_how_the_walks_ended_reaches_the_row(self) -> None:
+        fields, _ = self._crawl(
+            [],
+            **{"nt/walks_started": 2, "nt/walks_ended": 1, "nt/walks_cut": 1},
+        )
+        self.assertEqual(
+            fields["walk_stats"], {"started": 2, "ended": 1, "cut": 1, "failed": 0, "empty": 0}
+        )
+
+    def test_a_running_flush_carries_the_list_too(self) -> None:
+        crawler, recorder, spider = _wired()
+        recorder.run = MagicMock(pk=5)
+        with patch.object(ScrapeRun, "objects") as objects:
+            _send(
+                crawler,
+                signals.item_dropped,
+                item={"url": "https://x.lt/ad/1"},
+                response=None,
+                spider=spider,
+                exception=DropItem("Missing required field: price"),
+            )
+            for _ in range(9):  # FLUSH_EVERY items in all
+                _send(crawler, signals.item_scraped, item={}, response=None, spider=spider)
+        fields = objects.filter.return_value.update.call_args.kwargs
+        self.assertEqual(fields["status"], ScrapeRun.Status.RUNNING)
+        self.assertEqual([d["url"] for d in fields["dropped_items"]], ["https://x.lt/ad/1"])
+
+
 if __name__ == "__main__":
     unittest.main()

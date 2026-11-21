@@ -3134,6 +3134,10 @@ export interface components {
             needs_human: boolean;
             /** Notified At */
             notified_at: string | null;
+            /** Walk Stats */
+            walk_stats: {
+                [key: string]: number;
+            };
         };
         /** SpiderSummaryOut */
         SpiderSummaryOut: {
@@ -3169,6 +3173,20 @@ export interface components {
             /** Health */
             health: string;
         };
+        /** CappedScansOut */
+        CappedScansOut: {
+            /** Property Type */
+            property_type: string;
+            /** Scans In Row */
+            scans_in_row: number;
+            /** Max Pages */
+            max_pages: number | null;
+            /**
+             * Last Scan At
+             * Format: date-time
+             */
+            last_scan_at: string;
+        };
         /** SourceHealthOut */
         SourceHealthOut: {
             /** Spider */
@@ -3199,6 +3217,8 @@ export interface components {
             session_status: string;
             /** Open Attention */
             open_attention: number;
+            /** Capped */
+            capped: components["schemas"]["CappedScansOut"][];
         };
         /** AttentionOut */
         AttentionOut: {
@@ -3215,6 +3235,15 @@ export interface components {
             /** Notified At */
             notified_at: string | null;
             run: components["schemas"]["ScrapeRunOut"];
+        };
+        /** DroppedItemOut */
+        DroppedItemOut: {
+            /** Url */
+            url: string;
+            /** Reason */
+            reason: string;
+            /** Title */
+            title: string;
         };
         /** ScrapeRunDetailOut */
         ScrapeRunDetailOut: {
@@ -3275,8 +3304,16 @@ export interface components {
             needs_human: boolean;
             /** Notified At */
             notified_at: string | null;
+            /** Walk Stats */
+            walk_stats: {
+                [key: string]: number;
+            };
             /** Log Tail */
             log_tail: string;
+            /** Dropped Items */
+            dropped_items: components["schemas"]["DroppedItemOut"][];
+            /** Dropped Items Cut */
+            dropped_items_cut: number;
         };
         /** NewListingOut */
         NewListingOut: {

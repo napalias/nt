@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from django.conf import settings
+
 from apps.listings.blocks import (
     FINISH_REASON_KINDS,
     NEEDS_HUMAN,
@@ -19,6 +21,7 @@ from apps.listings.blocks import (
     stat_key,
 )
 from apps.listings.models import ScrapeRun
+from apps.listings.scrub import scrub_text
 
 # Scrapy setting carrying the ScrapeRun id from run_spider (apps/listings/tasks.py) to the
 # crawl's ScrapeRunRecorder, which fills in that row instead of making its own.
@@ -92,6 +95,59 @@ def walk_complete_from_stats(stats: Mapping) -> bool | None:
     return stats.get(WALKS_ENDED_STAT, 0) == started
 
 
+def walk_stats_from_stats(stats: Mapping) -> dict[str, int]:
+    """How each index walk of the crawl ended (ScrapeRun.walk_stats), as counts per start URL:
+    started, ended (natural end), cut (stopped at max_pages), failed, empty (first page had no
+    listing links). {} when the crawl is not a ListingSpider walk. Unlike the one-bit
+    `walk_complete`, this keeps the reason, so a page cap can be told from an error later."""
+    started = stats.get(WALKS_STARTED_STAT)
+    if started is None:
+        return {}
+    return {
+        "started": int(started),
+        "ended": int(stats.get(WALKS_ENDED_STAT, 0)),
+        "cut": int(stats.get(WALKS_CUT_STAT, 0)),
+        "failed": int(stats.get(WALKS_FAILED_STAT, 0)),
+        "empty": int(stats.get(WALKS_EMPTY_STAT, 0)),
+    }
+
+
+class DroppedItemLog:
+    """The ads one run dropped, for ScrapeRun.dropped_items: URL, reason and title, capped.
+
+    The scrapers' ScrapeRunRecorder adds every dropped item; `fields()` is what goes on the row.
+    An ad is listed once per run, however often it was dropped. Only the ad's address and title
+    are kept (CLAUDE.md: no contact details; the title is scrubbed anyway, because a seller
+    sometimes puts a number in it). An item without a URL cannot be linked and is left out."""
+
+    TITLE_MAX_LENGTH = 200
+
+    def __init__(self, cap: int | None = None) -> None:
+        self.cap = settings.SCAN_DROPPED_ITEMS_MAX if cap is None else cap
+        self.items: list[dict[str, str]] = []
+        self._urls: set[str] = set()  # every URL seen, kept or cut
+        self.cut = 0
+
+    def add(self, url: str, reason: str, title: str | None) -> None:
+        if not url or url in self._urls:
+            return
+        self._urls.add(url)
+        if len(self.items) >= self.cap:
+            self.cut += 1
+            return
+        self.items.append(
+            {
+                "url": url,
+                "reason": normalize_drop_reason(reason),
+                "title": scrub_text(title or "")[: self.TITLE_MAX_LENGTH],
+            }
+        )
+
+    def fields(self) -> dict:
+        """ScrapeRun field values."""
+        return {"dropped_items": list(self.items), "dropped_items_cut": self.cut}
+
+
 def summarize_stats(stats: Mapping) -> dict:
     """ScrapeRun field values from a finished crawl's stats dict.
 
@@ -141,6 +197,7 @@ def summarize_stats(stats: Mapping) -> dict:
         "block_kind": block_kind.value if block_kind else "",
         "needs_human": block_kind in NEEDS_HUMAN or bool(stats.get(NEEDS_HUMAN_STAT)),
         "walk_complete": walk_complete_from_stats(stats),
+        "walk_stats": walk_stats_from_stats(stats),
     }
 
 

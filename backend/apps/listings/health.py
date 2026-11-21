@@ -186,6 +186,58 @@ def sync_states() -> dict[str, SourceState]:
     return states
 
 
+# --- Page cap ----------------------------------------------------------------------------
+
+
+def capped_scans(spider: str) -> list[dict]:
+    """Where the source's latest scans were cut at `max_pages`, per property type.
+
+    A walk cut at the cap is not complete, so removed-ad detection counts nothing for that scan
+    (apps/listings/lifecycle.py): ads that vanish from the site are not noticed. Nothing else
+    shows that, hence this. Returns one dict per property type whose latest scheduled scans, in
+    a row, were cut at least settings.SCAN_CAP_WARN_AFTER times: property_type, scans_in_row,
+    max_pages (the cap that scan ran with, None if unrecorded) and last_scan_at.
+
+    Per run, newest first: cut (ScrapeRun.walk_stats) adds one; a complete walk or a row from
+    before walk_stats ends the count (nothing is known past it); a walk that failed or found an
+    empty first page says nothing about the cap and is skipped; hand-started scans are ignored
+    (a debug run with `-a max_pages=1` is cut on purpose)."""
+    runs = (
+        _finished_runs(spider)
+        .filter(trigger=ScrapeRun.Trigger.BEAT)
+        .order_by("-started_at", "-pk")
+        .only("property_type", "started_at", "finished_at", "walk_stats", "walk_complete", "args")
+    )[: settings.SCAN_CAP_LOOKBACK]
+    streaks: dict[str, dict] = {}
+    ended: set[str] = set()
+    for run in runs:
+        kind = run.property_type
+        if kind in ended:
+            continue
+        stats = run.walk_stats or {}
+        if not stats or run.walk_complete is True:
+            ended.add(kind)
+        elif stats.get("cut"):
+            entry = streaks.setdefault(
+                kind,
+                {
+                    "property_type": kind,
+                    "scans_in_row": 0,
+                    "max_pages": _int_or_none((run.args or {}).get("max_pages")),
+                    "last_scan_at": _when(run),
+                },
+            )
+            entry["scans_in_row"] += 1
+    return [e for e in streaks.values() if e["scans_in_row"] >= settings.SCAN_CAP_WARN_AFTER]
+
+
+def _int_or_none(value: object) -> int | None:
+    try:
+        return int(str(value))
+    except ValueError:
+        return None
+
+
 # --- Run-level retries -----------------------------------------------------------------
 
 
