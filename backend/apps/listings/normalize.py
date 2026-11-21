@@ -14,7 +14,8 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Literal
@@ -633,6 +634,24 @@ def _is_street(tokens: list[str]) -> bool:
     )
 
 
+PartKind = Literal["skip", "street", "place"]
+
+
+def _address_parts(address: object) -> Iterator[tuple[PartKind, list[str], str]]:
+    """Each comma part of an address as (kind, folded words, original text). "skip" is a
+    blank, municipality, eldership, district or country part ("Kretingos r. sav."), "street"
+    a part with a street marker or "name number", "place" the rest: a settlement name.
+    address_key and settlement_name both read the address through this one split."""
+    for part in str(address or "").split(","):
+        tokens = words(part)
+        if not tokens or any(t in _MUNICIPALITY_WORDS or t in _COUNTRY_WORDS for t in tokens):
+            yield "skip", tokens, part
+        elif _is_street(tokens):
+            yield "street", tokens, part
+        else:
+            yield "place", tokens, part
+
+
 def address_key(address: object, city: object = "") -> str:
     """What two portals would agree on for one address: "settlement|street|number".
 
@@ -654,11 +673,10 @@ def address_key(address: object, city: object = "") -> str:
 
     settlements: list[str] = []
     street, number = "", ""
-    for part in str(address or "").split(","):
-        tokens = words(part)
-        if not tokens or any(t in _MUNICIPALITY_WORDS or t in _COUNTRY_WORDS for t in tokens):
+    for kind, tokens, _ in _address_parts(address):
+        if kind == "skip":
             continue
-        if _is_street(tokens):
+        if kind == "street":
             if not street:
                 street, number = _street(tokens)
             continue
@@ -681,3 +699,326 @@ def address_key(address: object, city: object = "") -> str:
     else:
         settlement = city_name
     return f"{settlement}|{street}|{number}"[:ADDRESS_KEY_MAX]
+
+
+# =============================================================================================
+# City from the address
+# =============================================================================================
+
+# Settlements of the search area (Kretinga district and its neighbours, the CITY_FALLBACK
+# keys of the scrapers' GeocodePipeline, the places in the real scans) and the towns a portal
+# may name with a district after them. An exact answer for any inflection of these names,
+# with or without diacritics. Add a place here only when its nominative is known for certain.
+_TOWNS = (
+    "Alytus",
+    "Biržai",
+    "Gargždai",
+    "Jonava",
+    "Kaunas",
+    "Kėdainiai",
+    "Klaipėda",
+    "Kretinga",
+    "Marijampolė",
+    "Mažeikiai",
+    "Neringa",
+    "Palanga",
+    "Panevėžys",
+    "Plungė",
+    "Radviliškis",
+    "Raseiniai",
+    "Salantai",
+    "Skuodas",
+    "Šiauliai",
+    "Šilutė",
+    "Tauragė",
+    "Telšiai",
+    "Ukmergė",
+    "Utena",
+    "Vilnius",
+    "Visaginas",
+)
+_VILLAGES = (
+    "Bruzdeilynas",
+    "Būbeliai",
+    "Darbėnai",
+    "Daubėnai",
+    "Drumulis",
+    "Dupulčiai",
+    "Girkaliai",
+    "Grūšlaukė",
+    "Jakubavai",
+    "Jokūbavas",
+    "Kartena",
+    "Kiauleikiai",
+    "Klonaičiai",
+    "Kluonaliai",
+    "Kretingalė",
+    "Kretingsodis",
+    "Kumponai",
+    "Kurmaičiai",
+    "Kūlupėnai",
+    "Kveciai",
+    "Laukžemė",
+    "Lazdininkai",
+    "Nida",
+    "Padvariai",
+    "Parąžė",
+    "Raguviškiai",
+    "Rubuliai",
+    "Rūdaičiai",
+    "Sausdravai",
+    "Stančiai",
+    "Šventoji",
+    "Vydmantai",
+    "Žibininkai",
+    "Žutautai",
+)
+SETTLEMENTS: dict[str, str] = {fold(name): name for name in (*_TOWNS, *_VILLAGES)}
+_TOWN_KEYS = frozenset(fold(name) for name in _TOWNS)
+
+# A settlement word in the locative after a genitive name: "Jokūbavo miestelyje".
+_LOCATIVE_MARKERS = frozenset({"kaime", "miestelyje", "mieste", "viensedyje"})
+_MUNICIPALITY_AFTER_M = frozenset({"sav", "savivaldybe"})  # "Kretingos m. sav."
+
+# Endings with exactly one nominative, applied to the lower-case original (diacritics kept),
+# longest first. Genitive before a settlement marker; "-o" -> "-as" (Jokūbavo) is applied
+# apart, only when not "-io" (which can be "-is", "-ys" or "-ias"). Left out on purpose:
+# "-ų" (-ai or -os) and "-ių" (-iai, -ės, -ys, -ios).
+_GENITIVE_RULES = (("osios", "oji"), ("os", "a"), ("ės", "ė"), ("aus", "us"))
+# Locative, no marker: "Stančiuose" -> "Stančiai". Left out: "-yje" (-is or -ys).
+_LOCATIVE_RULES = (
+    ("ojoje", "oji"),
+    ("iuose", "iai"),
+    ("uose", "ai"),
+    ("iose", "ios"),
+    ("ėse", "ės"),
+    ("ose", "os"),
+    ("yse", "ys"),
+    ("oje", "a"),
+    ("ėje", "ė"),
+    ("uje", "us"),
+)
+# Every folded nominative a folded locative ending may come from (for the table lookup).
+_LOCATIVE_SOURCES = (
+    ("ojoje", ("oji",)),
+    ("iuose", ("iai",)),
+    ("uose", ("ai",)),
+    ("iose", ("ios",)),
+    ("ese", ("es",)),
+    ("ose", ("os",)),
+    ("yse", ("ys",)),
+    ("oje", ("a",)),
+    ("eje", ("e",)),
+    ("yje", ("is", "ys")),
+    ("uje", ("us",)),
+)
+_RAW_WORD = re.compile(r"[^\W_]+")
+
+Pair = tuple[str, str]  # (folded word, the word as written)
+
+
+@dataclass(frozen=True)
+class _Place:
+    name: str | None  # display nominative, or None when the words do not say it for sure
+    marked: bool  # written with a settlement marker ("k.", "m.", ...): a place of its own
+
+
+def _unpalatalised(stem: str) -> tuple[str, ...]:
+    """A folded stem and the one it may come from: "kretingsodz" (Kretingsodžio) may be
+    "-dis", "dupulc" may be "-tis"."""
+    if stem.endswith("dz"):
+        return stem, stem[:-2] + "d"
+    if stem.endswith("c"):
+        return stem, stem[:-1] + "t"
+    return (stem,)
+
+
+def _genitive_sources(word: str) -> set[str]:
+    """Every folded nominative a folded genitive may come from, the word itself included."""
+    found = {word}
+    if word.endswith("osios"):
+        found.add(word[:-5] + "oji")
+    if word.endswith("aus"):
+        found.add(word[:-3] + "us")
+    if word.endswith("os"):
+        found.add(word[:-2] + "a")
+    if word.endswith("es"):
+        found.add(word[:-2] + "e")
+    if word.endswith("io"):
+        for stem in _unpalatalised(word[:-2]):
+            found.update({stem + "is", stem + "ys", stem + "ias"})
+    elif word.endswith("o"):
+        found.add(word[:-1] + "as")
+    if word.endswith("u"):
+        stem = word[:-1]
+        found.update({stem + "ai", stem + "os"})
+        if stem.endswith("i"):
+            for base in _unpalatalised(stem[:-1]):
+                found.update({base + "es", base + "ys"})
+    return found
+
+
+def _locative_sources(word: str) -> set[str]:
+    found = {word}
+    for ending, nominatives in _LOCATIVE_SOURCES:
+        if word.endswith(ending):
+            found.update(word[: -len(ending)] + n for n in nominatives)
+            break
+    return found
+
+
+def _from_table(candidates: set[str]) -> str | None:
+    hits = {SETTLEMENTS[c] for c in candidates if c in SETTLEMENTS}
+    return hits.pop() if len(hits) == 1 else None
+
+
+def _by_rule(raw: str, rules: tuple[tuple[str, str], ...]) -> str | None:
+    word = raw.lower()
+    for ending, replacement in rules:
+        if word.endswith(ending) and len(word) - len(ending) >= _MIN_STEM:
+            name = word[: -len(ending)] + replacement
+            return name[:1].upper() + name[1:]
+    return None
+
+
+def _genitive_name(folded: str, raw: str) -> str | None:
+    """A name written before a settlement marker: "Žibininkų" -> "Žibininkai" (table),
+    "Laukžemės" -> "Laukžemė" (rule), "Medomiškių" -> None (an "-ių" outside the table)."""
+    known = _from_table(_genitive_sources(folded))
+    if known:
+        return known
+    name = _by_rule(raw, _GENITIVE_RULES)
+    lower = raw.lower()
+    if name is None and lower.endswith("o") and not lower.endswith("io"):
+        name = _by_rule(raw, (("o", "as"),))
+    return name
+
+
+def _bare_name(folded: str, raw: str) -> str | None:
+    """A name with no marker: a locative ("Stančiuose" -> "Stančiai") or a nominative the
+    table knows ("Kretinga"). A nominative outside the table is None: it may be a district
+    or a category word ("Centras", "Namai")."""
+    known = _from_table(_locative_sources(folded))
+    if known:
+        return known
+    return _by_rule(raw, _LOCATIVE_RULES)
+
+
+def _word_pairs(text: str) -> list[Pair]:
+    """(folded, original) for each word of `text`, in the order words() gives them. When the
+    two do not line up the original is the folded word: the table still answers, the rules
+    then give no diacritics."""
+    folded = words(text)
+    pairs: list[Pair] = []
+    for raw in _RAW_WORD.findall(text):
+        parts = words(raw)
+        pairs.extend((w, raw if len(parts) == 1 else w) for w in parts)
+    if [w for w, _ in pairs] != folded:
+        return [(w, w) for w in folded]
+    return pairs
+
+
+def _is_marker(pairs: list[Pair], i: int) -> bool:
+    """A settlement marker at position i. "m." before "sav." is a city municipality, and an
+    upper-case one-letter marker in text that is not all capitals is an initial ("Jono K.")."""
+    folded, raw = pairs[i]
+    if folded not in _SETTLEMENT_MARKERS and folded not in _LOCATIVE_MARKERS:
+        return False
+    following = pairs[i + 1][0] if i + 1 < len(pairs) else ""
+    if folded == "m" and following in _MUNICIPALITY_AFTER_M:
+        return False
+    all_caps = all(r.isupper() or r.isdigit() for _, r in pairs)
+    return not (len(raw) == 1 and raw.isupper() and not all_caps)
+
+
+def _is_name(pair: Pair) -> bool:
+    return not pair[0].isdigit() and not _is_initial(pair[0])
+
+
+def _place_part(pairs: list[Pair]) -> list[_Place]:
+    """The place(s) one settlement part names. "Žibininkų k." is one marked place; a part of
+    bare words ("Vilniuje Kairėnuose") is one unmarked place per word."""
+    markers = [i for i in range(len(pairs)) if _is_marker(pairs, i)]
+    if not markers:
+        return [_Place(_bare_name(*p), marked=False) for p in pairs if _is_name(p)]
+    names = [i for i, p in enumerate(pairs) if i not in markers and _is_name(p)]
+    # One word, written before its marker ("Padvarių k. 5"); anything else is not certain.
+    if len(names) != 1 or names[0] > markers[0]:
+        return [_Place(None, marked=True)]
+    return [_Place(_genitive_name(*pairs[names[0]]), marked=True)]
+
+
+def _places_without_commas(pairs: list[Pair], kind: PartKind) -> list[_Place]:
+    """Places inside a part the key reads as a street or a municipality because a comma is
+    missing: "Liepų g. Žibininkų k. Kretingos r. sav.". Only a one-word name right before its
+    marker counts, and in a street part only one after the street marker."""
+    places: list[_Place] = []
+    pending: list[Pair] = []
+    after_street = kind != "street"
+    for i, pair in enumerate(pairs):
+        folded = pair[0]
+        following = pairs[i + 1][0] if i + 1 < len(pairs) else ""
+        if (
+            folded in _MUNICIPALITY_WORDS
+            or folded in _COUNTRY_WORDS
+            or (folded == "m" and following in _MUNICIPALITY_AFTER_M)
+        ):
+            pending = []
+        elif _is_marker(pairs, i):
+            names = [p for p in pending if _is_name(p)]
+            if names and after_street:
+                name = _genitive_name(*names[0]) if len(names) == 1 else None
+                places.append(_Place(name, marked=True))
+            pending = []
+        elif folded in _STREET_MARKERS and pending:
+            pending = []
+            after_street = True
+        else:
+            pending.append(pair)
+    if kind != "street" and any(_is_name(p) for p in pending):
+        places.extend(_place_part(pending))
+    return places
+
+
+def _choose(places: list[_Place]) -> str:
+    """The first place, when the others agree with it or are districts of a town ("Vilniuje
+    Kairėnuose", "Klaipėda, Centras"). Two different places, or one not known for sure: ""."""
+    if not places or places[0].name is None:
+        return ""
+    first = places[0].name
+    for place in places[1:]:
+        if place.name is not None and fold(place.name) == fold(first):
+            continue
+        if not place.marked and fold(first) in _TOWN_KEYS:
+            continue
+        return ""
+    return first
+
+
+def settlement_name(address: object) -> str:
+    """The settlement an address names, in the nominative with diacritics, or "" when that is
+    not certain: a wrong town is worse than none.
+
+    "Liepų g., Žibininkų k., Kretingos r. sav." -> "Žibininkai"; "Kretingos m., Kretingos r.
+    sav." -> "Kretinga"; "Kretingos r. sav., Stančiuose" -> "Stančiai". The municipality is
+    not the city: "Kretingos r. sav." -> "". Names come from SETTLEMENTS first, then from
+    endings with one possible nominative; "Medomiškių k." (an "-ių" the table does not hold)
+    -> "". Two different settlements -> "", unless the first is a town and the others are
+    its districts ("Vilniuje Kairėnuose" -> "Vilnius"). Parts are read with the same split
+    as address_key (_address_parts)."""
+    places: list[_Place] = []
+    for kind, _, text in _address_parts(address):
+        pairs = _word_pairs(text)
+        if kind == "place":
+            places.extend(_place_part(pairs))
+        elif kind == "skip" or any(_is_marker(pairs, i) for i in range(len(pairs))):
+            places.extend(_places_without_commas(pairs, kind))
+    return _choose(places)
+
+
+def listing_city(address: object, city: object) -> str:
+    """The city to store: the source's own value, untouched, when it gave one; else the
+    settlement the address names (settlement_name), which may be ""."""
+    if isinstance(city, str) and city.strip():
+        return city
+    return settlement_name(address)
