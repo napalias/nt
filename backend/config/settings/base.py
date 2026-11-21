@@ -210,6 +210,16 @@ SCAN_CATCH_UP_SPACING_MINUTES = 10
 # catch-up or a retry got there first).
 SCAN_DUPLICATE_WINDOW_MINUTES = 120
 
+# --- Scan visibility (apps/listings/scrape_runs.py, health.py) ---
+# Ads a run dropped that are kept on its ScrapeRun row (URL, reason, title); the rest are only
+# counted (`dropped_items_cut`).
+SCAN_DROPPED_ITEMS_MAX = env.int("SCAN_DROPPED_ITEMS_MAX", default=200)
+# A source shows the "scans stop at the page cap" warning once this many of its latest scheduled
+# scans in a row (per property type) were cut at `max_pages`. Only the latest SCAN_CAP_LOOKBACK
+# scans of a source are looked at.
+SCAN_CAP_WARN_AFTER = env.int("SCAN_CAP_WARN_AFTER", default=2)
+SCAN_CAP_LOOKBACK = env.int("SCAN_CAP_LOOKBACK", default=40)
+
 # --- Browser sessions and the needs-attention queue (apps/listings/attention.py) ---
 # Sources that scan through a persistent browser profile. The scrapers read the same env var
 # (scrapers/realestate_spiders/settings.py). Empty: no source uses a session.

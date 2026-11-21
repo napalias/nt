@@ -316,6 +316,18 @@ class ScrapeRun(models.Model):
     items_dropped = models.PositiveIntegerField(default=0, verbose_name="Atmesti")
     errors = models.PositiveIntegerField(default=0, verbose_name="Klaidos")
     drop_reasons = models.JSONField(default=dict, blank=True, verbose_name="Atmetimo priežastys")
+    # The dropped ads themselves, [{"url", "reason", "title"}] (an ad's address and title only,
+    # never contact data), at most settings.SCAN_DROPPED_ITEMS_MAX; `dropped_items_cut` counts
+    # the ones left out. Shown in the run detail on /scans.
+    dropped_items = models.JSONField(default=list, blank=True, verbose_name="Atmesti skelbimai")
+    dropped_items_cut = models.PositiveIntegerField(
+        default=0, verbose_name="Atmestų skelbimų neišsaugota"
+    )
+    # How each index walk ended, {"started", "ended", "cut", "failed", "empty"} (counts per
+    # start URL, scrape_runs.walk_stats_from_stats). {} for crawls that are not a ListingSpider
+    # walk and for rows from before this field. `walk_complete` is the one-bit summary; this says
+    # why it was False, e.g. the page cap ("cut"), which health.capped_scans reads.
+    walk_stats = models.JSONField(default=dict, blank=True, verbose_name="Sąrašo pabaigos")
     # Every spider argument (-a) the crawl got.
     args = models.JSONField(default=dict, blank=True, verbose_name="Argumentai")
     block_kind = models.CharField(

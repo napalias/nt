@@ -17,6 +17,7 @@ from apps.listings.lifecycle import apply_scan_result  # noqa: E402
 from apps.listings.models import ScrapeRun  # noqa: E402
 from apps.listings.scrape_runs import (  # noqa: E402
     RUN_ID_SETTING,
+    DroppedItemLog,
     clip_start_url,
     normalize_drop_reason,
     spider_args_from_argv,
@@ -60,6 +61,9 @@ class ScrapeRunRecorder:
         self.drop_reasons: Counter[str] = Counter()
         # URLs of items the pipelines dropped: on the portal, though not saved this run.
         self.dropped_urls: set[str] = set()
+        # The same ads for the owner to read (URL, reason, title), capped. The removed-ad step
+        # still gets every URL through `dropped_urls`, whatever the cap.
+        self.dropped = DroppedItemLog()
         self.property_type = ""
         self.seen = 0
 
@@ -127,6 +131,8 @@ class ScrapeRunRecorder:
         url = item.get("url") if isinstance(item, Mapping) else None
         if isinstance(url, str) and url:
             self.dropped_urls.add(url)
+            title = item.get("title")  # only the ad's address and title are kept, no contacts
+            self.dropped.add(url, str(exception), title if isinstance(title, str) else None)
         self._tick()
 
     def spider_closed(self, spider: Spider, reason: str) -> None:
@@ -164,6 +170,7 @@ class ScrapeRunRecorder:
             else:
                 fields["finished_at"] = timezone.now()
             fields["drop_reasons"] = dict(self.drop_reasons.most_common(20))
+            fields.update(self.dropped.fields())
             ScrapeRun.objects.filter(pk=self.run.pk).update(**fields)
         except Exception:
             logger.warning("Could not update ScrapeRun %s", self.run.pk, exc_info=True)

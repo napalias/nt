@@ -9,7 +9,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from ninja import Field, Router, Schema
 
-from apps.listings.health import next_retry_at, sync_states
+from apps.listings.health import capped_scans, next_retry_at, sync_states
 from apps.listings.models import AttentionItem, Listing, ScrapeRun, SourceState
 from apps.listings.notify import open_problems
 from apps.listings.sources import SOURCES, Kind
@@ -45,10 +45,22 @@ class ScrapeRunOut(Schema):
     block_kind: str  # "" or captcha | challenge | login | robots | forbidden | rate_limited
     needs_human: bool
     notified_at: datetime | None
+    # How the index walks ended: started, ended, cut (stopped at max_pages), failed, empty.
+    # {} for crawls that are not a listing walk and for runs from before it was recorded.
+    walk_stats: dict[str, int]
+
+
+class DroppedItemOut(Schema):
+    url: str  # the original ad
+    reason: str  # normalized, groups like ScrapeRun.drop_reasons
+    title: str  # "" when the item had none
 
 
 class ScrapeRunDetailOut(ScrapeRunOut):
     log_tail: str
+    # The ads the run dropped (capped); the list endpoint leaves them out to stay light.
+    dropped_items: list[DroppedItemOut]
+    dropped_items_cut: int  # dropped ads left out of the list because of the cap
 
 
 class AttentionOut(Schema):
@@ -82,6 +94,13 @@ class SpiderSummaryOut(Schema):
     health: str  # unknown | healthy | degraded | failing | blocked | paused
 
 
+class CappedScansOut(Schema):
+    property_type: str  # "" when the scans recorded none
+    scans_in_row: int  # latest scheduled scans in a row that stopped at the page cap
+    max_pages: int | None  # the cap those scans ran with
+    last_scan_at: datetime  # when the newest of them started
+
+
 class SourceHealthOut(Schema):
     spider: str
     # From the source registry, so never-run and not-built sources still show.
@@ -98,6 +117,9 @@ class SourceHealthOut(Schema):
     last_error: str  # short, contact data scrubbed; "" after an ok run
     session_status: str  # none | ok | expired | needs_human (browser profile, if any)
     open_attention: int  # open AttentionItem rows (the needs-attention queue)
+    # Where the latest scans were cut at max_pages (removed ads are then not noticed); empty
+    # unless it happened SCAN_CAP_WARN_AFTER times in a row.
+    capped: list[CappedScansOut]
 
 
 class NewListingOut(Schema):
@@ -192,6 +214,7 @@ def source_health(request):
                 "last_error": state.last_error,
                 "session_status": state.session_status,
                 "open_attention": open_counts.get(source.spider, 0),
+                "capped": capped_scans(source.spider),
             }
         )
     return rows

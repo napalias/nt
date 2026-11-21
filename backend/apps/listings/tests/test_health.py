@@ -271,7 +271,9 @@ class TestHealthAPI:
             "last_error",
             "session_status",
             "open_attention",
+            "capped",
         }
+        assert row["capped"] == []
         assert row["health"] == "unknown"
         assert row["session_status"] == "none"
         assert row["open_attention"] == 0
