@@ -6,8 +6,8 @@ DEBUG = True
 ALLOWED_HOSTS = ["*"]
 
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
-EMAIL_HOST = "mailpit"
-EMAIL_PORT = 1025
+# EMAIL_HOST, EMAIL_PORT and the rest come from the environment (base.py, "Daily digest");
+# their defaults are the Mailpit container.
 
 CACHES = {
     "default": {
