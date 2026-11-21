@@ -248,6 +248,17 @@ D1. Each branch is reviewed, tested (`scripts/wt.sh`), then merged into `main` o
   caches of merged worktrees and unused build cache; no data). *You do:* raise the disk limit
   in Docker Desktop (Settings, Resources) or run `docker system prune` yourself after
   checking what it lists. A full disk under a database is the fastest way to lose data here.
+- **D10. Three places in the older code still delete, against your "never delete" rule.** I
+  searched every deletion in the code. This run's code deletes only derived rows (an emptied
+  duplicate-group row after its ads move to the surviving group; every decision stays in the
+  pair table) and lock files. Three older paths remain, untouched because they are outside the
+  20 items and changing them changes old screens:
+  (1) the nightly backup keeps the newest 7 dumps and removes older ones
+  (`apps/listings/tasks.py`); (2) "un-exclude" on the old search page hard-deletes the
+  exclusion with its reason (`DELETE /api/exclude/{id}`); (3) giving feedback on an ad deletes
+  that ad's stored AI evaluations so it is judged again (`classifier/services.py`).
+  *You decide:* I would keep all backups (they are 170 KB each), and turn (2) and (3) into
+  "switched off" and "superseded" rows. Each is a small migration plus a few lines.
 
 ---
 
@@ -285,6 +296,12 @@ D1. Each branch is reviewed, tested (`scripts/wt.sh`), then merged into `main` o
 | 21 Nov 11:16 | Second real scan | Orchestrator | One page of realu.lt, 34 requests: 31 real ads saved, 0 dropped, prices, areas, rooms, years, address keys and keyword scores filled, photos linked. Removal detection refused the capped walk, as designed. The list, sort by score and keyword matches were then seen on screen with these real ads. |
 | 21 Nov 11:14 | Fix: tests wrote to the database | Orchestrator | The health page showed two fake needs-attention items: scraper tests with the default CAPTCHA handler had opened them in the database they were pointed at. In your setup that is the real database, and with a channel configured it could have sent you a message. The tests now use the no-op handler. |
 | 21 Nov 11:20 | UI consistency | Orchestrator | "Nepatinka ši vieta" is refused for a city-level pin on the list, the ad page and the map alike; the list shows the address when a source gives no city; no "0 m from home" for an approximate pin. |
+| 21 Nov 11:22 | Merge T16 | Orchestrator | Opus. A tripped mass-miss guard now opens one needs-attention item with the numbers and the exact `retire_listings` command, and closes by itself after a normal scan without queueing another. The guard itself is unchanged. 2,014 backend tests pass. Seen on `/scans` with a seeded item. |
+| 21 Nov 11:24 | Two safety nets | Orchestrator | A global test guard so no test can message Telegram (the container's `.env` may hold a real token); attention items and session state are refused for any source that is not in the registry. After this the scraper suite leaves the database untouched. |
+| 21 Nov 11:25 | Real database | Orchestrator | Backup `backups/realestate-pre-migrate-20261121-1121.dump`, then 8 migrations, the backfill (30 address keys, 20 first price rows) and a re-score. 30 ads before and after, all still active. `retire_listings --dry-run` on the scratch copy listed exactly the 20 domoplius and 10 skelbiu leftovers; I did not run it for real (D7). |
+| 21 Nov 11:28 | Geometry cleanup | Haiku, finished by orchestrator | Haiku stopped because my brief said both "swap the circle formula" and "change no behaviour". Right call. Done by hand in two commits: the locations map now draws the same accurate circle as the main map, then the three helpers moved into `lib/geo.ts`. |
+| 21 Nov 11:35 | Merge D1 docs | Orchestrator | Sonnet. README, CLAUDE.md (every existing rule kept) and `.env.example` describe the app as it is. The docs agent found that the scan-problem e-mail broke when `NOTIFY_EMAIL` held more than one address: fixed with a test. 2,017 backend tests pass. |
+| 21 Nov 11:38 | Cleanup | Orchestrator | Every worktree and branch of this run removed after its merge; 19 throwaway test databases and the dependency caches of removed worktrees dropped; my private copy of the app stopped. Left: `postgres` and `realestate` databases, three backups, four older unmerged branches from 16 Nov. |
 
 ---
 
@@ -342,8 +359,8 @@ If I had to pick three for you: 10, 1 and 9, in that order.
 
 ## 7. Final summary (21 Nov, 11:40)
 
-**All 20 items are built and merged into `main`.** 159 commits since the run started, about
-38,000 lines added. On `main` now: 2,016 backend tests and 585 scraper tests pass, lint is
+**All 20 items are built and merged into `main`.** 165 commits since the run started, about
+38,000 lines added. On `main` now: 2,017 backend tests and 585 scraper tests pass, lint is
 clean, the frontend type check reports 0 errors and builds. Your real database is migrated
 (backup first, 30 ads before and after, nothing switched off, nothing deleted).
 
@@ -391,6 +408,9 @@ met, or when real data went through:
 - **Removed-ad detection would have jammed silently** on the leftover rows. It now opens a
   needs-attention item with the exact command to run (T16).
 - **Docker's disk filled up** mid-run (D9).
+- **The scan-problem e-mail broke with more than one address in `NOTIFY_EMAIL`** (found by the
+  docs agent while reading the settings). Fixed.
+- **Three older deletion paths** that predate this run (D10). Reported, not changed.
 - Smaller ones: a test that assumed keyword scores are never recomputed, a test fixture that
   collided with the new plot targets, the list and the map disagreeing about disliking a
   town-level pin, English advice texts on a Lithuanian page, two circle formulas.
@@ -437,7 +457,7 @@ No task had to be redone with a stronger model.
 5. In `.env`: `SCAN_PROPERTY_TYPES=house,plot` to switch land on (D1); the e-mail or Telegram
    variables for the digest. Then Nustatymai, "Peržiūrėti", then "Siųsti dabar", and check it
    arrives.
-6. Decide D2 to D6 and D8 in section 3. D3 matters most: domoplius and skelbiu forbid bots in
+6. Decide D2 to D6, D8 and D10 in section 3. D3 matters most: domoplius and skelbiu forbid bots in
    their terms, and they are two of the four sources in your default scan list.
 7. After a few days of scans, open `/duplicates`.
 8. The first `pnpm session <source>` builds one more Docker image.
