@@ -41,6 +41,7 @@ bash scripts/wt.sh scrapers                                          # scraper u
 bash scripts/wt.sh openapi                                           # regenerate frontend/src/lib/api/schema.d.ts
 bash scripts/wt.sh frontend pnpm check
 bash scripts/wt.sh frontend pnpm build
+bash scripts/wt.sh e2e [seed|-v module]   # reseed the private DB, run the browser smoke suite (~90 s); needs wt.sh up first
 bash scripts/wt.sh up     # private app copy: throwaway migrated DB + backend + frontend dev servers
 bash scripts/wt.sh app python manage.py shell -c "..."               # seed or inspect the private DB
 bash scripts/wt.sh shot /listings list.png [--mobile|--tablet] [--full]   # screenshot -> .shots/list.png

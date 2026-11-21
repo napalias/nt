@@ -148,6 +148,8 @@ These need `ANTHROPIC_API_KEY` in `.env`. Daily jobs also classify new ads, clea
 
 At 03:00 every night the `celery_worker` container runs `pg_dump` into `/app/backups/`, which is `backend/backups/` on your disk (git-ignored). Files are named `realestate_<date>_<time>.sql.gz`; the last 7 are kept. It only runs while the stack is up. Dumps you make by hand are your own: `backups/` in the repo root is git-ignored too.
 
+`pnpm backup` writes a custom-format dump to `backups/` (never overwriting a file). `pnpm restore-check <dump>` practises a restore: it restores the dump into a throwaway database, compares row counts with the live one, removes only that throwaway database, and prints the manual steps for a real restore. There is deliberately no command that restores over the live database. The nightly `.sql.gz` files can be checked the same way. `pnpm disk` shows the free space on Docker's disk and warns below `DISK_WARN_FREE_GB` (default 5); `pnpm start` runs the same check. A database on a full disk stops accepting writes.
+
 ## Tests
 
 These use a throwaway database for the checkout you are in (never the real `realestate` one) and blank the AI keys, so no test can make a paid call. They need only Postgres and Redis up: `docker compose up -d postgres redis`.
@@ -159,7 +161,11 @@ bash scripts/wt.sh frontend pnpm check                    # frontend type check
 bash scripts/wt.sh frontend pnpm build                    # frontend build
 bash scripts/wt.sh backend ruff check . && bash scripts/wt.sh backend ruff format .
 bash scripts/wt.sh openapi                                # regenerate frontend/src/lib/api/schema.d.ts
+bash scripts/wt.sh up && bash scripts/wt.sh e2e && bash scripts/wt.sh down   # browser smoke suite, about 90 s
+bash scripts/test_stack.sh                                # disk, backup and restore-check, on a throwaway database
 ```
+
+The browser suite (`e2e/`, see `e2e/README.md`) drives the pages in a headless Chromium against a seeded private copy of the app. It reaches no real site, mailbox or geocoder.
 
 Do not run the scraper tests with `docker compose exec scraper_worker python -m unittest ...`: that container has the real `DATABASE_URL`, and the tests would run against your real database. `scripts/wt.sh` also has `up`, `app`, `shot` and `down` for a private copy of the app (see the header of the script).
 

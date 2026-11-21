@@ -172,6 +172,13 @@ bash scripts/wt.sh frontend pnpm check
 bash scripts/wt.sh frontend pnpm build
 bash scripts/wt.sh backend ruff check .
 bash scripts/wt.sh backend ruff format .
+bash scripts/wt.sh up && bash scripts/wt.sh e2e && bash scripts/wt.sh down   # browser smoke suite (e2e/), about 90 s
+
+# Disk, backup and the restore drill (scripts/stack.sh; none can overwrite or drop the live database)
+pnpm disk                                   # free space on Docker's disk; warns below DISK_WARN_FREE_GB (default 5); never prunes
+pnpm backup                                 # backups/realestate_<time>.dump, custom format, never overwrites
+pnpm restore-check backups/realestate_<time>.dump   # restore into a scratch DB, compare row counts, drop only that scratch DB
+bash scripts/test_stack.sh                  # tests those three commands against a throwaway database
 
 # The main checkout's containers also run them (see Testing for when that is safe)
 docker compose exec frontend pnpm check
@@ -240,7 +247,10 @@ bash scripts/wt.sh scrapers python -m unittest discover -s tests       # scraper
 bash scripts/wt.sh frontend pnpm check                                 # type check
 bash scripts/wt.sh frontend pnpm build
 bash scripts/wt.sh backend python manage.py makemigrations --check --dry-run
+bash scripts/wt.sh up && bash scripts/wt.sh e2e && bash scripts/wt.sh down   # browser smoke suite
 ```
+
+- Frontend smoke tests live in `e2e/` (stdlib `unittest` + Playwright, run in the scrapers image, no new dependency). `bash scripts/wt.sh e2e` reseeds the private database from `e2e/seed.py` (it refuses any database not named `realestate_<slug>`) and exits non-zero on a failure. Run it after a frontend change that touches a page flow, and update the test when you change a flow on purpose.
 
 - The long-running containers mount the main checkout and carry the real `.env`. In a worktree never use `docker compose exec|up|down|build|run` and never rebuild a shared image (`.claude/agent-rules.md`). `bash scripts/wt.sh up` gives a worktree its own private app copy (throwaway migrated DB, dev servers, no host ports); `shot` screenshots a page of it into `.shots/`; `down` stops it, always run it when done.
 - **Scraper tests are stdlib `unittest`, and they run against whatever database `DATABASE_URL` names.** In the `scraper_worker` container that is the real database. Run them through `bash scripts/wt.sh scrapers ...` (a throwaway database), never with `docker compose exec scraper_worker python -m unittest ...`.
@@ -306,6 +316,9 @@ bash scripts/wt.sh backend python manage.py makemigrations --check --dry-run
 - **Scraper tests write to the database `DATABASE_URL` names.** In the containers that is the real one (a past test run opened fake needs-attention items there). Use `bash scripts/wt.sh scrapers ...`.
 - **Old rows can jam removed-ad detection.** When a scan misses more than `LIFECYCLE_MAX_MISSED_SHARE` of a source's active ads, the mass-miss guard takes it for a broken scan, counts no misses, and opens a `mass_miss` needs-attention item that names the fix: `manage.py retire_listings --source <spider> --not-seen-since <date> --dry-run`, then without `--dry-run`.
 - **A full Docker disk stops Postgres.** At 100% the database answers "No space left on device" and takes no writes. Images and build cache are what fill it, not the databases.
+- **There is no command that restores over the live database, on purpose.** `pnpm restore-check <dump>` proves a dump restores (into `realestate_restorecheck_<time>`, dropped afterwards) and prints the manual steps: create a new database from the dump and change the database name in `DATABASE_URL`, so the old database survives.
+- **A sold badge switches ads off only when a scan finishes, and never most of a source at once.** Spiders pass badge texts, `AvailabilityPipeline` drops a sold ad, and `store.settle_sold` applies the switch-offs at close unless the ads at risk are at least `SOLD_GUARD_MIN_COUNT` and more than `SOLD_GUARD_MAX_SHARE` of the source's active ads (a broken marker); then nothing is switched off and the run is partial.
+- **A scan cut at `max_pages` never counts removed ads.** `/scans` warns after `SCAN_CAP_WARN_AFTER` such scheduled scans in a row; the fix is a higher `max_pages` for that source in `apps/listings/sources.py`.
 - **Django settings split**: `config/settings/base.py`, `dev.py`, `prod.py`. Use `DJANGO_SETTINGS_MODULE=config.settings.dev` in `.env`.
 
 ## Data principles
