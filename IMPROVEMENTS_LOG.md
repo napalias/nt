@@ -613,3 +613,114 @@ of data first), routing times and nearby-places data (need outside services).
 | U11 | Progress board (2) | Sonnet + impeccable | T29 |
 | U12 | CSV export and print sheet (10) | Sonnet | T29 |
 | U8 | Card, ad page and list toolbar: places everything above, plus browser tests | Sonnet + impeccable | all of the above |
+
+### Result of the third round (21 Nov, 15:50)
+
+**All ten features are built and merged into `main`.** 49 commits and about 12,700 lines
+added in this round. On `main` now: 2,629 backend
+tests, 653 scraper tests and 97 browser tests pass, the frontend type check reports 0
+errors and builds. Your real database is migrated (backup first, three add-only migrations,
+30 ads before and after, nothing switched off, nothing deleted).
+
+**What that does not mean.** Like the first two rounds, this was proven with tests and seeded
+data in a private copy of the app. No feature here has met a real scan, a real inbox or a
+real spreadsheet program. Four of the ten (market context, similar ads, land fields, change
+log) show little or nothing until the database holds current ads from real scans.
+
+| # | Feature | State | What is not proven |
+|---|---|---|---|
+| 1 | Triage (`/triage`, "Peržiūra") | Done. One unseen ad at a time; keys F like, S skip, X reject, N note, V dislike the place, O original, Z back with undo; a summary at the end | Paging past the first 50 ads (the test data has 10). A failed save and its "try again". Real photos |
+| 2 | Viewing tracker (`/progress`, "Mano eiga") | Done. Five stages, a viewing date and a reminder per property, a strip with what is next; viewings and due reminders at the top of the daily digest | The native date pickers in Safari and Firefox. More than 200 staged properties. A reminder reaching a real inbox |
+| 3 | Compare (`/compare`) | Done. Two to four ads, one row per fact, best price and size marked, "Tik skirtumai" | Keyboard-only use of the table. A real phone |
+| 4 | Market context | Done. €/m² (plots: € per are) against similar active ads within 10 km and ±30 % of the size, with the sample size; no verdict under 5 comparables | Never run on real data. With today's 30 leftover ads almost every ad will say "too few to compare" |
+| 5 | Similar ads | Done, on the ad page | Same |
+| 6 | Reserved badge, "hide reserved" | Done: the scan stores it, the list, triage, compare and the ad page show it, the list can hide it | Which portals really mark a reservation in a way the spiders read was not checked on live pages |
+| 7 | Land purpose and utilities | Done: stored by the scan, shown, with filters | Land has never been crawled for real (D1), so the mapping from the portals' own words is tested on saved samples only |
+| 8 | Change log | Done: title, description, areas, rooms, year, address, photo count, reserved, purpose, utilities, type. Price stays in the price history | Played through tests. The first real scans will show whether portals churn these fields and make it noisy |
+| 9 | Instant alerts | Built: a switch per saved filter, optional minimum keyword score, e-mail or Telegram, once per filter and property | **Never delivered to a real inbox or chat**, and the scheduler entry has not fired on a live stack |
+| 10 | Export | Done: CSV of the current list (Lithuanian Excel settings: semicolon, decimal comma) and a print sheet per ad | The CSV was not opened in a real Excel or Numbers. The print sheet was not printed |
+
+#### Where the pieces sit now
+
+- **Header:** Skelbimai, Peržiūra, Eiga, Žemėlapis. "Filtrai" moved under "Daugiau" so the
+  row still fits a phone.
+- **List card:** "Rezervuotas" badge, land purpose and utilities, how long the ad has been up
+  and how often the price was cut, your stage (changeable on the card), a viewing date as
+  text, "Lyginti".
+- **List filters:** hide reserved, stage, and for plots purpose and utilities behind one
+  "Sklypo savybės" button; sort by longest on the market; "Eksportuoti CSV"; "Peržiūrėti
+  naujus" opens triage with the same filters.
+- **Ad page:** reserved badge, land facts, "Mano eiga" (stage, viewing date, reminder), market
+  context, similar ads, price history, "Pakeitimų istorija", compare and print. On a phone
+  the price now comes before the description. The link to the original ad is still the one
+  filled button.
+- **Rejected properties** leave the list, triage, the export and the map. "Rodyti atmestus" on
+  the list and "Rodyti paslėptus" on the map bring them back; `/progress` always shows them.
+
+Not proven here: "Skelbiama N d." has no browser test (the test data is zero days old; the
+number itself is covered by backend tests and I saw it once by hand). Nothing was looked at
+with real portal photos. No keyboard-only or screen-reader pass was done on any new page.
+
+
+#### What the review at the merges changed
+
+- **Market context called a town-level pin "exact".** An ad whose precision was never recorded
+  was treated as exactly placed, so its distance to the comparables looked better than it is.
+  Fixed for the ad and for the comparables.
+- **An alert flood.** As built, a burst of new ads (the first scan of a new source, or land
+  switched on) would have sent five ads every five minutes for up to six hours. Now more than
+  15 waiting ads for one filter is one message with the best five and a count.
+- **Reminders for rejected properties** kept repeating in the digest. They stop now; a viewing
+  that is still booked is listed all the same.
+- **A filter was missing.** Nothing could hide rejected properties from the list. Added
+  (`hide_rejected`), and the list uses it by default.
+- The digest's link into the app pointed at an address no page reads. Fixed by the alerts task.
+
+#### Who did what
+
+| Model | Tasks |
+|---|---|
+| Orchestrator (Fable 5.2) | The plan and the feature choice, the `hide_rejected` filter, every merge and review, the fixes above, the browser-test data for the new fields, the migration of the real database, docs, this log |
+| Opus | T29 schema and list contract, T31 scan side (reserved, land fields, change log) |
+| Sonnet | T30 market context and similar ads, T33 instant alerts and reminders, U12 export and print; with the `impeccable` design skill: U9 triage, U10 compare, U11 progress board, U8a list side, U8b ad page |
+
+U8 was planned as one task and run as two (list side, ad page) because their files do not
+overlap. No task had to be redone with a stronger model.
+
+#### Decisions that are yours (I chose a default for each)
+
+- **Rejected properties leave the list** by default and stay on `/progress` under "Atmesta".
+  A switch brings them back. On the map they return with "Rodyti paslėptus", together with
+  the ads in disliked areas; the map has no switch of its own for them.
+- **"Filtrai" is no longer in the header row.** Five entries did not fit a phone. If you use
+  saved filters more than the map, swap them: it is two lines in `+layout.svelte`.
+- **The stage filter "Eigoje"** (everything that has a stage) does not include rejected ones.
+- **"Patinka" is the one filled button in triage.** Skip or reject will be pressed more often;
+  swapping is one line.
+- **Two copies of a brand-new property on two portals are announced twice**, because the
+  duplicate check runs at night. Running it after every scan would fix that and costs more
+  database work per scan.
+- **An alert switched on announces up to six hours of matches** that are already in the list.
+  There is no record of when a switch was turned on.
+- **The market numbers are settings in code** (`MARKET_*` in `backend/config/settings/base.py`:
+  10 km, ±30 %, at least 5 ads), not `.env` variables. The same goes for the export row cap.
+- **Reminders repeat daily for 7 days**, then stop without a word.
+
+#### Left as it is
+
+- `scrapers/recon/` and two old scraper test files have 21 lint findings (long lines,
+  formatting). Not from this round, not touched.
+- Item 10 of section 8 (retiring the old pages) still waits for you.
+- The 30 leftover ads (D7) are still there. I did not retire them.
+
+#### What you do next
+
+1. Everything in "What you must do next" of section 7 still stands: free Docker disk space
+   (5.3 GB free now), `pnpm start`, watch `/scans`, deal with the old rows.
+2. Migrations are applied. `pnpm start` restarts the scheduler, which the instant alerts need.
+3. In `.env`: an e-mail or Telegram channel. Without one, alerts and reminders are silent
+   and `/filters` says so next to the switch.
+4. On `/filters`, switch "Pranešti iškart" on for one narrow filter first, and see what a day
+   of it feels like before widening it.
+5. Backup from before this migration: `backups/realestate_20261121_151819.dump`. The restore
+   drill on it passed (row counts match).
