@@ -154,10 +154,11 @@ INACTIVE_AFTER_MISSED_SCANS = env.int("INACTIVE_AFTER_MISSED_SCANS", default=3)
 # changed search URL) and no miss is counted at all.
 LIFECYCLE_MAX_MISSED_SHARE = 0.5
 LIFECYCLE_MASS_MISS_MIN_COUNT = 3
-# Mass-sold guard (apps/listings/store.settle_sold): when more than this share of the ads one
-# crawl saw are marked sold (and at least SOLD_GUARD_MIN_COUNT of them), the marker is taken for
-# broken (a redesign, a selector matching a label every card carries) and nothing is switched
-# off. Below the minimum the share is not judged, so one or two sold ads on a small source work.
+# Mass-sold guard (apps/listings/store.settle_sold): when one crawl would switch off more than
+# this share of the source's active rows of its property type (and at least SOLD_GUARD_MIN_COUNT
+# of them), the marker is taken for broken (a redesign, a selector matching a label every card
+# carries) and nothing is switched off. Sold ads we do not hold, or hold inactive, do not count.
+# Below the minimum the share is not judged, so one or two sold ads on a small source work.
 SOLD_GUARD_MAX_SHARE = 0.5
 SOLD_GUARD_MIN_COUNT = 3
 # How long after a price cut the "price dropped" badge stays on an ad.

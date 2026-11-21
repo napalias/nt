@@ -163,7 +163,8 @@ class ScrapeRunRecorder:
 
         Only a crawl that finished settles anything: one that was stopped, cut or crashed
         switches nothing off (a killed process never gets here at all, and nothing was written
-        while it ran). The mass-sold guard may refuse: then nothing is switched off, the drops
+        while it ran). The mass-sold guard, judged on the source's active rows of the run's
+        property type (`self.property_type`), may refuse: then nothing is switched off, the drops
         are filed under SOLD_DOUBTED_REASON and SOLD_DOUBTED_STAT makes the run partial. When
         the sightings are applied, the drops count as screened, so they do not make it partial.
         A failure is logged; the drops then count as trouble, as for any unexplained drop."""
@@ -178,7 +179,7 @@ class ScrapeRunRecorder:
             return
         try:
             result = settle_sold(
-                list(self.sold_identities.values()), sold=self.sold_items, seen=self.seen
+                list(self.sold_identities.values()), property_type=self.property_type
             )
         except Exception:
             logger.warning("Could not settle %d sold ads", self.sold_items, exc_info=True)

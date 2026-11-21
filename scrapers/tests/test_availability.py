@@ -1,13 +1,13 @@
 """Sold and reserved ads: the badge vocabulary (realestate_spiders/availability.py), the
 AvailabilityPipeline, how the ScrapeRunRecorder settles a crawl's sold ads when it closes (the
-mass-sold guard, the run status, the removed-ad step), and what each spider whose marker is
-known passes on.
+run status, the removed-ad step), and what each spider whose marker is known passes on. The
+mass-sold guard reads the database, so its cases are backend tests (test_store_settle.py).
 
 Run inside the scraper container (stdlib unittest, no pytest in that image):
     docker compose exec scraper_worker python -m unittest discover -s tests
 
-The database is never touched: store.switch_off_sold is mocked (the guard in store.settle_sold
-runs for real, it only reads settings), and so is the ScrapeRun table. Saved pages come from
+The database is never touched: the store (switch_off_sold, settle_sold) is mocked, and so is
+the ScrapeRun table. Saved pages come from
 tests/fixtures/ (see its README). Where a test edits a saved page to show a marker no saved page
 shows, it says so.
 """
@@ -176,7 +176,12 @@ class ReservedTest(unittest.TestCase):
         self.assertEqual(hashed(["Rezervuota"]), hashed(["Objektas rezervuotas"]))
 
 
-# --- settling at close: the recorder, the guard, the run status --------------------------------
+# --- settling at close: the recorder and the run status ----------------------------------------
+SETTLE = "realestate_spiders.extensions.settle_sold"
+APPLIED = {"applied": True, "reason": "applied", "switched_off": 1}
+REFUSED = {"applied": False, "reason": "guard", "at_risk": 15, "active": 20}
+
+
 def sold_item(n: int) -> tuple[ListingItem, SoldOnPortal]:
     """Ad n marked sold, as the AvailabilityPipeline leaves it: (dropped item, its drop)."""
     item = make_item(url=f"https://domoplius.lt/skelbimai/namas-{n}.html", source_id=str(n))
@@ -186,13 +191,17 @@ def sold_item(n: int) -> tuple[ListingItem, SoldOnPortal]:
 
 
 class SettleAtCloseTest(unittest.TestCase):
-    """A crawl of `total` ads, `sold` of them marked sold, through the real ScrapeRunRecorder
-    and the real guard; switch_off_sold, the ScrapeRun table and the removed-ad step are mocks."""
+    """A crawl of `total` items, `sold` of them marked sold, through the real ScrapeRunRecorder.
+    store.settle_sold (which reads the database for the guard) is a mock returning what the
+    store would; its own cases run on a test database in backend/apps/listings/tests/
+    test_store_settle.py. The ScrapeRun table and the removed-ad step are mocks too."""
 
-    def crawl(self, total: int, sold: int, reason: str = "finished", outcome="switched_off"):
+    def crawl(self, total: int, sold: int, reason: str = "finished", result=None):
         from apps.listings.models import ScrapeRun
         from scrapy import Spider, signals
         from test_scrape_run_recorder import LIFECYCLE, _send, _wired
+
+        from realestate_spiders.extensions import scanned_property_type
 
         spider = Spider(name="domoplius", target="house")
         spider.index_link_urls = frozenset()
@@ -201,9 +210,12 @@ class SettleAtCloseTest(unittest.TestCase):
         with (
             patch.object(ScrapeRun, "objects") as objects,
             patch(LIFECYCLE) as lifecycle,
-            patch(SWITCH_OFF, return_value=(MagicMock(pk=1), outcome)) as switch_off,
+            patch(SETTLE, return_value=result or APPLIED) as settle,
         ):
+            # What spider_opened records; sending it here would make the test crawler's own
+            # extensions (CoreStats, which wants an engine) log errors into the stats.
             recorder.run = MagicMock(pk=5)
+            recorder.property_type = scanned_property_type(spider)
             for _ in range(total - sold):
                 _send(crawler, signals.item_scraped, item={}, response=None, spider=spider)
             for n in range(sold):
@@ -222,32 +234,31 @@ class SettleAtCloseTest(unittest.TestCase):
         self.assertEqual(
             (saved["items_saved"], saved["items_dropped"]), (total - sold, sold), "the counts"
         )
-        return switch_off, saved, lifecycle, crawler.stats
+        return settle, saved, lifecycle, crawler.stats
 
-    def test_one_sold_ad_of_twenty_is_switched_off_at_close_and_the_run_is_ok(self) -> None:
+    def test_the_sightings_are_settled_once_at_close_with_the_run_property_type(self) -> None:
+        settle, _, _, _ = self.crawl(total=20, sold=2)
+        settle.assert_called_once()
+        identities = settle.call_args.args[0]
+        self.assertEqual([i["source_id"] for i in identities], ["0", "1"])
+        self.assertEqual(settle.call_args.kwargs, {"property_type": "house"})
+
+    def test_applied_sold_drops_keep_the_run_ok_and_count_as_present(self) -> None:
         from apps.listings.models import ScrapeRun
 
-        switch_off, saved, lifecycle, stats = self.crawl(total=20, sold=1)
-        switch_off.assert_called_once_with(
-            source="domoplius",
-            source_id="0",
-            source_url="https://domoplius.lt/skelbimai/namas-0.html",
-        )
+        # Also a feed of mostly sold ads: the store judged them harmless and applied them.
+        settle, saved, lifecycle, stats = self.crawl(total=20, sold=16)
         self.assertEqual(saved["status"], ScrapeRun.Status.OK)
-        self.assertEqual(saved["drop_reasons"], {SOLD_DROP_REASON: 1})
-        self.assertEqual(stats.get_value(SCREENED_STAT), 1)
+        self.assertEqual(saved["drop_reasons"], {SOLD_DROP_REASON: 16})
+        self.assertEqual(stats.get_value(SCREENED_STAT), 16)
         self.assertEqual(stats.get_value("nt/items_sold_switched_off"), 1)
-        # The sold ad was on the portal: present for the removed-ad step.
         self.assertEqual(lifecycle.call_args.kwargs["present_urls"], self.urls)
 
-    def test_fifteen_sold_of_twenty_switch_nothing_off_and_the_run_is_partial(self) -> None:
+    def test_a_refused_settle_makes_the_run_partial_with_the_doubted_reason(self) -> None:
         from apps.listings.models import ScrapeRun
         from apps.listings.scrape_runs import SOLD_DOUBTED_REASON, SOLD_DOUBTED_STAT
 
-        with self.assertLogs("apps.listings.store", "WARNING") as logs:
-            switch_off, saved, lifecycle, stats = self.crawl(total=20, sold=15)
-        switch_off.assert_not_called()
-        self.assertIn("15 of 20 ads marked sold", logs.output[0])
+        _, saved, lifecycle, stats = self.crawl(total=20, sold=15, result=REFUSED)
         self.assertEqual(saved["status"], ScrapeRun.Status.PARTIAL)
         self.assertEqual(saved["drop_reasons"], {SOLD_DOUBTED_REASON: 15})
         self.assertEqual(stats.get_value(SOLD_DOUBTED_STAT), 15)
@@ -256,33 +267,35 @@ class SettleAtCloseTest(unittest.TestCase):
         # the dropped ads as present.
         self.assertEqual(lifecycle.call_args.kwargs["present_urls"], self.urls)
 
-    def test_a_small_source_with_one_sold_ad_of_two_still_works(self) -> None:
-        from apps.listings.models import ScrapeRun
-
-        switch_off, saved, _, _ = self.crawl(total=2, sold=1)
-        switch_off.assert_called_once()
-        self.assertEqual(saved["status"], ScrapeRun.Status.OK)
-
-    def test_two_sold_of_two_is_below_the_minimum_and_still_applied(self) -> None:
-        from apps.listings.models import ScrapeRun
-
-        switch_off, saved, _, _ = self.crawl(total=2, sold=2)
-        self.assertEqual(switch_off.call_count, 2)
-        self.assertEqual(saved["status"], ScrapeRun.Status.EMPTY)  # nothing saved: as before
-
-    def test_a_crawl_that_did_not_finish_switches_nothing_off(self) -> None:
+    def test_a_crawl_that_did_not_finish_settles_nothing(self) -> None:
         with self.assertLogs("realestate_spiders.extensions", "WARNING") as logs:
-            switch_off, _, _, stats = self.crawl(total=20, sold=1, reason="shutdown")
-        switch_off.assert_not_called()
-        self.assertIn("nothing switched off", logs.output[-1])
+            settle, _, _, stats = self.crawl(total=20, sold=1, reason="shutdown")
+        settle.assert_not_called()
+        self.assertIn("nothing switched off", " ".join(logs.output))
         self.assertIsNone(stats.get_value(SCREENED_STAT))
 
     def test_a_crawl_without_sold_ads_settles_nothing(self) -> None:
         from apps.listings.models import ScrapeRun
 
-        switch_off, saved, _, _ = self.crawl(total=5, sold=0)
-        switch_off.assert_not_called()
+        settle, saved, _, _ = self.crawl(total=5, sold=0)
+        settle.assert_not_called()
         self.assertEqual(saved["status"], ScrapeRun.Status.OK)
+
+    def test_a_failing_settle_never_breaks_the_crawl(self) -> None:
+        from scrapy import Spider, signals
+        from test_scrape_run_recorder import LIFECYCLE, _send, _wired
+
+        spider = Spider(name="domoplius", target="house")
+        crawler, recorder, _ = _wired()
+        item, drop = sold_item(1)
+        recorder.item_dropped(item, drop)
+        with (
+            patch(LIFECYCLE),
+            patch(SETTLE, side_effect=RuntimeError("db down")),
+            self.assertLogs("realestate_spiders.extensions", "WARNING") as logs,
+        ):
+            _send(crawler, signals.spider_closed, spider=spider, reason="finished", error=None)
+        self.assertIn("Could not settle 1 sold ads", " ".join(logs.output))
 
     def test_the_same_ad_dropped_twice_is_one_sighting(self) -> None:
         from test_scrape_run_recorder import _wired
@@ -292,7 +305,7 @@ class SettleAtCloseTest(unittest.TestCase):
         recorder.item_dropped(item, drop)
         recorder.item_dropped(item, drop)
         self.assertEqual(list(recorder.sold_identities.values()), [drop.identity])
-        self.assertEqual(recorder.sold_items, 2)  # both drops count for the guard's share
+        self.assertEqual(recorder.sold_items, 2)
 
 
 # --- per source -------------------------------------------------------------------------------

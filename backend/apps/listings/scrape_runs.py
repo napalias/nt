@@ -36,7 +36,9 @@ SCREENED_STAT = "nt/items_screened"
 # how many ads the crawl dropped as sold while nothing was switched off. Such a run is never ok.
 SOLD_DOUBTED_STAT = "nt/items_sold_doubted"
 # The drop reason the recorder puts those drops under on the /scans page.
-SOLD_DOUBTED_REASON = "Sold on the portal (marker doubted: most ads marked sold, none switched off)"
+SOLD_DOUBTED_REASON = (
+    "Sold on the portal (marker doubted: most active ads marked sold, none switched off)"
+)
 
 # How each index walk of a ListingSpider ended, one count per start URL (written by
 # scrapers/realestate_spiders/spiders/listings/base.py, which keeps the same literals because
