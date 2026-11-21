@@ -35,7 +35,7 @@
 #
 # Scheduled scans run by themselves in the scraper_worker container (see config/celery.py).
 #
-# Safety rules for the three database commands (they are the only code that touches Postgres):
+# Safety rules for the three database commands (the only code here that creates or drops a database):
 #   - the live database (NT_LIVE_DB, default "realestate") is only ever read: pg_dump, and counts
 #     through a connection forced read-only;
 #   - the only database anything is created in, written to or dropped is a scratch copy whose
