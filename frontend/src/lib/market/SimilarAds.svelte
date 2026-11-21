@@ -125,7 +125,7 @@
 						</p>
 						<p class="mt-0.5 text-xs text-ink-subtle">
 							{propertyTypeLabel(ad.property_type)} · {place(ad)} ·
-							<span class="tabular-nums">
+							<span class="whitespace-nowrap tabular-nums">
 								{approximate(ad) ? 'apie ' : ''}{formatDistance(ad.distance_m)} nuo šio
 							</span>
 						</p>
@@ -133,6 +133,5 @@
 				</article>
 			{/each}
 		</Card>
-		<p class="mt-2 text-xs text-ink-subtle">{data.rule.text}</p>
 	{/if}
 </section>
