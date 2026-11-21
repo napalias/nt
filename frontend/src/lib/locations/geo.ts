@@ -22,19 +22,6 @@ export interface LatLng {
 
 const METERS_PER_DEGREE = 111_320;
 
-/** The ring of a circle on the ground as `[lng, lat]` pairs, closed (first point repeated). */
-export function circleRing(lat: number, lng: number, radiusM: number, steps = 72): [number, number][] {
-	const dLat = radiusM / METERS_PER_DEGREE;
-	const dLng = radiusM / (METERS_PER_DEGREE * Math.cos((lat * Math.PI) / 180));
-	const ring: [number, number][] = [];
-	for (let i = 0; i < steps; i++) {
-		const a = (i / steps) * 2 * Math.PI;
-		ring.push([lng + dLng * Math.cos(a), lat + dLat * Math.sin(a)]);
-	}
-	ring.push(ring[0]);
-	return ring;
-}
-
 /** `[[west, south], [east, north]]` of a circle. */
 export function circleBounds(lat: number, lng: number, radiusM: number): [[number, number], [number, number]] {
 	const dLat = radiusM / METERS_PER_DEGREE;

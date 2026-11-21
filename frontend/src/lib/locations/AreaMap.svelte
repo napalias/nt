@@ -17,7 +17,8 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	import Icon from '$lib/ui/Icon.svelte';
 	import { cx } from '$lib/ui';
-	import { DEFAULT_CENTER, circleBounds, circleRing, type LatLng } from './geo';
+	import { circlePolygon } from '$lib/map/geo';
+	import { DEFAULT_CENTER, circleBounds, type LatLng } from './geo';
 
 	interface Props {
 		circles?: MapCircle[];
@@ -62,7 +63,7 @@
 		features: circles.map((c) => ({
 			type: 'Feature' as const,
 			properties: { id: c.id, kind: c.kind, selected: c.id === selectedId },
-			geometry: { type: 'Polygon' as const, coordinates: [circleRing(c.lat, c.lng, c.radius_m)] }
+			geometry: circlePolygon(c.lng, c.lat, c.radius_m)
 		}))
 	});
 	const centerData = $derived({
