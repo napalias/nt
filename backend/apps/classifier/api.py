@@ -7,7 +7,7 @@ from django.shortcuts import get_object_or_404
 from kombu.exceptions import OperationalError as KombuOperationalError
 from ninja import Router, Schema
 
-from apps.classifier.dedup import ManualConflict, record_manual_verdict, remove_from_cluster
+from apps.classifier.dedup import ManualConflict, decide, pair_history, remove_from_cluster
 from apps.classifier.models import (
     DedupPair,
     LearnedPreference,
@@ -209,6 +209,9 @@ class ListingBriefOut(Schema):
     area_sqm: float | None
     plot_area_ares: float | None
     rooms: int | None
+    year_built: int | None
+    # The first photo the source gave (hot-linked, never re-hosted); None when it gave none.
+    photo_url: str | None
     address_raw: str
     city: str
     is_active: bool
@@ -238,6 +241,15 @@ class DedupRunOut(Schema):
     task_id: str
 
 
+class PairHistoryOut(Schema):
+    """One earlier state of a pair: what it was before a manual verdict replaced it."""
+
+    decision: str
+    decided_by: str
+    score: float | None
+    at: str
+
+
 class DedupPairOut(Schema):
     id: int
     listing_a: ListingBriefOut
@@ -245,7 +257,12 @@ class DedupPairOut(Schema):
     decision: str
     decided_by: str
     score: float | None
+    # fuzzy.PairScore.as_dict() for a scored pair; for a manual one: "history", plus "undo"
+    # ({"from", "regrouped"}) after an undo. "same_source" ({"strong", "reason", "label"}) on a
+    # pair of one portal.
     signals: dict
+    # Earlier states, oldest first (also in signals["history"], with their signals).
+    history: list[PairHistoryOut]
     updated_at: str
 
 
@@ -253,12 +270,19 @@ class VerdictIn(Schema):
     listing_a: int
     # With "different", this listing is the one taken out of a shared cluster.
     listing_b: int
-    decision: Literal["same", "different"]
+    # "unsure" is the undo: the pair goes back to the owner's queue and the groups are put
+    # back as the last manual verdict found them, where still knowable.
+    decision: Literal["same", "different", "unsure"]
 
 
 class VerdictOut(Schema):
     pair: DedupPairOut
+    # "same": the merged group. "different": the group listing_b was taken out of. "unsure":
+    # the first group the undo changed that still has ads, else listing_a's group. None
+    # when there is none.
     cluster: ClusterOut | None
+    # Every group this verdict changed that still has ads (an undone merge gives two).
+    clusters: list[ClusterOut]
 
 
 class RemoveMemberIn(Schema):
@@ -336,26 +360,47 @@ def list_dedup_pairs(
 
 @router.post("/dedup/verdict", response={200: VerdictOut, 409: ErrorOut, 422: ErrorOut})
 def submit_dedup_verdict(request, body: VerdictIn):
-    """The owner's verdict on two ads. "same" merges their clusters; "different" takes
-    `listing_b` out of the cluster they share and keeps them apart for good. 409 when "same"
-    would join two ads already marked different."""
+    """The owner's verdict on two ads. "same" merges their clusters (an ad taken out of a
+    group is put back by "same" with one of its members); "different" takes `listing_b` out
+    of the cluster they share and keeps them apart for good; "unsure" undoes the last
+    verdict (dedup.decide). 409 when "same" would join two ads the owner marked different.
+    One endpoint for every owner verdict: the page sends at once and undoes with "unsure"."""
     if body.listing_a == body.listing_b:
         return 422, {"detail": "Pasirinkite du skirtingus skelbimus."}
     listing_a = get_object_or_404(Listing, pk=body.listing_a)
     listing_b = get_object_or_404(Listing, pk=body.listing_b)
     try:
-        pair, cluster = record_manual_verdict(listing_a, listing_b, body.decision)
+        result = decide(listing_a, listing_b, body.decision)
     except ManualConflict as exc:
         return 409, {"detail": str(exc)}
-    pair = DedupPair.objects.select_related("listing_a", "listing_b").get(pk=pair.pk)
+    pair = DedupPair.objects.select_related("listing_a", "listing_b").get(pk=result.pair.pk)
+    clusters = sorted(result.clusters, key=lambda c: c.pk)
     return 200, {
         "pair": _pair_to_out(pair),
-        "cluster": _cluster_to_out(cluster) if cluster is not None else None,
+        "cluster": _cluster_to_out(result.cluster) if result.cluster is not None else None,
+        "clusters": [_cluster_to_out(c) for c in clusters],
     }
 
 
 def _number(value) -> float | None:
     return float(value) if value is not None else None
+
+
+def _first_photo(photo_urls) -> str | None:
+    """The first non-blank URL of a listing's photo list (JSON: anything may be stored)."""
+    if not isinstance(photo_urls, list):
+        return None
+    return next((url for url in photo_urls if isinstance(url, str) and url.strip()), None)
+
+
+def _history_out(entry: dict) -> dict:
+    score = entry.get("score")
+    return {
+        "decision": str(entry.get("decision", "")),
+        "decided_by": str(entry.get("decided_by", "")),
+        "score": float(score) if isinstance(score, int | float) else None,
+        "at": str(entry.get("at", "")),
+    }
 
 
 def _brief(listing: Listing) -> dict:
@@ -368,6 +413,8 @@ def _brief(listing: Listing) -> dict:
         "area_sqm": _number(listing.area_sqm),
         "plot_area_ares": _number(listing.plot_area_ares),
         "rooms": listing.rooms,
+        "year_built": listing.year_built,
+        "photo_url": _first_photo(listing.photo_urls),
         "address_raw": listing.address_raw,
         "city": listing.city,
         "is_active": listing.is_active,
@@ -399,6 +446,7 @@ def _pair_to_out(p: DedupPair) -> dict:
         "decided_by": p.decided_by,
         "score": p.score,
         "signals": p.signals if isinstance(p.signals, dict) else {},
+        "history": [_history_out(entry) for entry in pair_history(p)],
         "updated_at": p.updated_at.isoformat(),
     }
 

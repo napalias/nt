@@ -197,6 +197,118 @@ class TestVerdicts:
         assert response.status_code == 422
 
 
+def _verdict(api, a, b, decision):
+    return _post(
+        api, "/dedup/verdict", {"listing_a": a.pk, "listing_b": b.pk, "decision": decision}
+    )
+
+
+@pytest.mark.django_db
+class TestUndo:
+    def test_unsure_undoes_a_same(self, api):
+        a = _listing("domoplius", address_raw="Vilniaus g. 12")
+        b = _listing("skelbiu", address_raw="Vilniaus g. 14")
+        cluster_id = _verdict(api, a, b, "same").json()["cluster"]["id"]
+
+        response = _verdict(api, a, b, "unsure")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert (body["pair"]["decision"], body["pair"]["decided_by"]) == ("unsure", "manual")
+        assert body["pair"]["signals"]["undo"] == {"from": "same", "regrouped": "restored"}
+        history = body["pair"]["history"]
+        assert [(h["decision"], h["decided_by"]) for h in history] == [("same", "manual")]
+        assert set(history[0]) == {"decision", "decided_by", "score", "at"}
+        assert body["cluster"] is None
+        assert body["clusters"] == []
+        assert not ListingCluster.objects.get(pk=cluster_id).listings.exists()
+        assert api.get(f"{BASE}/dedup/pairs?decision=unsure").json()[0]["id"] == body["pair"]["id"]
+
+    def test_unsure_undoes_a_different_and_returns_the_group(self, api):
+        a, b = _listing("domoplius"), _listing("skelbiu")
+        run_dedup()
+        _verdict(api, a, b, "different")
+
+        body = _verdict(api, a, b, "unsure").json()
+
+        assert body["cluster"]["listing_ids"] == [a.pk, b.pk]
+        assert [c["id"] for c in body["clusters"]] == [body["cluster"]["id"]]
+        assert not DedupPair.objects.filter(decision="different").exists()
+
+    def test_an_ad_removed_from_a_group_of_three_can_be_put_back(self, api):
+        a, b, c = _listing("domoplius"), _listing("skelbiu"), _listing("aruodas")
+        run_dedup()
+        cluster = ListingCluster.objects.get()
+        _post(api, f"/clusters/{cluster.pk}/remove", {"listing_id": c.pk})
+
+        response = _verdict(api, a, c, "same")
+
+        assert response.status_code == 200
+        assert response.json()["cluster"]["listing_ids"] == [a.pk, b.pk, c.pk]
+        run_dedup()
+        assert set(ListingCluster.objects.get(pk=cluster.pk).listings.all()) == {a, b, c}
+
+    def test_every_verdict_lists_the_clusters_it_changed(self, api):
+        a, b = _listing("domoplius"), _listing("skelbiu")
+        body = _verdict(api, a, b, "same").json()
+        assert [c["id"] for c in body["clusters"]] == [body["cluster"]["id"]]
+
+
+@pytest.mark.django_db
+class TestPayload:
+    def test_a_pair_carries_the_first_photo_and_the_year(self, api):
+        a = _listing(
+            "domoplius",
+            address_raw="",
+            year_built=1964,
+            photo_urls=["https://img.example.test/1.jpg", "https://img.example.test/2.jpg"],
+        )
+        b = _listing("skelbiu", address_raw="", year_built=None, photo_urls=[])
+        run_dedup()
+
+        pair = api.get(f"{BASE}/dedup/pairs").json()[0]
+
+        by_id = {
+            pair["listing_a"]["id"]: pair["listing_a"],
+            pair["listing_b"]["id"]: pair["listing_b"],
+        }
+        assert (by_id[a.pk]["photo_url"], by_id[a.pk]["year_built"]) == (
+            "https://img.example.test/1.jpg",
+            1964,
+        )
+        assert (by_id[b.pk]["photo_url"], by_id[b.pk]["year_built"]) == (None, None)
+
+    def test_odd_photo_data_gives_the_first_usable_url_or_none(self, api):
+        a = _listing("domoplius", photo_urls={"not": "a list"})
+        b = _listing("skelbiu", photo_urls=["", None, "https://img.example.test/x.jpg"])
+        run_dedup()
+
+        members = api.get(f"{BASE}/clusters").json()[0]["members"]
+
+        photos = {m["id"]: m["photo_url"] for m in members}
+        assert photos == {a.pk: None, b.pk: "https://img.example.test/x.jpg"}
+
+    def test_pairs_cost_one_query_however_many(self, api, django_assert_num_queries):
+        for city in ("Kretinga", "Palanga", "Klaipėda", "Šilutė"):
+            _listing("domoplius", city=city, address_raw="", content_hash=f"d-{city}")
+            _listing("skelbiu", city=city, address_raw="", content_hash=f"s-{city}")
+        run_dedup()
+        assert DedupPair.objects.count() == 4
+
+        with django_assert_num_queries(1):
+            assert len(api.get(f"{BASE}/dedup/pairs").json()) == 4
+
+    def test_clusters_cost_two_queries_however_many(self, api, django_assert_num_queries):
+        for city in ("Kretinga", "Palanga", "Klaipėda"):
+            _listing("domoplius", city=city, content_hash=f"d-{city}")
+            _listing("skelbiu", city=city, content_hash=f"s-{city}")
+        run_dedup()
+        assert ListingCluster.objects.count() == 3
+
+        with django_assert_num_queries(2):
+            assert len(api.get(f"{BASE}/clusters").json()) == 3
+
+
 @pytest.mark.django_db
 class TestPairs:
     def test_unsure_pairs_wait_for_a_verdict(self, api):
