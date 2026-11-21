@@ -374,8 +374,22 @@
 							{item.is_favourite ? 'Mėgstamas' : 'Pamėgti'}
 						</Button>
 						<Button variant="quiet" onclick={() => (noteOpen = true)}>{item.note ? 'Keisti pastabą' : 'Pastaba'}</Button>
-						<Button variant="quiet" icon="map-pin" loading={disliking} onclick={dislike}>Nepatinka ši vieta</Button>
+						<Button
+							variant="quiet"
+							icon="map-pin"
+							loading={disliking}
+							disabled={item.location_precision === 'city' || item.location_precision === ''}
+							onclick={dislike}
+						>
+							Nepatinka ši vieta
+						</Button>
 					</div>
+					{#if item.location_precision === 'city' || item.location_precision === ''}
+						<p class="text-xs text-ink-subtle">
+							Vieta tik miesto lygio, todėl zonos čia žymėti negalima. Nemėgstamas vietas galima
+							pridėti skiltyje „Nemėgstamos vietos“.
+						</p>
+					{/if}
 				</Card>
 			</aside>
 		</div>
