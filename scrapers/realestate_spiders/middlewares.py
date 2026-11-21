@@ -15,12 +15,20 @@ import django_setup
 django_setup.setup()
 
 from apps.classifier import ingest  # noqa: E402
-from apps.listings.blocks import BlockKind, classify_response, stat_key  # noqa: E402
+from apps.listings.blocks import (  # noqa: E402
+    NEEDS_HUMAN_STAT,
+    BlockKind,
+    classify_response,
+    stat_key,
+)
+from apps.listings.scrape_runs import RUN_ID_SETTING  # noqa: E402
 from scrapy import Request, Spider, signals  # noqa: E402
 from scrapy.crawler import Crawler  # noqa: E402
 from scrapy.exceptions import IgnoreRequest  # noqa: E402
 from scrapy.http import Response, TextResponse  # noqa: E402
 from scrapy.statscollectors import StatsCollector  # noqa: E402
+
+from realestate_spiders import captcha  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -38,14 +46,30 @@ class BlockDetectionMiddleware:
     unchanged: spiders find nothing in a block page, and the run says why.
     """
 
-    def __init__(self, stats: StatsCollector) -> None:
+    def __init__(
+        self,
+        stats: StatsCollector,
+        handler: captcha.CaptchaHandler | None = None,
+        source: str = "",
+        run_id: int | None = None,
+    ) -> None:
         self.stats = stats
         self.warned: set[BlockKind] = set()
         self.wall_checks = 0
+        # T9: a CAPTCHA, check or login wall goes to the CAPTCHA handler, once per kind.
+        self.handler = handler
+        self.source = source
+        self.run_id = run_id
+        self.stopped = ""  # why no further request may go out, once a handler said stop
 
     @classmethod
     def from_crawler(cls, crawler: Crawler) -> BlockDetectionMiddleware:
-        return cls(crawler.stats)
+        return cls(
+            crawler.stats,
+            handler=captcha.handler_from_settings(crawler.settings),
+            source=crawler.spidercls.name,
+            run_id=crawler.settings.getint(RUN_ID_SETTING, 0) or None,
+        )
 
     def _judge_wall(self, response: Response, text: str) -> BlockKind | None:
         """Ask Jev about a short 200 page the code markers did not recognise (#18).
@@ -68,6 +92,32 @@ class BlockDetectionMiddleware:
         if kind not in self.warned:  # once per kind, not once per page
             self.warned.add(kind)
             logger.warning("Blocked (%s): %s", kind.value, url)
+            if kind in captcha.HANDLED_KINDS:
+                self._challenge(kind, url)
+
+    def _challenge(self, kind: BlockKind, url: str) -> None:
+        """Hand the block to the CAPTCHA handler; stop the crawl politely if it says so."""
+        if self.handler is None:
+            return
+        challenge = captcha.Challenge(source=self.source, url=url, kind=kind, run_id=self.run_id)
+        try:
+            outcome = self.handler.handle(challenge)
+        except Exception:
+            logger.warning("CAPTCHA handler %s failed", self.handler.name, exc_info=True)
+            outcome = captcha.Outcome.GIVE_UP
+        self.stats.set_value(captcha.stat(kind), outcome.value)
+        if outcome is captcha.Outcome.WAITING_FOR_HUMAN:
+            self.stats.set_value(NEEDS_HUMAN_STAT, 1)
+        if outcome.stops_crawl and not self.stopped:
+            self.stopped = f"Stopped: {self.source} met a {kind.value} block ({outcome.value})"
+
+    def process_request(self, request: Request) -> None:
+        # After a handler said stop, nothing more goes to the site: queued requests are
+        # dropped here, before any download, so the crawl drains and ends.
+        if self.stopped:
+            self.stats.inc_value(captcha.SKIPPED_STAT)
+            raise IgnoreRequest(self.stopped)
+        return None
 
     def process_response(self, request: Request, response: Response) -> Response:
         text = response.text if isinstance(response, TextResponse) else None

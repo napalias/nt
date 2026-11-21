@@ -113,6 +113,8 @@ services:
     volumes:
       - ./scrapers:/app
       - ./backend:/backend
+      # Persistent browser profiles of session sources (docs/BROWSER_SESSIONS.md).
+      - browser_profiles:/profiles
     env_file: .env
     environment:
       PYTHONPATH: /backend
@@ -132,11 +134,35 @@ services:
     volumes:
       - ./scrapers:/app
       - ./backend:/backend  # so the Django ORM pipeline can import models
+      - browser_profiles:/profiles
     env_file: .env
     profiles: ["manual"]   # don't auto-start with `docker compose up`
     depends_on:
       postgres:
         condition: service_healthy
+
+  # The session browser: a headed Chromium on one source's persistent profile, shown through
+  # noVNC at http://localhost:6080 (127.0.0.1 only). Not started by `docker compose up`:
+  # `pnpm session <source> [url]` runs it in the foreground and removes it afterwards.
+  # It needs no database and no secrets, so it gets no env_file.
+  session_browser:
+    build:
+      context: ./scrapers
+      dockerfile: Dockerfile.session
+    image: nt-session-browser
+    profiles: ["session"]
+    working_dir: /app
+    volumes:
+      - ./scrapers:/app
+      - ./backend:/backend  # the source registry (apps/listings/sources.py), plain Python
+      - browser_profiles:/profiles
+    environment:
+      PYTHONPATH: /backend
+      BROWSER_PROFILES_DIR: /profiles
+      BROWSER_SESSION_VIEW_MINUTES: ${BROWSER_SESSION_VIEW_MINUTES:-30}
+    ports:
+      - "127.0.0.1:6080:6080"
+    shm_size: 1gb
 
   frontend:
     image: node:20-alpine
@@ -165,3 +191,4 @@ volumes:
   nominatim_data:
   nominatim_flatnode:
   frontend_node_modules:
+  browser_profiles:
