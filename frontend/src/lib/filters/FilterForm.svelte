@@ -68,6 +68,22 @@
 	let errors = $state<SlotErrors>({});
 	let saving = $state(false);
 
+	// An error stays until its field is touched again, then goes away on its own.
+	function clearWhenChanged(slot: keyof SlotErrors, ...watched: unknown[]) {
+		void watched;
+		untrack(() => {
+			if (errors[slot] !== undefined) delete errors[slot];
+		});
+	}
+	$effect(() => clearWhenChanged('name', name));
+	$effect(() => clearWhenChanged('price', minPrice, maxPrice));
+	$effect(() => clearWhenChanged('area', minArea, maxArea));
+	$effect(() => clearWhenChanged('plot', minPlot, maxPlot));
+	$effect(() => clearWhenChanged('rooms', rooms));
+	$effect(() => clearWhenChanged('keywords', [...keywords]));
+	$effect(() => clearWhenChanged('home', homeKm));
+	$effect(() => clearWhenChanged('location', point, radiusKm));
+
 	// --- Place search ---
 	let query = $state('');
 	let results = $state<GeocodeResult[]>([]);

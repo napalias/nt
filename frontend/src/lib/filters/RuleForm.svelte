@@ -30,6 +30,17 @@
 	let errors = $state<Partial<Record<Slot, string>>>({});
 	let saving = $state(false);
 
+	// An error stays until its field is touched again, then goes away on its own.
+	function clearWhenChanged(slot: Slot, ...watched: unknown[]) {
+		void watched;
+		untrack(() => {
+			if (errors[slot] !== undefined) delete errors[slot];
+		});
+	}
+	$effect(() => clearWhenChanged('label', label));
+	$effect(() => clearWhenChanged('terms', [...terms]));
+	$effect(() => clearWhenChanged('weight', weight));
+
 	// --- Live preview: how many active ads the stems match, before anything is saved ---
 	let preview = $state<KeywordPreview | null>(null);
 	let previewing = $state(false);

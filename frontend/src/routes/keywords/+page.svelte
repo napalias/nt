@@ -89,6 +89,9 @@
 		}
 	}
 
+	// A rule can carry dozens of stems; the list shows the first few, the edit form all of them.
+	const MAX_STEMS = 8;
+
 	const countText = (n: number) => `${formatNumber(n)} ${plural(n, 'skelbimas', 'skelbimai', 'skelbimų')}`;
 </script>
 
@@ -110,21 +113,26 @@
 
 {#snippet ruleRow(rule: KeywordRule, off: boolean)}
 	<li class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:gap-5 sm:p-5">
-		<span
-			class={cx('w-14 shrink-0 text-2xl font-semibold tabular-nums', off ? 'text-ink-subtle' : weightTone(rule.weight))}
-		>
-			{formatWeight(rule.weight)}
-		</span>
-		<div class="min-w-0 flex-1">
-			<h3 class={cx('break-words text-base font-semibold', off ? 'text-ink-muted' : 'text-ink')}>{rule.label}</h3>
-			<ul class="mt-1.5 flex flex-wrap gap-1.5" aria-label="Žodžių kamienai">
-				{#each rule.terms as term (term)}
-					<li><Badge>{term}</Badge></li>
-				{/each}
-			</ul>
-			{#if !off}
-				<p class="mt-2 text-sm tabular-nums text-ink-muted">{countText(rule.match_count)} dabar</p>
-			{/if}
+		<div class="flex min-w-0 flex-1 items-start gap-4 sm:items-center">
+			<span
+				class={cx('w-12 shrink-0 text-2xl font-semibold tabular-nums', off ? 'text-ink-subtle' : weightTone(rule.weight))}
+			>
+				{formatWeight(rule.weight)}
+			</span>
+			<div class="min-w-0 flex-1">
+				<h3 class={cx('break-words text-base font-semibold', off ? 'text-ink-muted' : 'text-ink')}>{rule.label}</h3>
+				<ul class="mt-1.5 flex flex-wrap gap-1.5" aria-label="Kamienai">
+					{#each rule.terms.slice(0, MAX_STEMS) as term (term)}
+						<li><Badge>{term}</Badge></li>
+					{/each}
+					{#if rule.terms.length > MAX_STEMS}
+						<li class="self-center text-xs text-ink-subtle">ir dar {rule.terms.length - MAX_STEMS}</li>
+					{/if}
+				</ul>
+				{#if !off}
+					<p class="mt-2 text-sm tabular-nums text-ink-muted">{countText(rule.match_count)} dabar</p>
+				{/if}
+			</div>
 		</div>
 		<div class="flex shrink-0 flex-wrap items-center gap-2">
 			{#if off}
