@@ -53,6 +53,11 @@
 	);
 
 	const place = $derived(placeLine(item.city, item.municipality));
+	// A city-level (or unknown) pin is the town centre: a zone drawn there would hide the whole
+	// town. The map card refuses it the same way (lib/map/ListingSheet.svelte).
+	const approximate = $derived(
+		item.location_precision === 'city' || item.location_precision === ''
+	);
 
 	/** A portal's own price is worth showing only when it is not the card's price. */
 	const otherPrice = (price: number | null) =>
@@ -133,9 +138,9 @@
 			<p class="mt-0.5 text-sm text-ink-muted">{facts.join(' · ')}</p>
 
 			<p class="mt-0.5 text-sm text-ink-muted">
-				{place}{#if item.location_precision === 'city'}{' '}<span class="text-ink-subtle">(apytikslė vieta)</span>{/if}
+				{place}{#if approximate}{' '}<span class="text-ink-subtle">(apytikslė vieta)</span>{/if}
 				{#if item.home_distance_m !== null}
-					<span class="text-ink-subtle"> · {formatDistance(item.home_distance_m)} nuo namų</span>
+					<span class="text-ink-subtle"> · {approximate ? 'apie ' : ''}{formatDistance(item.home_distance_m)} nuo namų</span>
 				{/if}
 			</p>
 
@@ -204,10 +209,22 @@
 				<Button variant="quiet" onclick={() => onnote(item)}>
 					{item.note ? 'Keisti pastabą' : 'Pastaba'}
 				</Button>
-				<Button variant="quiet" icon="map-pin" loading={disliking} onclick={dislike}>
+				<Button
+					variant="quiet"
+					icon="map-pin"
+					loading={disliking}
+					disabled={approximate}
+					onclick={dislike}
+				>
 					Nepatinka ši vieta
 				</Button>
 			</div>
+			{#if approximate}
+				<p class="text-xs text-ink-subtle">
+					Vieta tik miesto lygio, todėl zonos čia žymėti negalima. Nemėgstamas vietas galima pridėti
+					skiltyje „Nemėgstamos vietos“.
+				</p>
+			{/if}
 		</div>
 	</Card>
 </div>
