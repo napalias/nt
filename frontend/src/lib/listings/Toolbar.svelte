@@ -15,8 +15,11 @@
 	} from '$lib/ui';
 	import {
 		DEFAULT_SORT,
+		LAND_PURPOSES,
 		PROPERTY_TYPES,
 		SORTS,
+		STAGE_FILTER_OPTIONS,
+		UTILITIES,
 		VIEWS,
 		activeFilterCount,
 		emptyFilters,
@@ -90,11 +93,53 @@
 		goto(url.pathname + url.search, { keepFocus: true, noScroll: true });
 	}
 
+	const toggled = (list: string[], value: string) =>
+		list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
+
 	function toggleType(value: string) {
-		form.types = form.types.includes(value)
-			? form.types.filter((t) => t !== value)
-			: [...form.types, value];
+		form.types = toggled(form.types, value);
+		// Land filters only make sense with plots: dropping them with the plots keeps a hidden
+		// control from narrowing the list.
+		if (form.types.length > 0 && !form.types.includes('plot')) {
+			form.land = [];
+			form.utilities = [];
+		}
 	}
+
+	// Land purpose and utilities show when plots are in the list (plots chosen, or no type
+	// chosen), and stay while one of them is set so it can be turned off.
+	const plotFilters = $derived(
+		form.types.length === 0 ||
+			form.types.includes('plot') ||
+			form.land.length > 0 ||
+			form.utilities.length > 0
+	);
+
+	// The plot block is closed until asked for, and open from the start (or when a link or a saved
+	// filter sets one) while a land or utility filter is on, so a narrowed list never hides why.
+	const plotCount = $derived((form.land.length > 0 ? 1 : 0) + (form.utilities.length > 0 ? 1 : 0));
+	const opened = parseFilters($page.url.searchParams);
+	let plotOpen = $state(opened.land.length > 0 || opened.utilities.length > 0);
+	$effect(() => {
+		if (plotCount > 0) plotOpen = true;
+	});
+
+	// A stage filter written by hand in the URL ("call,viewed") is not one of the single options:
+	// show it as its own option instead of an empty select.
+	const stageOptions = $derived(
+		form.stage && !STAGE_FILTER_OPTIONS.some((o) => o.value === form.stage)
+			? [
+					...STAGE_FILTER_OPTIONS,
+					{
+						value: form.stage,
+						label: form.stage
+							.split(',')
+							.map((s) => STAGE_FILTER_OPTIONS.find((o) => o.value === s)?.label ?? s)
+							.join(', ')
+					}
+				]
+			: STAGE_FILTER_OPTIONS
+	);
 </script>
 
 <ActionBar position="top">
@@ -165,11 +210,65 @@
 			class="w-full sm:w-40"
 			bind:value={form.maxDistKm}
 		/>
-		<Switch bind:checked={form.showHidden} label="Rodyti paslėptus" class="items-center sm:ml-2" />
-		{#if activeCount > 0}
-			<Button variant="quiet" icon="x" onclick={() => (form = emptyFilters())}>Išvalyti</Button>
-		{/if}
+		<Select
+			aria-label="Filtruoti pagal eigos etapą"
+			class="w-full sm:w-48"
+			placeholder="Eigos etapas"
+			options={stageOptions}
+			bind:value={form.stage}
+		/>
 	</div>
+
+	<!-- What the list leaves out by default or on request: the switches share one line, with the
+	     plot filters (land purpose, utilities) one click away instead of a block of their own. -->
+	<div class="page-container flex flex-wrap items-center gap-x-6 gap-y-2 pb-3">
+		<Switch bind:checked={form.showHidden} label="Rodyti paslėptus" class="items-center" />
+		<Switch bind:checked={form.hideReserved} label="Slėpti rezervuotus" class="items-center" />
+		<Switch bind:checked={form.showRejected} label="Rodyti atmestus" class="items-center" />
+		<div class="flex items-center gap-2 max-sm:w-full max-sm:justify-between sm:ml-auto">
+			{#if plotFilters}
+				<Button
+					variant="quiet"
+					aria-expanded={plotOpen}
+					aria-controls="plot-filters"
+					icon={plotOpen ? 'chevron-down' : 'plus'}
+					onclick={() => (plotOpen = !plotOpen)}
+				>
+					Sklypo savybės{plotCount ? ` (${plotCount})` : ''}
+				</Button>
+			{/if}
+			{#if activeCount > 0}
+				<Button variant="quiet" icon="x" onclick={() => (form = emptyFilters())}>Išvalyti</Button>
+			{/if}
+		</div>
+	</div>
+
+	{#if plotFilters && plotOpen}
+		<div id="plot-filters" class="page-container flex flex-col gap-2 pb-3">
+			<div role="group" aria-label="Žemės paskirtis" class="flex flex-wrap items-center gap-2">
+				<span class="w-28 text-sm text-ink-subtle">Paskirtis</span>
+				{#each LAND_PURPOSES as purpose (purpose.value)}
+					<Chip
+						pressed={form.land.includes(purpose.value)}
+						onclick={() => (form.land = toggled(form.land, purpose.value))}
+					>
+						{purpose.label}
+					</Chip>
+				{/each}
+			</div>
+			<div role="group" aria-label="Komunikacijos" class="flex flex-wrap items-center gap-2">
+				<span class="w-28 text-sm text-ink-subtle">Komunikacijos</span>
+				{#each UTILITIES as utility (utility.value)}
+					<Chip
+						pressed={form.utilities.includes(utility.value)}
+						onclick={() => (form.utilities = toggled(form.utilities, utility.value))}
+					>
+						{utility.label}
+					</Chip>
+				{/each}
+			</div>
+		</div>
+	{/if}
 	{#if homeSet === false}
 		<p class="page-container pb-3 text-xs text-ink-subtle">
 			Atstumo filtras išjungtas: namų taškas nenustatytas.

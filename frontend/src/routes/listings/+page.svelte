@@ -10,10 +10,13 @@
 		type DislikedLocation,
 		type FeedCounts,
 		type FeedListing,
+		type Mark,
 		type SavedFilter,
 		type Settings
 	} from '$lib/api/app';
 	import { errorMessage } from '$lib/api/http';
+	import CompareTray from '$lib/compare/CompareTray.svelte';
+	import ExportCsvButton from '$lib/export/ExportCsvButton.svelte';
 	import { dislikePlace, isInside, toggleFavourite, saveNote } from '$lib/listings/actions';
 	import ListingCard from '$lib/listings/ListingCard.svelte';
 	import NoteDialog from '$lib/listings/NoteDialog.svelte';
@@ -48,6 +51,13 @@
 	const filters = $derived(parseFilters($page.url.searchParams));
 	const queryKey = $derived($page.url.searchParams.toString());
 	const filtersOn = $derived(activeFilterCount(filters) > 0);
+	/** The one query the list, the export and the load all use. */
+	const query = $derived(toFeedQuery(view, sort, pageNumber, filters));
+	/** The triage page reads the same filter parameters; the view and sort are its own. */
+	const triageHref = $derived.by(() => {
+		const params = filtersToParams(filters, new URLSearchParams()).toString();
+		return '/triage' + (params ? `?${params}` : '');
+	});
 
 	// --- What the server said ---
 	let items = $state<FeedListing[]>([]);
@@ -84,9 +94,7 @@
 		}
 		try {
 			await ensureVisit();
-			const data = await getFeed(toFeedQuery(view, sort, pageNumber, filters), {
-				signal: controller.signal
-			});
+			const data = await getFeed(query, { signal: controller.signal });
 			if (mine !== sequence) return;
 			items = data.results;
 			counts = data.counts;
@@ -178,6 +186,27 @@
 		void load(true);
 	}
 
+	/** A stage was saved on a card (or an undo put it back). A property that is now rejected leaves
+	 * the default list at once; a quiet reload then brings the real counts. The same reload runs
+	 * when a stage filter is on (the card may no longer match) and when an undo returns a card the
+	 * list had already dropped. */
+	function onstage(item: FeedListing, mark: Mark) {
+		const rejectedAway = mark.stage === 'rejected' && query.hide_rejected === true;
+		const onScreen = items.some((i) => i.id === item.id);
+		if (rejectedAway) {
+			items = items.filter((i) => i.id !== item.id);
+		} else if (onScreen) {
+			patchItem(item.id, {
+				stage: mark.stage,
+				stage_label: mark.stage_label,
+				viewing_at: mark.viewing_at,
+				remind_at: mark.remind_at,
+				stage_changed_at: mark.stage_changed_at
+			});
+		}
+		if (rejectedAway || !onScreen || filters.stage !== '') void load(true);
+	}
+
 	const ondislike = (item: FeedListing) =>
 		dislikePlace(item, { onhidden: hideInside, onundone: () => void load(true) });
 
@@ -229,7 +258,13 @@
 <PageHeader
 	title="Skelbimai"
 	description={counts && !error ? heading : 'Visi surinkti skelbimai vienoje vietoje.'}
-/>
+>
+	{#snippet actions()}
+		<!-- Both quiet: the list's one real action is on each card (open the original ad). -->
+		<Button variant="quiet" href={triageHref}>Peržiūrėti naujus</Button>
+		<ExportCsvButton {query} disabled={loading || !!error} />
+	{/snippet}
+</PageHeader>
 
 <Toolbar {counts} {savedFilters} {homeSet} />
 
@@ -274,7 +309,7 @@
 		<ul class="flex flex-col gap-3">
 			{#each items as item (item.id)}
 				<li>
-					<ListingCard {item} {tracker} {now} {onfavourite} {onnote} {ondislike} />
+					<ListingCard {item} {tracker} {now} {onfavourite} {onnote} {ondislike} {onstage} />
 				</li>
 			{/each}
 		</ul>
@@ -290,3 +325,6 @@
 </div>
 
 <NoteDialog bind:open={noteOpen} title={noteTarget?.title ?? ''} note={noteTarget?.note ?? ''} onsave={onsaveNote} />
+
+<!-- Last on the page: it pins to the bottom and covers content, never the toolbar above. -->
+<CompareTray />
