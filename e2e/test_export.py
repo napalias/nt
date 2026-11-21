@@ -83,7 +83,9 @@ class PrintSheet(E2ETestCase):
         page = self.page
         expect(page.get_by_text(re.compile(r"125\s000\s€")).first).to_be_visible()
         # The original link is written out as text, not hidden behind a label.
-        expect(page.get_by_text("https://aruodas.e2e.invalid/skelbimas/vilniaus12-a")).to_be_visible()
+        expect(
+            page.get_by_text("https://aruodas.e2e.invalid/skelbimas/vilniaus12-a")
+        ).to_be_visible()
         expect(page.get_by_role("heading", name="Apžiūros pastabos")).to_be_visible()
         expect(page.get_by_role("heading", name="Ką pažiūrėti")).to_be_visible()
         expect(page.get_by_role("button", name="Spausdinti")).to_be_visible()
