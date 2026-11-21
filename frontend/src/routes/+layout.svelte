@@ -35,8 +35,7 @@
 	const primary = [
 		{ href: '/listings', label: 'Skelbimai' },
 		{ href: '/map', label: 'Žemėlapis' },
-		{ href: '/filters', label: 'Filtrai' },
-		{ href: '/duplicates', label: 'Dublikatai' }
+		{ href: '/filters', label: 'Filtrai' }
 	];
 
 	// Secondary: setup and upkeep, kept quiet behind "Daugiau".
@@ -44,6 +43,7 @@
 		{
 			heading: 'Nustatymai ir duomenys',
 			links: [
+				{ href: '/duplicates', label: 'Dublikatai' },
 				{ href: '/locations', label: 'Nemėgstamos vietos' },
 				{ href: '/keywords', label: 'Raktažodžiai' },
 				{ href: '/scans', label: 'Nuskaitymai' },
@@ -104,28 +104,24 @@
 	</a>
 
 	<header class="sticky top-0 z-40 h-header border-b border-line bg-surface">
-		<div class="page-container flex h-full items-center gap-3 sm:gap-6">
+		<div class="page-container flex h-full items-center gap-2 sm:gap-6">
 			<a href="/listings" class="shrink-0 text-base font-semibold tracking-tight text-ink">
 				NT<span class="hidden sm:inline">&nbsp;Paieška</span>
 			</a>
 
-			<!-- Four links no longer fit beside the indicator and menu on a 390 px phone: the nav scrolls sideways there. -->
-			<nav
-				aria-label="Pagrindinė"
-				class="flex h-full min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto [scrollbar-width:none] sm:gap-1 [&::-webkit-scrollbar]:hidden"
-			>
+			<nav aria-label="Pagrindinė" class="flex h-full min-w-0 flex-1 items-stretch gap-0.5 sm:gap-1">
 				{#each primary as link (link.href)}
 					<a
 						href={link.href}
 						aria-current={isActive(link.href) ? 'page' : undefined}
 						class={cx(
-							'relative inline-flex shrink-0 items-center px-2.5 text-sm font-medium transition-colors duration-150 sm:px-3',
+							'relative inline-flex items-center px-1.5 text-[13px] font-medium transition-colors duration-150 sm:px-3 sm:text-sm',
 							isActive(link.href) ? 'text-ink' : 'text-ink-muted hover:text-ink'
 						)}
 					>
 						{link.label}
 						{#if isActive(link.href)}
-							<span class="absolute inset-x-2.5 bottom-0 h-0.5 rounded-full bg-brand-600 sm:inset-x-3"></span>
+							<span class="absolute inset-x-1.5 bottom-0 h-0.5 rounded-full bg-brand-600 sm:inset-x-3"></span>
 						{/if}
 					</a>
 				{/each}

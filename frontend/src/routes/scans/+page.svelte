@@ -4,15 +4,19 @@
 	import { page } from '$app/stores';
 	import {
 		countNeedingAttention,
+		getAttentionItems,
 		getAttentionProblems,
 		getScrapeRuns,
 		getSourceHealth,
+		type AttentionItem,
 		type AttentionProblem,
 		type ScrapeRun,
-		type SourceHealth
+		type SourceHealth,
+		uncoveredProblems
 	} from '$lib/api/scrapes';
 	import { Badge, Button, Card, ErrorNotice, PageHeader, Skeleton, attention } from '$lib/ui';
 	import AttentionSection from '$lib/scans/AttentionSection.svelte';
+	import ClosedItems from '$lib/scans/ClosedItems.svelte';
 	import HealthSection from '$lib/scans/HealthSection.svelte';
 	import HistorySection from '$lib/scans/HistorySection.svelte';
 	import { Loader } from '$lib/scans/loader.svelte';
@@ -22,6 +26,7 @@
 
 	// --- The three sections, each loaded and failing on its own ---
 
+	const items = new Loader<AttentionItem[]>(() => getAttentionItems('open'));
 	const problems = new Loader<AttentionProblem[]>(() => getAttentionProblems());
 	const health = new Loader<SourceHealth[]>(() => getSourceHealth());
 	const history = new Loader<ScrapeRun[]>(() => getScrapeRuns({ spider: spider || undefined, limit }));
@@ -58,7 +63,21 @@
 
 	async function refreshAll(quiet: boolean) {
 		now = new Date();
-		await Promise.all([problems.load(quiet), health.load(quiet), history.load(quiet)]);
+		await Promise.all([
+			items.load(quiet),
+			problems.load(quiet),
+			health.load(quiet),
+			history.load(quiet)
+		]);
+	}
+
+	/** Bumped when a queue item is closed, so the "Sutvarkyta ir atmesta" list reloads. */
+	let closedKey = $state(0);
+
+	/** A queue item was resolved or dismissed: reload everything it touches. */
+	async function itemChanged() {
+		closedKey += 1;
+		await refreshAll(true);
 	}
 
 	async function refreshByHand() {
@@ -71,6 +90,7 @@
 	}
 
 	onMount(() => {
+		items.load();
 		problems.load();
 		health.load();
 		// Every 10 s while a scan is running, otherwise every minute.
@@ -101,10 +121,15 @@
 
 	// The header indicator shows the same count this page is built from.
 	$effect(() => {
-		if (problems.data && health.data) {
-			attention.count = countNeedingAttention(problems.data, health.data);
+		if (items.data && problems.data) {
+			attention.count = countNeedingAttention(items.data, problems.data);
 		}
 	});
+
+	// One list: the open items first (the owner can act), then the scan problems of sources that
+	// have no open item (information only).
+	const uncovered = $derived(uncoveredProblems(items.data ?? [], problems.data ?? []));
+	const attentionRows = $derived((items.data?.length ?? 0) + uncovered.length);
 
 	const sourceOptions = $derived(
 		health.data?.map((r) => ({ value: r.spider, label: r.label })) ??
@@ -141,18 +166,40 @@
 
 <div class="page-container flex flex-col gap-8 pb-12">
 	<!-- 1. Needs attention: only when there is something. -->
-	{#if problems.error !== undefined}
-		<ErrorNotice
-			title="Nepavyko užkrauti sąrašo „Reikia dėmesio“"
-			error={problems.error}
-			onretry={() => problems.load()}
-		/>
-	{:else if problems.data && problems.data.length > 0}
-		<AttentionSection
-			problems={problems.data}
-			{now}
-			runHref={(name, runId) => href({ spider: name, run: runId })}
-		/>
+	{#if items.error !== undefined || problems.error !== undefined || attentionRows > 0}
+		<section aria-labelledby="attention-title">
+			<h2 id="attention-title" class="text-lg font-semibold text-ink">
+				Reikia dėmesio
+				{#if attentionRows > 0}
+					<span class="ml-1 text-base font-normal text-ink-muted tabular-nums">{attentionRows}</span>
+				{/if}
+			</h2>
+			<div class="mt-3 flex flex-col gap-3">
+				{#if items.error !== undefined}
+					<ErrorNotice
+						title="Nepavyko užkrauti laukiančių dalykų"
+						error={items.error}
+						onretry={() => items.load()}
+					/>
+				{/if}
+				{#if problems.error !== undefined}
+					<ErrorNotice
+						title="Nepavyko užkrauti nuskaitymų problemų"
+						error={problems.error}
+						onretry={() => problems.load()}
+					/>
+				{/if}
+			</div>
+			{#if attentionRows > 0}
+				<AttentionSection
+					items={items.data ?? []}
+					problems={uncovered}
+					{now}
+					runHref={(name, runId) => href({ spider: name, run: runId })}
+					onchanged={itemChanged}
+				/>
+			{/if}
+		</section>
 	{/if}
 
 	<!-- 2. Source health. -->
@@ -218,4 +265,7 @@
 			onmore={more}
 		/>
 	{/if}
+
+	<!-- 4. What was closed, read-only. -->
+	<ClosedItems {now} reloadKey={closedKey} />
 </div>
