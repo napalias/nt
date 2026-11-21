@@ -18,13 +18,7 @@
 #                                                         screenshot a page of the private frontend
 #                                                         into .shots/out.png (read the PNG to see it)
 #   bash scripts/wt.sh logs backend|frontend              last lines of a private server's log
-#   bash scripts/wt.sh down                               stop the private servers, free the slot
-#
-# CPU BUDGET. The owner wants the machine cool and quiet: about 20% CPU for everything. So
-# only ONE checkout runs containers at a time (a lock shared by every worktree), and every
-# container has a hard --cpus limit. A command waits up to 9 minutes for the slot, then
-# exits 75: call it again. `up` keeps the slot until `down`, so take your screenshots in one
-# batch and run `down` straight away. A slot held for 15 minutes is taken away.
+#   bash scripts/wt.sh down                               stop the private servers
 #
 # Each checkout gets its own database name (realestate_<slug>), so pytest's test database is
 # test_realestate_<slug> and worktrees never share one. The real `realestate` database is
@@ -34,6 +28,9 @@
 # WT_PIP="rapidfuzz>=3.10 other" installs extra packages for that one run (a dependency added
 # to pyproject.toml that the shared image does not have yet). Never rebuild the shared images
 # from a worktree: other checkouts are using them.
+#
+# WT_CPUS=0.8 caps each container this script starts at that many cores (the machine has 12).
+# Unset means no cap. Set it when the machine must stay cool and quiet.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -44,18 +41,6 @@ host="$(printf %s "$slug" | tr _ -)"
 network="nt_default"
 db_url="postgis://postgres:postgres@postgres:5432/realestate_${slug}"
 
-# Hard limits, in cores (the machine has 12). One slot at a time: the run container, or the
-# two app servers plus a screenshot. With Postgres (0.5, set below) that tops out near 1.7.
-CPUS_RUN="0.8"
-CPUS_APP_BACKEND="0.3"
-CPUS_APP_FRONTEND="0.5"
-CPUS_SHOT="0.4"
-CPUS_POSTGRES="0.5"
-
-lock="$main/.git/wt-slot"
-LOCK_WAIT_S=540
-LOCK_MAX_AGE_S=900
-
 suite="${1:-}"
 [ -n "$suite" ] && shift
 
@@ -64,65 +49,9 @@ if ! docker network inspect "$network" >/dev/null 2>&1; then
   exit 1
 fi
 
-lock_owner() { cat "$lock/owner" 2>/dev/null || true; }
-lock_age() { echo $(($(date +%s) - $(cat "$lock/since" 2>/dev/null || echo 0))); }
-
-evict() {
-  # Take the slot away from a holder that died or overstayed: stop whatever it left running.
-  local owner
-  owner="$(lock_owner)"
-  if [ -n "$owner" ]; then
-    docker rm -f "nt-wt-${owner}-run" "nt-wt-${owner}-backend" "nt-wt-${owner}-frontend" \
-      "nt-wt-${owner}-shot" >/dev/null 2>&1 || true
-  fi
-  rm -rf "$lock"
-}
-
-acquire() {
-  # $1 = "run" (released when this script exits) or "app" (kept until `down`).
-  local waited=0 pid
-  while ! mkdir "$lock" 2>/dev/null; do
-    if [ "$(lock_owner)" = "$host" ] && [ "$(cat "$lock/kind" 2>/dev/null)" = "app" ]; then
-      return 0 # this checkout's own `up` session holds the slot: commands may run inside it
-    fi
-    pid="$(cat "$lock/pid" 2>/dev/null || true)"
-    stale=0
-    if [ "$(cat "$lock/kind" 2>/dev/null)" = "run" ] && [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
-      stale=1
-    elif [ -n "$pid" ] && [ "$(lock_age)" -gt "$LOCK_MAX_AGE_S" ]; then
-      stale=1
-    fi
-    if [ "$stale" = 1 ]; then
-      # Two waiters can both see a dead holder. Stagger them, and evict only if the slot
-      # still belongs to that same holder (not to the other waiter, who got there first).
-      sleep "0.$((RANDOM % 9))"
-      if [ "$(cat "$lock/pid" 2>/dev/null || true)" = "$pid" ]; then evict; fi
-      continue
-    fi
-    if [ "$waited" -ge "$LOCK_WAIT_S" ]; then
-      echo "The CPU slot is busy (held by $(lock_owner)). Nothing ran. Call this again." >&2
-      exit 75
-    fi
-    sleep 4
-    waited=$((waited + 4))
-  done
-  printf %s "$host" >"$lock/owner"
-  printf %s "$1" >"$lock/kind"
-  printf %s "$$" >"$lock/pid"
-  date +%s >"$lock/since"
-  owns_lock=1
-  # Postgres does half the work of a test run; keep it inside the budget too.
-  docker update --cpus "$CPUS_POSTGRES" re_postgres >/dev/null 2>&1 || true
-}
-
-owns_lock=0
-release() {
-  if [ "$owns_lock" = 1 ] && [ "$(lock_owner)" = "$host" ] && [ "$(cat "$lock/kind" 2>/dev/null)" = "run" ]; then
-    docker rm -f "nt-wt-${host}-run" >/dev/null 2>&1 || true
-    rm -rf "$lock"
-  fi
-}
-trap release EXIT
+# Optional CPU cap for every container started here.
+cpus=()
+if [ -n "${WT_CPUS:-}" ]; then cpus=(--cpus "$WT_CPUS"); fi
 
 # Common: the main checkout's .env (its values are never printed), AI keys blanked.
 common=(--network "$network" --env-file "$main/.env"
@@ -136,13 +65,13 @@ with_pip() {
 }
 
 run_backend() {
-  docker run --rm --name "nt-wt-${host}-run" --cpus "$CPUS_RUN" "${common[@]}" \
+  docker run --rm "${cpus[@]}" "${common[@]}" \
     -v "$root/backend:/app" -w /app nt-backend sh -c "$(with_pip)exec \"\$@\"" sh "$@"
 }
 
 run_frontend() {
   # node_modules lives in a per-checkout volume, so installs never collide.
-  docker run --rm --name "nt-wt-${host}-run" --cpus "$CPUS_RUN" -e CI=1 \
+  docker run --rm "${cpus[@]}" -e CI=1 \
     -v "$root/frontend:/app" -v "nt_wt_node_modules_${slug}:/app/node_modules" -w /app node:20-alpine \
     sh -c 'corepack enable >/dev/null 2>&1 && pnpm install --frozen-lockfile --silent && exec "$@"' sh "$@"
 }
@@ -150,19 +79,16 @@ run_frontend() {
 case "$suite" in
   backend)
     [ $# -gt 0 ] || set -- pytest -q --reuse-db
-    acquire run
     run_backend "$@"
     ;;
   scrapers)
     [ $# -gt 0 ] || set -- python -m unittest discover -s tests
-    acquire run
-    docker run --rm --name "nt-wt-${host}-run" --cpus "$CPUS_RUN" "${common[@]}" -e PYTHONPATH=/backend \
+    docker run --rm "${cpus[@]}" "${common[@]}" -e PYTHONPATH=/backend \
       -v "$root/scrapers:/app" -v "$root/backend:/backend" -w /app nt-scraper_worker \
       sh -c "$(with_pip)exec \"\$@\"" sh "$@"
     ;;
   openapi)
     # The API schema straight from Django (no running server), then the generated types.
-    acquire run
     run_backend python -c "
 import json, django
 django.setup()
@@ -174,20 +100,18 @@ print(json.dumps(api.get_openapi_schema()))
     ;;
   frontend)
     [ $# -gt 0 ] || set -- pnpm check
-    acquire run
     run_frontend "$@"
     ;;
   up)
-    acquire app
     db="realestate_${slug}"
     docker exec re_postgres psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='${db}'" \
       | grep -q 1 || docker exec re_postgres psql -U postgres -qc "CREATE DATABASE ${db}"
     docker rm -f "nt-wt-${host}-backend" "nt-wt-${host}-frontend" >/dev/null 2>&1 || true
-    docker run -d --rm --name "nt-wt-${host}-backend" --cpus "$CPUS_APP_BACKEND" "${common[@]}" \
+    docker run -d --rm --name "nt-wt-${host}-backend" "${cpus[@]}" "${common[@]}" \
       -v "$root/backend:/app" -w /app nt-backend \
       sh -c "$(with_pip)python manage.py migrate --noinput && exec python manage.py runserver 0.0.0.0:8000" \
       >/dev/null
-    docker run -d --rm --name "nt-wt-${host}-frontend" --cpus "$CPUS_APP_FRONTEND" --network "$network" \
+    docker run -d --rm --name "nt-wt-${host}-frontend" "${cpus[@]}" --network "$network" \
       -e "API_PROXY_TARGET=http://nt-wt-${host}-backend:8000" \
       -v "$root/frontend:/app" -v "nt_wt_node_modules_${slug}:/app/node_modules" -w /app node:20-alpine \
       sh -c 'corepack enable >/dev/null 2>&1 && pnpm install --frozen-lockfile --silent && exec pnpm dev --host 0.0.0.0' \
@@ -212,20 +136,17 @@ print(json.dumps(api.get_openapi_schema()))
     ;;
   shot)
     mkdir -p "$root/.shots"
-    docker run --rm --name "nt-wt-${host}-shot" --cpus "$CPUS_SHOT" \
-      --network "container:nt-wt-${host}-frontend" -v "$root:/work" -w /work \
-      nt-scraper_worker python scripts/wt_shot.py "$@"
+    docker run --rm "${cpus[@]}" --network "container:nt-wt-${host}-frontend" \
+      -v "$root:/work" -w /work nt-scraper_worker python scripts/wt_shot.py "$@"
     ;;
   logs)
     docker logs --tail "${2:-60}" "nt-wt-${host}-${1:-backend}"
     ;;
   down)
-    docker rm -f "nt-wt-${host}-backend" "nt-wt-${host}-frontend" "nt-wt-${host}-shot" \
-      >/dev/null 2>&1 || true
-    if [ "$(lock_owner)" = "$host" ]; then rm -rf "$lock"; fi
+    docker rm -f "nt-wt-${host}-backend" "nt-wt-${host}-frontend" >/dev/null 2>&1 || true
     ;;
   *)
-    sed -n '2,37p' "$0"
+    sed -n '2,33p' "$0"
     exit 2
     ;;
 esac
