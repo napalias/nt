@@ -152,7 +152,7 @@
 			</p>
 		{/if}
 
-		<div class="flex flex-wrap gap-2">
+		<div class="-ml-4 flex flex-wrap gap-2">
 			<Button variant="quiet" loading={previewing} onclick={openPreview}>Peržiūrėti</Button>
 			<Button variant="quiet" loading={sending} onclick={sendNow}>Siųsti dabar</Button>
 		</div>
