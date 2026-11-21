@@ -1,28 +1,54 @@
-"""Cross-source duplicate detection: the same property advertised on several portals.
+"""Duplicate detection: the same property advertised twice, on several portals or on one.
 
-1. Candidates (cheap, mostly in the database): pairs of active listings from different
-   sources with the same property and listing type, where any of these holds: an equal
-   address key with a street part; both pins precise (exact or street) and within
-   DEDUP_CANDIDATE_RADIUS_M; the same city with price and area (plots: plot size) within
+1. Candidates (cheap, mostly in the database): pairs of active listings with the same
+   property and listing type, from any sources, where any of these holds: an equal address
+   key with a street part; both pins precise (exact or street) and within
+   DEDUP_CANDIDATE_RADIUS_M; the same town (the city, or the address key's settlement when a
+   source gives no city) with price and area (plots: plot size) within
    DEDUP_CANDIDATE_TOLERANCE; a near-identical photo hash. Pairs already in one cluster are
    left out.
 2. Score (fuzzy.py, pure): address, distance, photos, price, area, plot, rooms, year. Hard
    vetoes make a pair "different". At or above DEDUP_AUTO_SAME (with two kinds of evidence,
    one of them a full address or a photo match) it is "same"; at or below
    DEDUP_AUTO_DIFFERENT "different"; in between, the grey band.
-3. Grey band: the existing judge (Jev and Claude through judge.ask), at most
-   DEDUP_MAX_PAIRS_PER_RUN pairs a run. With no ANTHROPIC_API_KEY nothing is asked: the pair
-   is recorded "unsure" and not clustered; the owner can decide it by hand.
-4. Every decision is a DedupPair row: the pair cache and the audit trail. A fuzzy or AI
-   verdict is reused while the pair's content key is unchanged. A manual verdict is final:
-   "different" keeps two ads apart for good, also transitively (two clusters are never
-   merged when that would put a manually separated pair together).
-5. "Same" pairs merge transitively into one ListingCluster (the older cluster survives). An
+3. Two ads of one portal (fuzzy.same_portal_verdict): a portal lists every house of a
+   development, identical in address, price, area and year, so the text cannot tell a
+   repost from a twin house. "Same" needs a "same" score plus at least
+   DEDUP_SAME_SOURCE_MIN_PHOTOS near-identical photos that no third active ad shows, a
+   matching size, and neither ad new construction (renders); the pair must not be ambiguous
+   (below). A veto or a score under DEDUP_SAME_SOURCE_REVIEW_MIN is "different" (both cards
+   stay). Everything between is "unsure" for the owner: such a pair never goes to the judge
+   and is cached while its content holds. At most DEDUP_MAX_SAME_SOURCE_UNSURE_PER_RUN new
+   ones a run, most alike first; the rest are scored again next run. Cross-portal pairs are
+   decided first and alone use the judge's cap.
+4. Grey band (cross-portal pairs): the existing judge (Jev and Claude through judge.ask), at
+   most DEDUP_MAX_PAIRS_PER_RUN pairs a run. With no ANTHROPIC_API_KEY nothing is asked: the
+   pair is recorded "unsure" and not clustered; the owner can decide it by hand.
+5. Every decision is a DedupPair row: the pair cache and the audit trail. A fuzzy or AI
+   verdict is reused while the pair's content key is unchanged. A manual verdict is final
+   and no run rescores it: "same" keeps two ads together, "different" keeps them apart for
+   good, also transitively (two clusters are never merged when that would put a manually
+   separated pair together), "unsure" leaves the pair to the owner. Undo is below.
+6. "Same" pairs merge transitively into one ListingCluster (the older cluster survives). An
    automatic merge is also refused when it would join two listings the scorer vetoes
    (different house numbers, say: an ad without a number cannot chain number 12 and number
-   14 together) or two active ads of one portal. A "same" pair whose ad matches two or more
-   ads of one other portal is ambiguous (a project of identical houses) and goes to the
-   grey band. At the end of a run every cluster's canonical ad is picked again.
+   14 together) or two active ads of one portal, unless that very pair is recorded "same"
+   (by the rule in 3 or by the owner): two ads of one portal joined only through an ad
+   elsewhere are two houses matched to that ad. A "same" pair whose ad matches two or more
+   ads of one portal is ambiguous and goes to the grey band; this counts the ad's own portal
+   too, so an ad matching two of its portal's ads by the scorer is never merged with either
+   (cross-portal ambiguity is unchanged). At the end of a run every cluster's canonical ad
+   is picked again.
+7. Owner verdicts (decide): "same", "different" and "unsure", the undo. Nothing is deleted:
+   the pair row stays and each verdict appends the state it replaced to
+   signals["history"]. "unsure" puts the pair back in the owner's queue as a manual row
+   (no run rescores it, it blocks nothing). Undoing a manual "same" takes out what its merge
+   brought in, recreates a group it merged away, gives the cluster its earlier match back
+   and restores the blocks it lifted; ads added later stay. Undoing a manual "different"
+   lifts the block and puts the ad back into the group it was taken from, unless the owner
+   marked it different from another member too. An ad taken out of a group (of any size) is
+   put back by "same" between that ad and a member: that lifts the blocks its removal
+   recorded against the other members, and only those.
 
 The content key is a digest of both listings' content hashes plus the fields the scorer reads
 that the content hash does not cover: the address key (backfilled later), the pin and its
@@ -338,12 +364,17 @@ def _number(value: Any) -> float | None:
 
 
 def _eligible(a: Listing, b: Listing) -> bool:
-    return (
-        a.pk != b.pk
-        and a.source != b.source
-        and a.property_type == b.property_type
-        and a.listing_type == b.listing_type
-    )
+    """Two ads of one portal are eligible too: they are decided by the stricter rule."""
+    return a.pk != b.pk and a.property_type == b.property_type and a.listing_type == b.listing_type
+
+
+def _town(listing: Listing) -> str:
+    """The folded city, or the settlement of the address key when a source gives no city."""
+    city = fold(listing.city)
+    if city:
+        return city
+    parts = (listing.address_key or "").split("|")
+    return parts[0].strip() if len(parts) == 3 else ""
 
 
 def _size(listing: Listing) -> float | None:
@@ -387,26 +418,22 @@ def _candidate_pairs(
     for listing in listings:
         if listing.location_precision not in PRECISE:
             continue
-        near = (
-            Listing.objects.filter(
-                is_active=True,
-                pk__gt=listing.pk,
-                location_precision__in=PRECISE,
-                property_type=listing.property_type,
-                listing_type=listing.listing_type,
-                location__dwithin=(listing.location, D(m=radius_m)),
-            )
-            .exclude(source=listing.source)
-            .values_list("pk", flat=True)
-        )
+        near = Listing.objects.filter(
+            is_active=True,
+            pk__gt=listing.pk,
+            location_precision__in=PRECISE,
+            property_type=listing.property_type,
+            listing_type=listing.listing_type,
+            location__dwithin=(listing.location, D(m=radius_m)),
+        ).values_list("pk", flat=True)
         for pk in near:
             if pk in by_pk:
                 add(listing, by_pk[pk], "distance")
 
-    # Same city, price and size within the tolerance: a sweep over each city sorted by price.
+    # Same town, price and size within the tolerance: a sweep over each town sorted by price.
     by_city: dict[tuple[str, str, str], list[tuple[float, float, Listing]]] = defaultdict(list)
     for listing in listings:
-        city, price, size = fold(listing.city), _number(listing.price), _size(listing)
+        city, price, size = _town(listing), _number(listing.price), _size(listing)
         if city and price and size:
             by_city[(listing.property_type, listing.listing_type, city)].append(
                 (price, size, listing)
@@ -538,17 +565,19 @@ def _find_conflict(
 ) -> Conflict | None:
     """A pair across the two sides that must not end up in one cluster: one the owner
     separated, and for automatic merges also one the scorer vetoes, or two active ads of one
-    portal (a portal lists a property once: two of its ads in one cluster are two houses of a
-    project matched to the same ad elsewhere)."""
+    portal that were not themselves judged the same (two of its ads joined only through an ad
+    elsewhere are two houses of a project matched to that ad)."""
     everyone = side_a | side_b
-    manual = DedupPair.objects.filter(
-        decided_by=DecidedBy.MANUAL,
-        decision=Decision.DIFFERENT,
+    rows = DedupPair.objects.filter(
+        Q(decided_by=DecidedBy.MANUAL, decision=Decision.DIFFERENT) | Q(decision=Decision.SAME),
         listing_a_id__in=everyone,
         listing_b_id__in=everyone,
-    ).values_list("listing_a_id", "listing_b_id")
-    for x, y in manual:
-        if (x in side_a and y in side_b) or (x in side_b and y in side_a):
+    ).values_list("listing_a_id", "listing_b_id", "decision")
+    judged_same: set[tuple[int, int]] = set()
+    for x, y, decision in rows:
+        if decision == Decision.SAME:
+            judged_same.add((x, y))
+        elif (x in side_a and y in side_b) or (x in side_b and y in side_a):
             return Conflict(x, y, "manual")
     if not check_vetoes:
         return None
@@ -559,8 +588,14 @@ def _find_conflict(
             if {x, y} == set(skip) or x not in listings or y not in listings:
                 continue
             first, second = listings[x], listings[y]
-            if first.source == second.source and first.is_active and second.is_active:
-                return Conflict(min(x, y), max(x, y), "same_source")
+            low, high = min(x, y), max(x, y)
+            if (
+                first.source == second.source
+                and first.is_active
+                and second.is_active
+                and (low, high) not in judged_same
+            ):
+                return Conflict(low, high, "same_source")
             score = fuzzy.score_pair(facts(first), facts(second), t)
             if score.vetoes:
                 return Conflict(min(x, y), max(x, y), score.vetoes[0].code)
@@ -680,8 +715,45 @@ def _ordered(a: Listing, b: Listing) -> tuple[Listing, Listing]:
     return (a, b) if a.pk < b.pk else (b, a)
 
 
-def _record_manual(a: Listing, b: Listing, decision: str) -> DedupPair:
+def _signals(row: DedupPair | None) -> dict[str, Any]:
+    return row.signals if row is not None and isinstance(row.signals, dict) else {}
+
+
+def _ids(value: Any) -> list[int]:
+    """Listing or cluster ids from stored JSON; anything that is not an int is left out."""
+    if not isinstance(value, list):
+        return []
+    return [x for x in value if isinstance(x, int) and not isinstance(x, bool)]
+
+
+def pair_history(row: DedupPair | None) -> list[dict[str, Any]]:
+    """The pair's earlier states, oldest first. Each manual verdict appends the state it
+    replaced: decision, who decided, score, when, and the signals it carried."""
+    history = _signals(row).get("history")
+    return (
+        [entry for entry in history if isinstance(entry, dict)] if isinstance(history, list) else []
+    )
+
+
+def _record_manual(
+    a: Listing, b: Listing, decision: str, extra: dict[str, Any] | None = None
+) -> tuple[DedupPair, DedupPair | None]:
+    """Write the owner's verdict on a pair. The state it replaces goes to the end of the
+    pair's history, so an earlier decision stays readable. Returns (row, the row as it was)."""
     low, high = _ordered(a, b)
+    previous = DedupPair.objects.filter(listing_a=low, listing_b=high).first()
+    history = pair_history(previous)
+    if previous is not None:
+        old = {k: v for k, v in _signals(previous).items() if k != "history"}
+        history.append(
+            {
+                "decision": previous.decision,
+                "decided_by": previous.decided_by,
+                "score": previous.score,
+                "at": previous.updated_at.isoformat(),
+                "signals": old,
+            }
+        )
     photos = build_photo_index([low.pk, high.pk], settings.DEDUP_PHOTO_MAX_HAMMING, 10**9)
     row, _ = DedupPair.objects.update_or_create(
         listing_a=low,
@@ -689,52 +761,261 @@ def _record_manual(a: Listing, b: Listing, decision: str) -> DedupPair:
         defaults={
             "content_key": content_key(low, high, photos.raw),
             "score": None,
-            "signals": {},
+            "signals": {"history": history, **(extra or {})},
             "decision": decision,
             "decided_by": DecidedBy.MANUAL,
         },
     )
-    return row
+    return row, previous
 
 
-def record_manual_verdict(
-    listing: Listing, other: Listing, decision: str
-) -> tuple[DedupPair, ListingCluster | None]:
-    """The owner's verdict on two ads. "same" merges their clusters (ManualConflict when that
-    would join a manually separated pair). "different" unlinks `other` from the cluster they
-    share. Nothing is deleted. Returns the pair row and the affected cluster."""
+def _add_signals(row: DedupPair, **values: Any) -> None:
+    row.signals = {**_signals(row), **values}
+    row.save(update_fields=["signals", "updated_at"])
+
+
+@dataclass
+class VerdictResult:
+    """What an owner verdict did: the pair row, the cluster the caller shows (see decide)
+    and every cluster the verdict changed that still has members."""
+
+    pair: DedupPair
+    cluster: ListingCluster | None
+    clusters: list[ListingCluster] = field(default_factory=list)
+
+
+def decide(listing: Listing, other: Listing, decision: str) -> VerdictResult:
+    """The owner's verdict on two ads, in one transaction. Nothing is deleted.
+
+    "same" merges their clusters (ManualConflict when that would join a manually separated
+    pair; an ad taken out of a group can be put back, see _lift_removals). "different" takes
+    `other` out of the cluster they share. "unsure" is the undo: the pair goes back to the
+    owner's queue and the clusters are put back as the last manual verdict found them, where
+    that is still knowable (see _undo)."""
     if listing.pk == other.pk:
         raise ValueError("A listing cannot be compared with itself")
-    if decision not in (Decision.SAME, Decision.DIFFERENT):
-        raise ValueError(f"Unknown decision {decision!r}")
-
     with transaction.atomic():
-        row = _record_manual(listing, other, decision)
         if decision == Decision.SAME:
-            _, cluster, conflict = file_same(listing, other, _manual_match(), check_vetoes=False)
-            if conflict is not None:
-                raise ManualConflict(conflict)
-            if cluster is not None:
-                repick_canonical(cluster)
-            return row, cluster
+            return _decide_same(listing, other)
+        if decision == Decision.DIFFERENT:
+            return _decide_different(listing, other)
+        if decision == Decision.UNSURE:
+            return _undo(listing, other)
+    raise ValueError(f"Unknown decision {decision!r}")
 
-        shared = [c for c in _clusters_with(listing) if c.listings.filter(pk=other.pk).exists()]
-        for cluster in shared:
-            cluster.listings.remove(other)
-            repick_canonical(cluster)
-        return row, (shared[0] if shared else None)
+
+def _cluster_state(cluster: ListingCluster) -> dict[str, Any]:
+    return {
+        "listings": sorted(_members([cluster])),
+        "match": {
+            "method": cluster.method,
+            "confidence": cluster.confidence,
+            "reasoning": cluster.reasoning,
+            "signals": cluster.signals if isinstance(cluster.signals, dict) else {},
+        },
+    }
+
+
+def _lift_removals(x: Listing, y: Listing) -> list[list[int]]:
+    """Put an ad back into a group it was taken out of. Taking ad R out of group C records
+    R as different from every member, so a later "same" between R and a member would be
+    refused. When the owner says "same" between R itself and an ad of C, those blocks are
+    lifted: they become manual "same" (R is the group's property again) with `lifted_by`.
+    A block the owner made by comparing two ads directly, or one from another group, stays,
+    and the "same" is refused as before. Returns the lifted pairs."""
+    low, high = _ordered(x, y)
+    clusters_of = {x.pk: _clusters_with(x), y.pk: _clusters_with(y)}
+    side = {pk: {pk} | _members(clusters) for pk, clusters in clusters_of.items()}
+    everyone = side[x.pk] | side[y.pk]
+    rows = (
+        DedupPair.objects.filter(
+            decided_by=DecidedBy.MANUAL,
+            decision=Decision.DIFFERENT,
+            listing_a_id__in=everyone,
+            listing_b_id__in=everyone,
+        )
+        .exclude(listing_a=low, listing_b=high)
+        .select_related("listing_a", "listing_b")
+    )
+    lifted = []
+    for row in rows:
+        signals = _signals(row)
+        removed = signals.get("removed")
+        if removed not in (x.pk, y.pk):
+            continue
+        counterpart = y.pk if removed == x.pk else x.pk
+        origin = set(_ids(signals.get("removed_from")))
+        partner = row.listing_b_id if row.listing_a_id == removed else row.listing_a_id
+        group_ids = {c.pk for c in clusters_of[counterpart]}
+        if partner in side[counterpart] and origin & group_ids:
+            _record_manual(
+                row.listing_a, row.listing_b, Decision.SAME, {"lifted_by": [low.pk, high.pk]}
+            )
+            lifted.append([row.listing_a_id, row.listing_b_id])
+    return lifted
+
+
+def _decide_same(x: Listing, y: Listing) -> VerdictResult:
+    lifted = _lift_removals(x, y)
+    before = {c.pk: _cluster_state(c) for c in _clusters_with(x, y)}
+    row, _ = _record_manual(x, y, Decision.SAME)
+    outcome, cluster, conflict = file_same(x, y, _manual_match(), check_vetoes=False)
+    if conflict is not None:
+        raise ManualConflict(conflict)  # the transaction rolls back, lifted blocks too
+    merge: dict[str, Any] = {"outcome": outcome}
+    if cluster is not None:
+        repick_canonical(cluster)
+        kept = before.get(cluster.pk)
+        gone = set(before) - set(
+            ListingCluster.objects.filter(pk__in=before).values_list("pk", flat=True)
+        )
+        groups = [before[pk] for pk in sorted(gone)]
+        in_groups = {pk for group in groups for pk in group["listings"]}
+        kept_ids = set(kept["listings"]) if kept else set()
+        merge.update(
+            cluster_id=cluster.pk,
+            before=sorted(kept_ids),
+            match=kept["match"] if kept else None,
+            groups=groups,
+            added=sorted(_members([cluster]) - kept_ids - in_groups),
+            lifted=lifted,
+        )
+    _add_signals(row, merge=merge)
+    return VerdictResult(row, cluster, [cluster] if cluster is not None else [])
+
+
+def _decide_different(listing: Listing, other: Listing) -> VerdictResult:
+    row, _ = _record_manual(listing, other, Decision.DIFFERENT)
+    shared = [c for c in _clusters_with(listing) if c.listings.filter(pk=other.pk).exists()]
+    for cluster in shared:
+        cluster.listings.remove(other)
+        repick_canonical(cluster)
+    if shared:
+        _add_signals(row, removed_from=[c.pk for c in shared], removed=other.pk)
+    return VerdictResult(row, shared[0] if shared else None, shared)
+
+
+def _undo(x: Listing, y: Listing) -> VerdictResult:
+    """The pair back to "unsure", decided by the owner: no run rescores it or sends it to the
+    judge, and it blocks nothing. If it held a manual verdict, the clusters are put back:
+    undoing "same" takes out what that merge brought in (a merged-away group becomes a group
+    again, the cluster gets its earlier match back, blocks it lifted are restored); undoing
+    "different" puts the ad back into the group it was taken from, unless the owner marked
+    it different from another member too. signals["undo"]["regrouped"] says what happened:
+    "restored", "nothing" (no manual verdict to undo), "already_split", "cluster_gone",
+    "blocked" or "elsewhere" (the ad is in another group now)."""
+    row, previous = _record_manual(x, y, Decision.UNSURE)
+    low, high = _ordered(x, y)
+    regrouped, touched = "nothing", []
+    old = _signals(previous)
+    if previous is not None and previous.decided_by == DecidedBy.MANUAL:
+        if previous.decision == Decision.SAME and isinstance(old.get("merge"), dict):
+            regrouped, touched = _unmerge(old["merge"], low.pk, high.pk)
+        elif previous.decision == Decision.DIFFERENT and old.get("removed_from"):
+            regrouped, touched = _rejoin(old, low, high)
+    _add_signals(
+        row, undo={"from": previous.decision if previous else None, "regrouped": regrouped}
+    )
+    live = [c for c in touched if c.listings.exists()]
+    cluster = live[0] if live else next(iter(_clusters_with(x)), None)
+    return VerdictResult(row, cluster, live)
+
+
+def _restore_match(cluster: ListingCluster, match: Any) -> None:
+    if not isinstance(match, dict):
+        return
+    method = match.get("method")
+    cluster.method = method if method in ListingCluster.Method.values else cluster.method
+    confidence = match.get("confidence")
+    if isinstance(confidence, int | float):
+        cluster.confidence = float(confidence)
+    cluster.reasoning = str(match.get("reasoning", cluster.reasoning))
+    signals = match.get("signals")
+    cluster.signals = signals if isinstance(signals, dict) else {}
+
+
+def _unmerge(merge: dict[str, Any], a_pk: int, b_pk: int) -> tuple[str, list[ListingCluster]]:
+    keep = ListingCluster.objects.filter(pk=merge.get("cluster_id")).first()
+    if keep is None:
+        return "cluster_gone", []
+    current = _members([keep])
+    if not {a_pk, b_pk} <= current:
+        return "already_split", [keep]
+    before = set(_ids(merge.get("before")))
+    touched = [keep]
+    for group in merge.get("groups") or []:
+        if not isinstance(group, dict):
+            continue
+        ids = [pk for pk in _ids(group.get("listings")) if pk in current and pk not in before]
+        if len(ids) >= 2:
+            again = ListingCluster(
+                confidence=0.0, reasoning="", method=ListingCluster.Method.MANUAL
+            )
+            _restore_match(again, group.get("match"))
+            again.save()
+            again.listings.add(*ids)
+            touched.append(again)
+        if ids:
+            keep.listings.remove(*ids)
+            current -= set(ids)
+    loose = [pk for pk in _ids(merge.get("added")) if pk in current and pk not in before]
+    if loose:
+        keep.listings.remove(*loose)
+    if before and keep.method == ListingCluster.Method.MANUAL:
+        _restore_match(keep, merge.get("match"))
+        keep.save()
+    for pair in merge.get("lifted") or []:
+        _block_again(pair)
+    for cluster in touched:
+        repick_canonical(cluster)
+    return "restored", touched
+
+
+def _block_again(pair: Any) -> None:
+    """Undo of a lifted removal block: the pair is "different" again, as the removal left it."""
+    ids = _ids(pair)
+    if len(ids) != 2:
+        return
+    row = DedupPair.objects.filter(listing_a_id=min(ids), listing_b_id=max(ids)).first()
+    if row is None or row.decided_by != DecidedBy.MANUAL or row.decision != Decision.SAME:
+        return  # the owner decided it again since
+    history = pair_history(row)
+    removal = history[-1].get("signals", {}) if history else {}
+    extra = {k: removal[k] for k in ("removed_from", "removed") if k in removal}
+    _record_manual(row.listing_a, row.listing_b, Decision.DIFFERENT, extra)
+
+
+def _rejoin(old: dict[str, Any], low: Listing, high: Listing) -> tuple[str, list[ListingCluster]]:
+    removed = old.get("removed")
+    if removed not in (low.pk, high.pk):
+        return "nothing", []
+    ad, counterpart = (low, high) if removed == low.pk else (high, low)
+    if _clusters_with(ad):
+        return "elsewhere", []
+    for cluster in ListingCluster.objects.filter(pk__in=_ids(old.get("removed_from"))):
+        members = _members([cluster])
+        if counterpart.pk not in members:
+            continue
+        if _find_conflict({ad.pk}, members, False, (low.pk, high.pk)) is not None:
+            return "blocked", [cluster]
+        cluster.listings.add(ad)
+        repick_canonical(cluster)
+        return "restored", [cluster]
+    return "cluster_gone", []
 
 
 def remove_from_cluster(cluster: ListingCluster, listing: Listing) -> ListingCluster:
     """Take `listing` out of `cluster`: it is recorded as a different property from every
-    other member, so no later run puts it back. The cluster itself stays."""
+    other member, so no later run puts it back. The cluster itself stays. Each of those rows
+    remembers the removal, so a "same" between `listing` and a member puts it back."""
     members = list(cluster.listings.all())
     if listing not in members:
         raise ValueError(f"Listing {listing.pk} is not in cluster {cluster.pk}")
+    removal = {"removed_from": [cluster.pk], "removed": listing.pk}
     with transaction.atomic():
         for member in members:
             if member.pk != listing.pk:
-                _record_manual(listing, member, Decision.DIFFERENT)
+                _record_manual(listing, member, Decision.DIFFERENT, removal)
         cluster.listings.remove(listing)
         repick_canonical(cluster)
     return cluster
@@ -761,6 +1042,12 @@ class DedupReport:
     blocked: int = 0
     ambiguous: int = 0
     common_photos: int = 0
+    # Two ads of one portal: candidates scored this run, merged, sent to the owner, and new
+    # owner-queue pairs left for the next run by DEDUP_MAX_SAME_SOURCE_UNSURE_PER_RUN.
+    same_source_scored: int = 0
+    same_source_same: int = 0
+    same_source_unsure: int = 0
+    same_source_deferred: int = 0
     ai_available: bool = False
     created_cluster_ids: list[int] = field(default_factory=list)
 
@@ -834,11 +1121,36 @@ def _cached_match(row: DedupPair) -> Match:
     return Match(method, confidence, str(signals.get("reasoning", "")), signals)
 
 
+def _same_source_signal(row: DedupPair) -> bool:
+    return isinstance(row.signals, dict) and isinstance(row.signals.get("same_source"), dict)
+
+
 def _is_final(row: DedupPair) -> bool:
-    """A cached verdict to reuse. A fuzzy "unsure" is a pair waiting for the judge."""
-    return row.decided_by == DecidedBy.AI or (
-        row.decided_by == DecidedBy.FUZZY and row.decision != Decision.UNSURE
-    )
+    """A cached verdict to reuse. A cross-portal fuzzy "unsure" is a pair waiting for the
+    judge; a one-portal one waits for the owner and is final while its content holds."""
+    if row.decided_by == DecidedBy.AI:
+        return True
+    if row.decided_by != DecidedBy.FUZZY:
+        return False
+    return row.decision != Decision.UNSURE or _same_source_signal(row)
+
+
+def _photo_partners(photos: PhotoIndex) -> dict[int, set[int]]:
+    """Listing id -> the other listings showing one of its (usable) photos."""
+    partners: dict[int, set[int]] = defaultdict(set)
+    for x, y in photos.pairs:
+        partners[x].add(y)
+        partners[y].add(x)
+    return partners
+
+
+def _scoring_order(item: tuple[Listing, Listing, str, list[str], fuzzy.PairScore]) -> tuple:
+    """Cross-portal pairs first, in pk order (they use the judge's cap); then one-portal
+    pairs, most alike first (they fill the owner's queue up to its cap)."""
+    a, b, _, _, score = item
+    if a.source != b.source:
+        return (0, 0.0, a.pk, b.pk)
+    return (1, -score.score, a.pk, b.pk)
 
 
 def run_dedup(radius_m: float | None = None, *, rescore: bool = False) -> DedupReport:
@@ -905,9 +1217,11 @@ def run_dedup(radius_m: float | None = None, *, rescore: bool = False) -> DedupR
 
     ambiguous = _ambiguous([(a, b) for a, b, _, _, score in scored if score.verdict == "same"])
     report.ambiguous = len(ambiguous)
+    partners = _photo_partners(photos)
+    owner_cap = settings.DEDUP_MAX_SAME_SOURCE_UNSURE_PER_RUN
 
     # Pass 2: decide, ask the judge for the grey band, cluster.
-    for a, b, key, reasons, score in scored:
+    for a, b, key, reasons, score in sorted(scored, key=_scoring_order):
         signals = {**score.as_dict(), "candidate": reasons}
         verdict_kind = score.verdict
         if verdict_kind == "same" and (a.pk, b.pk) in ambiguous:
@@ -915,6 +1229,42 @@ def run_dedup(radius_m: float | None = None, *, rescore: bool = False) -> DedupR
             signals["ambiguous"] = True  # several ads of one portal match the same ad
         # The row always carries the fuzzy score; an AI confidence goes into signals["ai"].
         save = partial(_save_pair, a, b, key, score=score.score, signals=signals)
+
+        if a.source == b.source:
+            # One portal: never the judge. Photos merge; what looks alike waits for the owner.
+            report.same_source_scored += 1
+            shared = bool((partners[a.pk] | partners[b.pk]) - {a.pk, b.pk})
+            portal = fuzzy.same_portal_verdict(
+                score,
+                facts(a, photos),
+                facts(b, photos),
+                min_photos=settings.DEDUP_SAME_SOURCE_MIN_PHOTOS,
+                review_min=settings.DEDUP_SAME_SOURCE_REVIEW_MIN,
+                shared_elsewhere=shared,
+            )
+            if portal.verdict == "same" and (a.pk, b.pk) in ambiguous:
+                portal = fuzzy.PortalVerdict("grey", "ambiguous", portal.score)
+            signals["same_source"] = {
+                "strong": portal.verdict == "same",
+                "reason": portal.reason,
+                "label": portal.label,
+            }
+            if portal.verdict == "same":
+                reasoning = signals["reasoning"] = f"{portal.label}. {score.summary_lt()}"
+                save(Decision.SAME)
+                report.same += 1
+                report.same_source_same += 1
+                file(a, b, Match(ListingCluster.Method.FUZZY, score.score, reasoning, signals))
+            elif portal.verdict == "different":
+                save(Decision.DIFFERENT)
+                report.different += 1
+            elif report.same_source_unsure >= owner_cap:
+                report.same_source_deferred += 1  # scored again next run
+            else:
+                save(Decision.UNSURE)
+                report.unsure += 1
+                report.same_source_unsure += 1
+            continue
 
         if verdict_kind == "same":
             signals["reasoning"] = score.summary_lt()

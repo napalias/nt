@@ -198,6 +198,7 @@ class ListingFacts:
     precision: str = ""  # Listing.LocationPrecision: "exact", "street", "city" or ""
     photo_hashes: tuple[int, ...] = field(default=())
     cadastral: str = ""  # normalise_cadastral(): "plot:..." or "unique:..."
+    new_construction: bool = False  # a new build's photos are often the project's renders
 
     @property
     def precise(self) -> bool:
@@ -227,6 +228,7 @@ class ListingFacts:
             precision=getattr(listing, "location_precision", "") or "",
             photo_hashes=tuple(photo_hashes),
             cadastral=normalise_cadastral(getattr(listing, "cadastral_number", "")),
+            new_construction=bool(getattr(listing, "is_new_construction", False)),
         )
 
 
@@ -655,3 +657,74 @@ def score_pair(a: ListingFacts, b: ListingFacts, t: Thresholds | None = None) ->
     else:
         verdict = "grey"
     return PairScore(score, verdict, signals, evidence=evidence, anchored=anchored)
+
+
+# --- Two ads of one portal ---
+
+SAME_PORTAL_LABELS = {
+    "photos": "Sutampa bent dvi nuotraukos ir plotas",
+    "veto": "Aiškiai skirtingi objektai",
+    "low_score": "Per mažai panašūs",
+    "no_photos": "To paties portalo skelbimai be sutampančių nuotraukų: sprendžia savininkas",
+    "photos_elsewhere": "Tos pačios nuotraukos yra ir kitame skelbime: galimas projektas",
+    "new_construction": "Nauja statyba: nuotraukos gali būti projekto vizualizacijos",
+    "size": "Plotas nesutampa arba nenurodytas",
+    "not_same": "Palyginimas neįsitikino",
+    "ambiguous": "Skelbimas panašus į kelis to paties portalo skelbimus",
+}
+
+
+@dataclass(frozen=True)
+class PortalVerdict:
+    """The verdict on two ads of one portal, with its reason code (SAME_PORTAL_LABELS)."""
+
+    verdict: Verdict
+    reason: str
+    score: float
+
+    @property
+    def label(self) -> str:
+        return SAME_PORTAL_LABELS[self.reason]
+
+
+def _photo_matches(score: PairScore) -> int:
+    photo = next((s for s in score.signals if s.kind == "photo"), None)
+    return int(photo.detail.get("matches", 0)) if photo is not None else 0
+
+
+def same_portal_verdict(
+    score: PairScore,
+    a: ListingFacts,
+    b: ListingFacts,
+    *,
+    min_photos: int,
+    review_min: float,
+    shared_elsewhere: bool,
+) -> PortalVerdict:
+    """Decide two ads of one portal from their cross-portal score, more strictly.
+
+    A portal can list one property twice (two brokers), but it also lists every house of a
+    development: same address without a number, same price, area and year, often one plot
+    number. Nothing in the text tells those apart, so "same" needs, on top of a "same" score:
+    at least `min_photos` near-identical photos, no third active ad showing them
+    (`shared_elsewhere`: a project or an agency's stock), neither ad new construction
+    (renders), and a matching size (plots: plot size). A veto or a score under `review_min` is
+    "different": both cards stay, as before. Everything else is "grey", for the owner."""
+    if score.verdict == "different":
+        return PortalVerdict("different", "veto" if score.vetoes else "low_score", score.score)
+    if score.score < review_min:
+        return PortalVerdict("different", "low_score", score.score)
+    size_kind = "plot" if "plot" in (a.property_type, b.property_type) else "area"
+    if _photo_matches(score) < min_photos:
+        reason = "no_photos"
+    elif shared_elsewhere:
+        reason = "photos_elsewhere"
+    elif a.new_construction or b.new_construction:
+        reason = "new_construction"
+    elif size_kind not in score.evidence:
+        reason = "size"
+    elif score.verdict != "same":
+        reason = "not_same"
+    else:
+        return PortalVerdict("same", "photos", score.score)
+    return PortalVerdict("grey", reason, score.score)

@@ -124,11 +124,12 @@ class ListingCluster(models.Model):
 class DedupPair(models.Model):
     """The verdict on one pair of listings: same property, different, or unsure.
 
-    The pair cache and the audit trail of cross-source matching (apps/classifier/dedup.py).
+    The pair cache and the audit trail of duplicate matching (apps/classifier/dedup.py).
     `listing_a` is always the lower primary key. A fuzzy or AI verdict is stale once
     `content_key` (a digest of both content hashes when it was judged) no longer matches the
-    listings, and the pair is judged again. A manual verdict is the owner's and is final:
-    "different" keeps two ads apart for good, "same" keeps them together."""
+    listings, and the pair is judged again. A manual verdict is the owner's and no run
+    changes it: "different" keeps two ads apart, "same" keeps them together, "unsure" leaves
+    the pair to the owner. Earlier states are kept in signals["history"]."""
 
     class Decision(models.TextChoices):
         SAME = "same", "Tas pats objektas"

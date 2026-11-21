@@ -554,9 +554,11 @@ export interface paths {
         put?: never;
         /**
          * Submit Dedup Verdict
-         * @description The owner's verdict on two ads. "same" merges their clusters; "different" takes
-         *     `listing_b` out of the cluster they share and keeps them apart for good. 409 when "same"
-         *     would join two ads already marked different.
+         * @description The owner's verdict on two ads. "same" merges their clusters (an ad taken out of a
+         *     group is put back by "same" with one of its members); "different" takes `listing_b` out
+         *     of the cluster they share and keeps them apart for good; "unsure" undoes the last
+         *     verdict (dedup.decide). 409 when "same" would join two ads the owner marked different.
+         *     One endpoint for every owner verdict: the page sends at once and undoes with "unsure".
          */
         post: operations["apps_classifier_api_submit_dedup_verdict"];
         delete?: never;
@@ -1908,6 +1910,10 @@ export interface components {
             plot_area_ares: number | null;
             /** Rooms */
             rooms: number | null;
+            /** Year Built */
+            year_built: number | null;
+            /** Photo Url */
+            photo_url: string | null;
             /** Address Raw */
             address_raw: string;
             /** City */
@@ -1963,6 +1969,8 @@ export interface components {
             signals: {
                 [key: string]: unknown;
             };
+            /** History */
+            history: components["schemas"]["PairHistoryOut"][];
             /** Updated At */
             updated_at: string;
         };
@@ -1984,6 +1992,10 @@ export interface components {
             plot_area_ares: number | null;
             /** Rooms */
             rooms: number | null;
+            /** Year Built */
+            year_built: number | null;
+            /** Photo Url */
+            photo_url: string | null;
             /** Address Raw */
             address_raw: string;
             /** City */
@@ -1991,10 +2003,26 @@ export interface components {
             /** Is Active */
             is_active: boolean;
         };
+        /**
+         * PairHistoryOut
+         * @description One earlier state of a pair: what it was before a manual verdict replaced it.
+         */
+        PairHistoryOut: {
+            /** Decision */
+            decision: string;
+            /** Decided By */
+            decided_by: string;
+            /** Score */
+            score: number | null;
+            /** At */
+            at: string;
+        };
         /** VerdictOut */
         VerdictOut: {
             pair: components["schemas"]["DedupPairOut"];
             cluster: components["schemas"]["ClusterOut"] | null;
+            /** Clusters */
+            clusters: components["schemas"]["ClusterOut"][];
         };
         /** VerdictIn */
         VerdictIn: {
@@ -2006,7 +2034,7 @@ export interface components {
              * Decision
              * @enum {string}
              */
-            decision: "same" | "different";
+            decision: "same" | "different" | "unsure";
         };
         /** BboxParams */
         BboxParams: {
