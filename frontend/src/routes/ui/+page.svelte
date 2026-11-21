@@ -33,6 +33,9 @@
 		toast
 	} from '$lib/ui';
 	import { iconNames } from '$lib/ui/Icon.svelte';
+	import CompareToggle from '$lib/compare/CompareToggle.svelte';
+	import CompareTray from '$lib/compare/CompareTray.svelte';
+	import { CompareSelection } from '$lib/compare/store.svelte';
 	import type { BadgeTone } from '$lib/ui';
 
 	const neutral = ['50', '100', '200', '300', '400', '500', '600', '700', '800', '900'];
@@ -113,6 +116,9 @@
 	}
 
 	let tags = $state(['miško', 'sodyba']);
+
+	// Its own selection, so the demo never touches the owner's real one.
+	const demoCompare = new CompareSelection('nt.compare.ui-demo');
 
 	const now = new Date();
 	const ago = (ms: number) => new Date(now.getTime() - ms);
@@ -388,6 +394,29 @@
 				<dd>{[1, 2, 10, 11, 21, 32].map((n) => `${n} ${plural(n, 'skelbimas', 'skelbimai', 'skelbimų')}`).join(' · ')}</dd>
 				<dt class="text-ink-muted">missing value</dt><dd>“{formatPrice(null)}” “{formatPlot(undefined)}”</dd>
 			</dl>
+		</Card>
+	</section>
+
+	<!-- Compare -->
+	<section class="flex flex-col gap-4" aria-labelledby="compare">
+		<h2 id="compare" class="text-lg font-semibold">Palyginimas</h2>
+		<Card class="flex flex-col gap-4">
+			<p class="text-sm text-ink-muted">
+				CompareToggle (penki skelbimai, daugiausia keturi pasirenkami) ir CompareTray, kuris atsiranda
+				pasirinkus bent vieną. Pavyzdys turi savo pasirinkimą, tikrojo neliečia.
+			</p>
+			<div class="flex flex-wrap items-center gap-2">
+				{#each [101, 102, 103, 104, 105] as id (id)}
+					<CompareToggle listingId={id} selection={demoCompare} />
+				{/each}
+			</div>
+			<div>
+				<p class="mb-2 text-sm font-medium">CompareTray (prisegta apačioje; čia mažame lange)</p>
+				<div class="h-40 overflow-auto rounded-control border border-line">
+					<p class="h-56 p-3 text-sm text-ink-subtle">Puslapio turinys, po juo prisegta juosta.</p>
+					<CompareTray selection={demoCompare} />
+				</div>
+			</div>
 		</Card>
 	</section>
 
