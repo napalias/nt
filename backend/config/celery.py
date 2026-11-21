@@ -47,6 +47,12 @@ OTHER_ENTRIES = {
         "task": "apps.classifier.tasks.cluster_listings",
         "schedule": crontab(hour=10, minute=0),
     },
+    # Photo hashes for dedup: small batches a few times a day, ahead of the 10:00 dedup run.
+    "hash-listing-photos": {
+        "task": "apps.classifier.tasks.hash_listing_photos",
+        "schedule": crontab(hour="8,14,20", minute=20),
+        "kwargs": {"limit": 15},
+    },
     "check-listing-validity": {
         "task": "apps.listings.tasks.check_listing_validity",
         "schedule": crontab(hour=11, minute=0),
