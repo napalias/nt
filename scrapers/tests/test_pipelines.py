@@ -142,6 +142,10 @@ class ContentHashTest(unittest.TestCase):
     def test_description_change_changes_hash(self):
         self.assertNotEqual(self._hash(), self._hash(description="Visai kitas tekstas"))
 
+    def test_plot_size_change_changes_hash(self):
+        # A plot is described by its size: a resized plot must be written again.
+        self.assertNotEqual(self._hash(plot_area_ares="8 a"), self._hash(plot_area_ares="12 a"))
+
     def test_scraped_at_does_not_change_hash(self):
         self.assertEqual(self._hash(), self._hash(scraped_at="2026-11-16T10:00:00+00:00"))
 
