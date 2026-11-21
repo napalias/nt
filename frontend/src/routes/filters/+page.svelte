@@ -168,6 +168,7 @@
 											{:else}
 												<span class="text-ink-subtle">Ne suvestinėje</span>
 											{/if}
+											{#if f.instant_alert}<Badge>Pranešimas iškart</Badge>{/if}
 										</p>
 									</div>
 									<div class="grid shrink-0 grid-cols-2 gap-2 sm:flex sm:items-center">

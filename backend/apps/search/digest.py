@@ -11,6 +11,12 @@ looks back `DIGEST_FIRST_RUN_HOURS`):
   are the owner's favourites. A favourite in a disliked area stays out.
 - One entry per property (`one_per_property`), with every source link (`sources_for`). Ads the
   owner excluded are left out. The owner's private notes are never read.
+- A new ad that an instant alert already announced (apps/search/alerts.py) stays in the digest,
+  marked "jau pranešta iškart": the digest stays a complete summary of the day, and the mark
+  tells the owner he has seen it. It counts as new like any other.
+- On top, a "Priminimai" section (apps/search/reminders.py): reminders that are due and
+  viewings today and tomorrow. It is not "sent once": it reads the marks as they are, and a
+  digest that has only reminders is still sent.
 
 Never twice: a `DigestItem` is written for each ad of a digest that a channel really delivered,
 in the same step as that digest's `DigestLog` row. A new ad is sent once per channel (any
@@ -41,8 +47,9 @@ from django.utils import timezone
 from apps.listings import channels as channels_module
 from apps.listings.models import Listing
 from apps.personal.queries import one_per_property, sources_for, visible
+from apps.search import reminders as reminders_module
 from apps.search.filters import apply_saved_search
-from apps.search.models import DigestItem, DigestLog, SavedSearch
+from apps.search.models import DigestItem, DigestLog, InstantAlert, SavedSearch
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +75,7 @@ class Entry:
     is_favourite: bool = False
     sources: list[Listing] = field(default_factory=list)
     old_price: Decimal | None = None  # the price before a cut made inside the window
+    announced: bool = False  # a new ad that an instant alert already sent
 
     @property
     def matched_by(self) -> list[str]:
@@ -85,13 +93,15 @@ class ChannelDigest:
     new_total: int  # counts before the cap
     drop_total: int
     more: int  # ads cut by the cap
+    reminders: list[reminders_module.Reminder] = field(default_factory=list)
     subject: str = ""
     text: str = ""
     html: str = ""
 
     @property
     def is_empty(self) -> bool:
-        return not self.entries
+        """Nothing to say: no ad and no reminder. A digest of reminders alone is sent."""
+        return not self.entries and not self.reminders
 
 
 @dataclass
@@ -111,13 +121,15 @@ def _plural(n: int, one: str, few: str, many: str) -> str:
     return many
 
 
-def summary_line(new: int, drops: int) -> str:
-    """ "3 nauji, 1 atpigęs"."""
+def summary_line(new: int, drops: int, reminders: int = 0) -> str:
+    """ "3 nauji, 1 atpigęs, 2 priminimai"."""
     parts = []
     if new:
         parts.append(f"{new} {_plural(new, 'naujas', 'nauji', 'naujų')}")
     if drops:
         parts.append(f"{drops} {_plural(drops, 'atpigęs', 'atpigę', 'atpigusių')}")
+    if reminders:
+        parts.append(f"{reminders} {_plural(reminders, 'priminimas', 'priminimai', 'priminimų')}")
     return ", ".join(parts)
 
 
@@ -156,12 +168,16 @@ def _hit_labels(hits: object) -> list[str]:
 
 
 def app_link(listing: Listing) -> str:
-    return f"{settings.APP_BASE_URL.rstrip('/')}/listings?ad={listing.pk}"
+    """The app's ad page (/listings/<id>). It was once `/listings?ad=<id>`, which the list page
+    never read, so the link opened the plain list."""
+    return f"{settings.APP_BASE_URL.rstrip('/')}/listings/{listing.pk}"
 
 
 def _entry_lines(number: int, entry: Entry) -> list[str]:
     listing = entry.listing
     tag = "NAUJAS" if entry.reason == NEW else "ATPIGO"
+    if entry.announced:
+        tag += " (jau pranešta iškart)"
     lines = [f"{number}. {tag} · {(listing.title or 'Be pavadinimo').strip()[:140]}"]
 
     facts = []
@@ -197,11 +213,20 @@ def _entry_lines(number: int, entry: Entry) -> list[str]:
 
 def render(digest: ChannelDigest, now: datetime) -> None:
     """Fill in subject, text and html of `digest` from its entries."""
-    summary = summary_line(digest.new_total, digest.drop_total)
+    summary = summary_line(digest.new_total, digest.drop_total, len(digest.reminders))
     digest.subject = f"NT suvestinė {timezone.localtime(now):%Y-%m-%d}: {summary}"
 
     text_lines = [summary, ""]
     html_blocks = [f"<h2>{html_lib.escape(summary)}</h2>"]
+    if digest.reminders:
+        section = reminders_module.section_lines(digest.reminders, now)
+        text_lines += section + [""]
+        heading, *rest = section
+        html_blocks.append(
+            f"<h3>{html_lib.escape(heading.capitalize())}</h3><p>"
+            + "<br>".join(_linkify(row) for row in rest)
+            + "</p>"
+        )
     for number, entry in enumerate(digest.entries, start=1):
         lines = _entry_lines(number, entry)
         text_lines += lines + [""]
@@ -326,6 +351,13 @@ def _select(channel: str, now: datetime) -> tuple[datetime, list[Entry]]:
         else:
             sent_drop.add((listing_id, price))
 
+    # Rows with empty `channels` were only counted in a flood message, not listed in it.
+    alerted = set(
+        InstantAlert.objects.filter(listing_id__in=member_ids)
+        .exclude(channels=[])
+        .values_list("listing_id", flat=True)
+    )
+
     entries: list[Entry] = []
     for listing in listings:
         members = sources[listing.pk]
@@ -347,6 +379,7 @@ def _select(channel: str, now: datetime) -> tuple[datetime, list[Entry]]:
                 is_favourite=reason == PRICE_DROP and listing.pk in favourite_ids,
                 sources=members,
                 old_price=listing.previous_price if _cut_in_window(listing, since) else None,
+                announced=reason == NEW and any(m.pk in alerted for m in members),
             )
         )
 
@@ -365,6 +398,7 @@ def build_digest(now: datetime | None = None, channels: Iterable[str] | None = N
     now = now or timezone.now()
     names = list(channels) if channels is not None else channels_module.configured_channels()
     names = names or [channels_module.EMAIL]
+    due_reminders = reminders_module.due(now)  # the same for every channel
     result: dict[str, ChannelDigest] = {}
     for name in names:
         since, entries = _select(name, now)
@@ -379,8 +413,9 @@ def build_digest(now: datetime | None = None, channels: Iterable[str] | None = N
             new_total=new_total,
             drop_total=drop_total,
             more=len(entries) - len(shown),
+            reminders=list(due_reminders),
         )
-        if shown:
+        if not digest.is_empty:
             render(digest, now)
         result[name] = digest
     return Digest(now=now, channels=result)
@@ -448,6 +483,7 @@ def _channel_result(digest: ChannelDigest, status: str, error: str = "") -> dict
         "price_drops": digest.drop_total,
         "listed": len(digest.entries),
         "more": digest.more,
+        "reminders": len(digest.reminders),
         "error": channels_module.scrub(error),
     }
 
@@ -501,6 +537,7 @@ def send_digest(now: datetime | None = None, *, dry_run: bool = False, force: bo
                     "price_drops": 0,
                     "listed": 0,
                     "more": 0,
+                    "reminders": 0,
                     "error": "",
                 }
             else:

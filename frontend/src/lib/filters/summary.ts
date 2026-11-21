@@ -88,6 +88,10 @@ export function summarizeFilter(f: SavedFilter): string {
 	}
 	if (f.max_home_distance_m) parts.push(`iki ${formatDistance(f.max_home_distance_m)} nuo namų`);
 	if (!f.hide_disliked) parts.push('rodo ir nemėgstamas vietas');
+	if (f.instant_alert) {
+		const score = asNum(f.alert_min_score);
+		parts.push(score === null ? 'pranešimas iškart' : `pranešimas iškart, balas nuo ${formatNumber(score)}`);
+	}
 
 	return parts.length === 1 && !filterTypes(f).length ? 'Visi tipai · be kitų sąlygų' : parts.join(' · ');
 }
@@ -105,6 +109,7 @@ export type FormSlot =
 	| 'keywords'
 	| 'location'
 	| 'home'
+	| 'alert'
 	| 'general';
 
 const FIELD_SLOT: Record<string, FormSlot> = {
@@ -122,7 +127,8 @@ const FIELD_SLOT: Record<string, FormSlot> = {
 	lat: 'location',
 	lng: 'location',
 	radius_m: 'location',
-	max_home_distance_m: 'home'
+	max_home_distance_m: 'home',
+	alert_min_score: 'alert'
 };
 
 export type SlotErrors = Partial<Record<FormSlot, string>>;
@@ -153,7 +159,7 @@ export function slotErrors(body: unknown, fallback: string): SlotErrors {
 	for (const problem of String(detail).split(';')) {
 		const text = problem.trim();
 		if (!text) continue;
-		const field = text.match(/\b(min|max)_[a-z_]+\b|\b(lat|lng|rooms|name|keywords|property_type)\b/)?.[0];
+		const field = text.match(/\b(min|max)_[a-z_]+\b|\balert_min_score\b|\b(lat|lng|rooms|name|keywords|property_type)\b/)?.[0];
 		put(field && field in FIELD_SLOT ? FIELD_SLOT[field] : 'general', text);
 	}
 	return out;
