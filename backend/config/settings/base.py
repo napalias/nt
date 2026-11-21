@@ -265,6 +265,24 @@ DIGEST_FIRST_RUN_HOURS = env.int("DIGEST_FIRST_RUN_HOURS", default=24)
 # Where the app's pages live, for the links in a digest.
 APP_BASE_URL = env("APP_BASE_URL", default="http://localhost:5173")
 
+# --- Instant alerts and reminders (apps/search/alerts.py, apps/search/reminders.py) ---
+# How often beat looks for new ads that match a filter with "Pranešti iškart" on.
+INSTANT_ALERT_EVERY_MINUTES = env.int("INSTANT_ALERT_EVERY_MINUTES", default=5)
+# Only ads first seen within this many hours can be announced. Switching an alert on (or a
+# long pause of the stack) therefore never sends the whole backlog: older ads are left to the
+# daily digest, which lists them anyway.
+INSTANT_ALERT_WINDOW_HOURS = env.int("INSTANT_ALERT_WINDOW_HOURS", default=6)
+# Most ads in one instant message (one message per filter per pass). The ads cut by this cap
+# are not marked as announced, so the next pass sends them in a message of their own.
+INSTANT_ALERT_MAX_ADS = env.int("INSTANT_ALERT_MAX_ADS", default=5)
+# A reminder (ListingMark.remind_at) is listed in each daily digest from its date until this
+# many days after it, then it stops being repeated (the mark itself is kept).
+REMINDER_REPEAT_DAYS = env.int("REMINDER_REPEAT_DAYS", default=7)
+# Viewings (ListingMark.viewing_at) are listed for today and this many days ahead.
+REMINDER_VIEWING_DAYS_AHEAD = env.int("REMINDER_VIEWING_DAYS_AHEAD", default=1)
+# A note is clipped to this many characters on a reminder line.
+REMINDER_NOTE_CHARS = env.int("REMINDER_NOTE_CHARS", default=80)
+
 # --- AI Classification ---
 ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY", default="")
 # Narrative evaluation and planning-document extraction.

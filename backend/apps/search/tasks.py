@@ -12,9 +12,30 @@ from celery import shared_task
 from django.conf import settings
 from django.utils import timezone
 
+from apps.search import alerts
 from apps.search.digest import send_digest
 
 logger = logging.getLogger(__name__)
+
+
+@shared_task
+def send_instant_alerts() -> dict:
+    """The every-few-minutes beat entry: announce new ads that match a filter with the instant
+    alert on. `run_instant_alerts` never raises for a delivery failure; the guard here is for
+    anything unforeseen, so the worker never dies on it."""
+    try:
+        result = alerts.run_instant_alerts()
+    except Exception as exc:
+        logger.exception("Instant alerts crashed")
+        return {"status": "error", "detail": f"{type(exc).__name__}: {exc}", "announced": 0}
+    if result["status"] not in {"nothing", "no_filters"}:
+        logger.info(
+            "Instant alerts: %s (%s ads) %s",
+            result["status"],
+            result["announced"],
+            result["detail"],
+        )
+    return result
 
 
 @shared_task

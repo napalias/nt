@@ -1,6 +1,7 @@
 import logging
 import os
 from collections.abc import Iterable
+from datetime import timedelta
 
 from celery import Celery
 from celery.schedules import crontab
@@ -79,6 +80,12 @@ OTHER_ENTRIES = {
     "send-digest-if-due": {
         "task": "apps.search.tasks.send_digest_if_due",
         "schedule": crontab(minute=20),
+    },
+    # Instant alerts (apps/search/alerts.py): new ads that match a filter with the alert on.
+    # Safe to repeat: an ad is announced once per filter, and two overlapping runs are locked.
+    "send-instant-alerts": {
+        "task": "apps.search.tasks.send_instant_alerts",
+        "schedule": timedelta(minutes=settings.INSTANT_ALERT_EVERY_MINUTES),
     },
     # Blocked / needs-human / failed / twice-empty scans: e-mail, once per source per 24 h.
     "notify-scrape-problems": {

@@ -156,7 +156,9 @@ def _hit_labels(hits: object) -> list[str]:
 
 
 def app_link(listing: Listing) -> str:
-    return f"{settings.APP_BASE_URL.rstrip('/')}/listings?ad={listing.pk}"
+    """The app's ad page (/listings/<id>). It was once `/listings?ad=<id>`, which the list page
+    never read, so the link opened the plain list."""
+    return f"{settings.APP_BASE_URL.rstrip('/')}/listings/{listing.pk}"
 
 
 def _entry_lines(number: int, entry: Entry) -> list[str]:

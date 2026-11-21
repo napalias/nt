@@ -603,13 +603,13 @@ def test_the_message_is_short_lithuanian_and_complete(email_only, mailoutbox, se
     nb = digest.NBSP
     assert f"185{nb}000{nb}€ · 120{nb}m² · sklypas 10,5{nb}a · Kretinga" in body
     assert "Paieška: Namai Kretingoje · Raktažodžiai: miškas, šulinys" in body
-    assert f"Programėlėje: http://localhost:5173/listings?ad={best.pk}" in body
+    assert f"Programėlėje: http://localhost:5173/listings/{best.pk}" in body
     assert "aruodas.lt: https://www.aruodas.lt/skelbimai/1" in body
     assert "1. NAUJAS · Namas prie miško" in body  # the best keyword score is first
     assert "ATPIGO · Atpigęs namas" in body
     (html, kind) = message.alternatives[0]
     assert kind == "text/html"
-    assert f'<a href="http://localhost:5173/listings?ad={best.pk}">' in html
+    assert f'<a href="http://localhost:5173/listings/{best.pk}">' in html
 
 
 def test_titles_are_escaped_in_the_html(email_only, mailoutbox):
