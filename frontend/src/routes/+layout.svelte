@@ -1,9 +1,32 @@
 <script lang="ts">
 	import '../app.css';
 	import { page } from '$app/stores';
-	import { AttentionIndicator, Icon, Toaster, cx } from '$lib/ui';
+	import { onMount } from 'svelte';
+	import { getAttentionCount } from '$lib/api/scrapes';
+	import { AttentionIndicator, Icon, Toaster, attention, cx } from '$lib/ui';
 
 	let { children } = $props();
+
+	// Keep the header's needs-attention count current on every page: when the app opens, on each
+	// navigation, and once a minute. A failed read leaves the last count (the /scans page itself
+	// shows the error and a retry).
+	async function refreshAttention() {
+		try {
+			attention.count = await getAttentionCount();
+		} catch {
+			/* keep the last count */
+		}
+	}
+
+	onMount(() => {
+		const timer = setInterval(refreshAttention, 60_000);
+		return () => clearInterval(timer);
+	});
+
+	$effect(() => {
+		$page.url.pathname;
+		refreshAttention();
+	});
 
 	// /search is a full-screen map with its own controls: no app header there.
 	const isSearchPage = $derived($page.url.pathname === '/search');
@@ -20,6 +43,7 @@
 		{
 			heading: 'Nustatymai ir duomenys',
 			links: [
+				{ href: '/duplicates', label: 'Dublikatai' },
 				{ href: '/locations', label: 'Nemėgstamos vietos' },
 				{ href: '/keywords', label: 'Raktažodžiai' },
 				{ href: '/scans', label: 'Nuskaitymai' },
@@ -80,7 +104,7 @@
 	</a>
 
 	<header class="sticky top-0 z-40 h-header border-b border-line bg-surface">
-		<div class="page-container flex h-full items-center gap-3 sm:gap-6">
+		<div class="page-container flex h-full items-center gap-2 sm:gap-6">
 			<a href="/listings" class="shrink-0 text-base font-semibold tracking-tight text-ink">
 				NT<span class="hidden sm:inline">&nbsp;Paieška</span>
 			</a>
@@ -91,13 +115,13 @@
 						href={link.href}
 						aria-current={isActive(link.href) ? 'page' : undefined}
 						class={cx(
-							'relative inline-flex items-center px-2.5 text-sm font-medium transition-colors duration-150 sm:px-3',
+							'relative inline-flex items-center px-1.5 text-[13px] font-medium transition-colors duration-150 sm:px-3 sm:text-sm',
 							isActive(link.href) ? 'text-ink' : 'text-ink-muted hover:text-ink'
 						)}
 					>
 						{link.label}
 						{#if isActive(link.href)}
-							<span class="absolute inset-x-2.5 bottom-0 h-0.5 rounded-full bg-brand-600 sm:inset-x-3"></span>
+							<span class="absolute inset-x-1.5 bottom-0 h-0.5 rounded-full bg-brand-600 sm:inset-x-3"></span>
 						{/if}
 					</a>
 				{/each}
