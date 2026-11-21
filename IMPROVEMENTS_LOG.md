@@ -575,3 +575,41 @@ table from map labels. The saved-filter link bug that started this round is pinn
 **Models.** Opus: T20, T21, T26. Sonnet: T22, T23, T24, T25, U7 (UI work with the `impeccable`
 skill). Nothing here was mechanical enough for Haiku. Orchestrator (Fable 5.2): every merge
 and review, the real-database migration and backfill, the restore drill, the docs.
+
+---
+
+## 10. Third round (21 Nov, 14:15): ten new features
+
+You asked me to add ten features I find useful. My honest view first: the app is still
+unproven in real use, and the most valuable next step is running it, not growing it. So I
+chose features that help the daily work of a house and land search and that only read what
+scans already store, or add to it. None changes how a scan fetches pages.
+
+| # | Feature | Why |
+|---|---|---|
+| 1 | Triage mode: new ads one at a time, with keyboard shortcuts | The daily job is deciding on what is new, fast |
+| 2 | Viewing tracker: a stage per property (call, viewing planned, viewed, negotiating, rejected), a viewing date, a reminder, and a board page | A search is a process; favourites and notes do not show where each house stands |
+| 3 | Compare up to four ads side by side | The decision is always between a few |
+| 4 | Market context: €/m² against similar ads, days on market, how often and how much the price was cut | Tells you what is cheap or stale, with the sample size shown |
+| 5 | Similar ads on the ad page | The obvious next click |
+| 6 | Reserved badge and "hide reserved" | Scans already record a reservation; the UI does not show it |
+| 7 | Land fields: purpose (house plot, farm, forest) and utilities, with filters | Land is half of your search and has no filters of its own |
+| 8 | Change log: what the seller changed besides the price | An edited description or new photos are a signal |
+| 9 | Instant alert when a new ad matches a saved filter | Good houses go in days; a daily digest can be late |
+| 10 | Export: CSV of a list, and a print sheet for a viewing | To share with family or a bank, and to take along |
+
+Not chosen: the plot dossier from government layers (I do not know that those tables hold
+data, and it belongs with your decision on the old pages), a statistics page (needs months
+of data first), routing times and nearby-places data (need outside services).
+
+| Task | What | Model | Depends on |
+|---|---|---|---|
+| T29 | Schema for all ten (add-only) and the list API contract: new fields, filters, sort, mark fields | Opus | — |
+| T30 | Market context and similar ads API (features 4, 5) | Sonnet | T29 |
+| T31 | Scan side: reserved flag, land purpose and utilities, change log (6, 7, 8) | Opus | T29 |
+| T33 | Instant alerts and reminders in the digest, with the switch on the filters page (9, 2) | Sonnet | T29 |
+| U9 | Triage page (1) | Sonnet + impeccable | T29 |
+| U10 | Compare page (3) | Sonnet + impeccable | T29 |
+| U11 | Progress board (2) | Sonnet + impeccable | T29 |
+| U12 | CSV export and print sheet (10) | Sonnet | T29 |
+| U8 | Card, ad page and list toolbar: places everything above, plus browser tests | Sonnet + impeccable | all of the above |
