@@ -1,49 +1,22 @@
 /**
- * Client for the keyword scoring rules (/api/keywords).
+ * Client for the keyword scoring rules (/api/keywords, backend/apps/personal/keywords_api.py).
  *
- * Hand-written types on purpose: the keywords API was built on another branch and its
- * generated types are not in `schema.d.ts` here yet. After the merge, replace the interfaces
- * below with `components['schemas'][...]` aliases (like `lib/api/app.ts`) and check the names.
- *
- * Rules are never deleted: switch one off with `is_active: false`.
+ * Types come from the generated `schema.d.ts`, like `lib/api/app.ts`. Rules are never deleted:
+ * switch one off with `is_active: false`. Creating, editing or switching off a rule re-scores
+ * every ad on the server.
  */
 import { getJson, sendJson } from './http';
+import type { components } from './schema';
+
+type S = components['schemas'];
 
 /** One rule: an ad that matches any of its stems gets `weight` added to its score. */
-export interface KeywordRule {
-	id: number;
-	label: string;
-	/** Word stems, folded (lower case, no diacritics) by the server. Each 3 to 60 characters. */
-	terms: string[];
-	/** Between -10 and +10; the page offers -3 to +3. */
-	weight: number;
-	is_active: boolean;
-	/** Active ads that match the rule now. */
-	match_count: number;
-}
-
-export interface KeywordRuleInput {
-	label: string;
-	terms: string[];
-	weight?: number;
-	is_active?: boolean;
-}
-
+export type KeywordRule = S['KeywordRuleOut'];
+export type KeywordRuleInput = S['KeywordRuleIn'];
 /** Any subset of the input. An explicit null is a 422, so leave a field out instead. */
-export type KeywordRulePatch = Partial<KeywordRuleInput>;
-
-export interface KeywordPreview {
-	/** Active ads that match at least one of the stems. */
-	count: number;
-	/** Up to 10 of them. */
-	samples: { id: number; title: string }[];
-}
-
-export interface RescoreResult {
-	listings: number;
-	changed: number;
-	rules: number;
-}
+export type KeywordRulePatch = S['KeywordRulePatch'];
+export type KeywordPreview = S['KeywordPreviewOut'];
+export type RescoreResult = S['RescoreOut'];
 
 /** Heaviest weight first, as the server returns them. */
 export const getKeywordRules = (includeInactive = false, init?: RequestInit) =>
