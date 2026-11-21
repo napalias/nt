@@ -51,6 +51,12 @@ class SavedSearch(models.Model):
     include_in_digest = models.BooleanField(
         default=True, verbose_name="Įtraukti į dienos suvestinę"
     )
+    # Send a new matching ad at once instead of in the daily digest; with alert_min_score set,
+    # only ads whose keyword_score reaches it. The sending itself lives elsewhere.
+    instant_alert = models.BooleanField(default=False, verbose_name="Pranešti iš karto")
+    alert_min_score = models.FloatField(
+        null=True, blank=True, verbose_name="Mažiausias balas pranešimui"
+    )
     last_notified_at = models.DateTimeField(auto_now_add=True, verbose_name="Pask. pranešimas")
     is_active = models.BooleanField(default=True, verbose_name="Aktyvus")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Sukurta")
@@ -135,3 +141,41 @@ class DigestItem(models.Model):
 
     def __str__(self) -> str:
         return f"{self.listing_id} ({self.reason}, {self.channel})"
+
+
+class InstantAlert(models.Model):
+    """One ad sent at once because it matched a saved filter with `instant_alert` on.
+
+    The unique (saved filter, ad) pair is what keeps an ad from being sent twice for one
+    filter. PROTECT on both sides: filters and ads are never deleted (DELETE switches a
+    filter off), and no delete may take this record with it. Written by the alert sender;
+    never edited, never deleted."""
+
+    saved_search = models.ForeignKey(
+        SavedSearch,
+        on_delete=models.PROTECT,
+        related_name="instant_alerts",
+        verbose_name="Paieška",
+    )
+    listing = models.ForeignKey(
+        "listings.Listing",
+        on_delete=models.PROTECT,
+        related_name="instant_alerts",
+        verbose_name="Skelbimas",
+    )
+    sent_at = models.DateTimeField(default=timezone.now, db_index=True, verbose_name="Išsiųsta")
+    # The DigestLog.Channel values it went out on, e.g. ["telegram"].
+    channels = models.JSONField(default=list, blank=True, verbose_name="Kanalai")
+
+    class Meta:
+        verbose_name = "Skubus pranešimas"
+        verbose_name_plural = "Skubūs pranešimai"
+        ordering = ["-sent_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["saved_search", "listing"], name="unique_instant_alert_per_search"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.saved_search_id} → {self.listing_id}"

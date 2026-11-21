@@ -29,11 +29,11 @@ class DislikedLocationAdmin(gis_admin.GISModelAdmin):
 
 @gis_admin.register(ListingMark)
 class ListingMarkAdmin(gis_admin.ModelAdmin):
-    list_display = ["listing", "is_favourite", "seen_at", "note_updated_at"]
-    list_filter = ["is_favourite"]
+    list_display = ["listing", "is_favourite", "stage", "seen_at", "note_updated_at"]
+    list_filter = ["is_favourite", "stage"]
     search_fields = ["listing__title", "note"]
     raw_id_fields = ["listing"]
-    readonly_fields = ["updated_at"]
+    readonly_fields = ["updated_at", "stage_changed_at"]
 
     def has_delete_permission(self, request, obj=None) -> bool:
         return False

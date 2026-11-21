@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from apps.search.models import DigestItem, DigestLog, SavedSearch
+from apps.search.models import DigestItem, DigestLog, InstantAlert, SavedSearch
 
 
 class DigestItemInline(admin.TabularInline):
@@ -27,10 +27,30 @@ class SavedSearchAdmin(admin.ModelAdmin):
         "radius_m",
         "listing_type",
         "property_type",
+        "instant_alert",
         "is_active",
         "last_notified_at",
         "created_at",
     ]
-    list_filter = ["is_active", "listing_type", "property_type"]
+    list_filter = ["is_active", "instant_alert", "listing_type", "property_type"]
     search_fields = ["name"]
     readonly_fields = ["created_at", "last_notified_at"]
+
+
+@admin.register(InstantAlert)
+class InstantAlertAdmin(admin.ModelAdmin):
+    """Read-only: the record that an ad was sent; editing it could send an ad twice."""
+
+    list_display = ["sent_at", "saved_search", "listing", "channels"]
+    list_filter = ["saved_search"]
+    raw_id_fields = ["saved_search", "listing"]
+    readonly_fields = [f.name for f in InstantAlert._meta.fields]
+
+    def has_add_permission(self, request) -> bool:
+        return False
+
+    def has_change_permission(self, request, obj=None) -> bool:
+        return False
+
+    def has_delete_permission(self, request, obj=None) -> bool:
+        return False

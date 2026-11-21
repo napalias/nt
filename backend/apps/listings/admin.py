@@ -4,6 +4,7 @@ from apps.listings.models import (
     AttentionItem,
     ExcludedListing,
     Listing,
+    ListingChange,
     ListingPhotoHash,
     PriceChange,
     ScrapeRun,
@@ -150,6 +151,25 @@ class PriceChangeAdmin(gis_admin.ModelAdmin):
     list_display = ["listing", "old_price", "new_price", "currency", "changed_at"]
     raw_id_fields = ["listing", "scrape_run"]
     readonly_fields = [f.name for f in PriceChange._meta.fields]
+
+    def has_delete_permission(self, request, obj=None) -> bool:
+        return False  # history is never deleted
+
+
+@gis_admin.register(ListingChange)
+class ListingChangeAdmin(gis_admin.ModelAdmin):
+    """Read-only: the scans write this history, nobody edits it."""
+
+    list_display = ["listing", "field", "changed_at", "scrape_run"]
+    list_filter = ["field"]
+    raw_id_fields = ["listing", "scrape_run"]
+    readonly_fields = [f.name for f in ListingChange._meta.fields]
+
+    def has_add_permission(self, request) -> bool:
+        return False
+
+    def has_change_permission(self, request, obj=None) -> bool:
+        return False
 
     def has_delete_permission(self, request, obj=None) -> bool:
         return False  # history is never deleted
