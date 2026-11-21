@@ -57,6 +57,10 @@ class ListingItem(scrapy.Item):
     # spider's own code filter's verdict on "is this a house for sale?". False items reach the
     # pipeline only while JEV_MODE is shadow or on, so Jev's answer on them is logged too.
     _house_ad_heuristic = scrapy.Field()
+    # Pipeline-internal (set by spiders, read and removed by AvailabilityPipeline): the badge
+    # texts the site shows where it marks an ad sold or reserved ("Parduotas", "Rezervuota"),
+    # or a portal flag as an English word ("reserved"). See realestate_spiders/availability.py.
+    _status_marks = scrapy.Field()
 
 
 class PermitItem(scrapy.Item):

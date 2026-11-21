@@ -25,6 +25,7 @@ from django.db import connections  # noqa: E402
 from scrapy import Spider  # noqa: E402
 from scrapy.exceptions import DropItem  # noqa: E402
 
+from realestate_spiders.availability import Availability, availability  # noqa: E402
 from realestate_spiders.items import ListingItem, PermitItem, PlanningItem  # noqa: E402
 from realestate_spiders.lt_address import clean_address, geocode_queries  # noqa: E402
 
@@ -53,6 +54,79 @@ class ScrubPipeline:
                 item[field] = scrub_text(item[field])
         item["raw_data"] = scrub_raw_data(dict(item.get("raw_data") or {}))
         return item
+
+
+SOLD_DROP_REASON = "Sold on the portal"
+SOLD_STAT = "nt/items_sold"  # sold ads seen (each is dropped)
+SOLD_SWITCHED_OFF_STAT = "nt/items_sold_switched_off"  # of those, held rows switched off now
+RESERVED_STAT = "nt/items_reserved"  # reserved ads, kept and stored as active
+
+
+class AvailabilityPipeline:
+    """Sold and reserved ads (realestate_spiders/availability.py). Only processes ListingItem.
+
+    Reads and removes the spider's `_status_marks`. Nothing marked: the item passes unchanged.
+
+    Sold: never stored as a for-sale listing. A row the database holds for the ad is switched
+    off at once through store.switch_off_sold (reason "stale", nothing else on it changes), then
+    the item is dropped as "Sold on the portal". The drop is counted in `nt/items_screened`, like
+    a screen's drop: a feed that still lists sold ads is not a broken scan, so it does not make
+    the run partial. The dropped item's URL (made canonical first, the form the row stores) is
+    what the ScrapeRunRecorder counts as present, so the same scan never counts the ad as a
+    miss; and an inactive row is out of the removed-ad step's scope afterwards. Offered for sale
+    again, the ad is an ordinary item and save_scraped switches it back on.
+
+    Reserved: kept, and stored as active (a reservation can fall through; the ad is still on
+    offer). raw_data gets `availability: "reserved"` and the marks; NormalizePipeline hashes
+    that, so a row is rewritten when a reservation starts or ends.
+
+    Runs right after the scrub and before Jev's screens and validation: a sold ad costs no
+    judge call and no geocoding, and is not dropped for a missing field before its row is
+    switched off.
+    """
+
+    def process_item(self, item: ListingItem, spider: Spider) -> ListingItem:
+        if not isinstance(item, ListingItem):
+            return item
+        marks = list(item.pop("_status_marks", None) or [])
+        state = availability(marks)
+        if state is None:
+            return item
+        stats = spider.crawler.stats
+        if state is Availability.RESERVED:
+            raw = dict(item.get("raw_data") or {})
+            raw["availability"] = Availability.RESERVED.value
+            raw["availability_marks"] = marks
+            item["raw_data"] = raw
+            stats.inc_value(RESERVED_STAT)
+            return item
+
+        stats.inc_value(SOLD_STAT)
+        stats.inc_value(SCREENED_STAT)
+        identity = self._identity(item)
+        if identity is not None:
+            item["url"] = identity["source_url"]
+            listing, outcome = store.switch_off_sold(**identity)
+            if outcome == "switched_off":
+                stats.inc_value(SOLD_SWITCHED_OFF_STAT)
+                logger.info(
+                    "Sold on the portal, switched off listing %s: %s", listing.pk, item["url"]
+                )
+            else:
+                logger.info("Sold on the portal (%s): %s", outcome, item["url"])
+        raise DropItem(SOLD_DROP_REASON)
+
+    @staticmethod
+    def _identity(item: ListingItem) -> dict[str, str] | None:
+        """(source, source id, URL) as NormalizePipeline and DjangoWritePipeline make them, so
+        the row a for-sale sighting would write is the row found here. None without a source or
+        an http(s) URL: such an item could never be stored either."""
+        source = str(item.get("source") or "").strip()[:32]
+        if not source or not normalize.is_http_url(item.get("url")):
+            return None
+        url = normalize.canonical_url(item["url"])
+        source_id = normalize.stable_source_id(source, url, item.get("source_id"))
+        return {"source": source, "source_id": str(source_id).strip()[:64], "source_url": url[:500]}
 
 
 class JevScreenPipeline:
@@ -144,8 +218,9 @@ class NormalizePipeline:
     known is dropped. Coordinates outside Lithuania are removed so the geocoder runs.
 
     The content hash covers what a reader sees and what the store compares: source, URL,
-    types, price, currency, area, plot, rooms, title, address, description. Not photos (CDN
-    URLs churn) and not coordinates (the geocoder's answer may vary)."""
+    types, price, currency, area, plot, rooms, title, address, description, and a reservation
+    when there is one. Not photos (CDN URLs churn) and not coordinates (the geocoder's answer
+    may vary)."""
 
     # (item field, parser, rejected-stat name)
     NUMBERS = (
@@ -258,6 +333,11 @@ class NormalizePipeline:
 
     def _compute_hash(self, item: ListingItem) -> str:
         parts = [_hash_value(item.get(field)) for field in self.HASHED]
+        # A reserved ad (AvailabilityPipeline) hashes differently, so the store rewrites the row
+        # when a reservation starts or ends. Ads without one keep the hash they always had.
+        state = (item.get("raw_data") or {}).get("availability")
+        if state:
+            parts.append(f"availability={state}")
         return hashlib.sha256("|".join(parts).encode()).hexdigest()
 
 
