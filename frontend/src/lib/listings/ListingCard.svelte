@@ -1,15 +1,21 @@
 <script lang="ts">
-	import type { FeedListing } from '$lib/api/app';
+	import type { FeedListing, Mark } from '$lib/api/app';
+	import CompareToggle from '$lib/compare/CompareToggle.svelte';
+	import { formatViewing } from '$lib/progress/when';
+	import StageSelect from '$lib/progress/StageSelect.svelte';
 	import {
+		Badge,
 		Button,
 		Card,
 		cx,
 		formatArea,
 		formatDate,
 		formatDistance,
+		formatNumber,
 		formatPlot,
 		formatPrice,
-		formatRelativeDate
+		formatRelativeDate,
+		plural
 	} from '$lib/ui';
 	import Badges from './Badges.svelte';
 	import { readKeywordHits } from './keywords';
@@ -24,11 +30,13 @@
 		onnote: (item: FeedListing) => void;
 		/** Return the promise: the button shows it is working until it settles. */
 		ondislike: (item: FeedListing) => Promise<void>;
+		/** The stage was saved (or an undo put it back): the page updates the item. */
+		onstage: (item: FeedListing, mark: Mark) => void;
 		/** One clock for the whole list ("prieš 2 d."). */
 		now?: Date;
 	}
 
-	let { item, tracker, onfavourite, onnote, ondislike, now = new Date() }: Props = $props();
+	let { item, tracker, onfavourite, onnote, ondislike, onstage, now = new Date() }: Props = $props();
 
 	let imageFailed = $state(false);
 	let disliking = $state(false);
@@ -60,6 +68,26 @@
 		item.location_precision === 'city' || item.location_precision === ''
 	);
 
+	// Land: the purpose and the utilities as one quiet line (nothing when the scan found neither).
+	const landLine = $derived(
+		[item.land_purpose_label, item.utility_labels.join(', ')].filter(Boolean).join(' · ')
+	);
+
+	// How long it has been on the market, and how often the price was cut. Under a day the
+	// "found" wording says it; from a day on "Skelbiama N d." (the age counts to the day the ad
+	// went inactive, so it stays right for a gone ad).
+	const ageText = $derived(
+		item.days_on_market >= 1
+			? `Skelbiama ${item.days_on_market} d.`
+			: `Rastas ${formatRelativeDate(item.first_seen_at, now)}`
+	);
+	const cutsText = $derived(
+		item.price_drop_count > 0
+			? `Kaina mažinta ${item.price_drop_count} ${plural(item.price_drop_count, 'kartą', 'kartus', 'kartų')}` +
+					(item.price_drop_total_pct ? `, −${formatNumber(item.price_drop_total_pct)} %` : '')
+			: ''
+	);
+
 	/** A portal's own price is worth showing only when it is not the card's price. */
 	const otherPrice = (price: number | null) =>
 		price !== null && price !== item.price ? formatPrice(price) : '';
@@ -81,7 +109,7 @@
 			href="/listings/{item.id}"
 			tabindex="-1"
 			aria-hidden="true"
-			class="relative block min-h-[7.5rem] bg-gray-100 sm:row-span-2"
+			class="relative block min-h-[7.5rem] bg-gray-100 sm:row-span-3 lg:col-start-1 lg:row-span-2 lg:row-start-1"
 		>
 			{#if photo && !imageFailed}
 				<img
@@ -104,9 +132,10 @@
 			{/if}
 		</a>
 
-		<div class="min-w-0 p-3 sm:p-4">
+		<div class="min-w-0 p-3 sm:p-4 lg:col-start-2 lg:row-start-1 lg:pr-56">
 			<div class="flex flex-wrap items-center gap-1.5">
 				<Badges {item} />
+				{#if item.is_reserved}<Badge tone="warning">Rezervuotas</Badge>{/if}
 			</div>
 
 			<h2 class="mt-1.5 flex items-start gap-2 text-base leading-snug">
@@ -137,6 +166,9 @@
 			</p>
 
 			<p class="mt-0.5 text-sm text-ink-muted">{facts.join(' · ')}</p>
+			{#if landLine}
+				<p class="mt-0.5 text-sm text-ink-muted">{landLine}</p>
+			{/if}
 
 			<p class="mt-0.5 text-sm text-ink-muted">
 				{place}{#if approximate}{' '}<span class="text-ink-subtle">(apytikslė vieta)</span>{/if}
@@ -146,11 +178,16 @@
 			</p>
 
 			<p class="mt-0.5 text-xs text-ink-subtle">
-				<span title={formatDate(item.first_seen_at)}>Rastas {formatRelativeDate(item.first_seen_at, now)}</span>
+				<span title="Rastas {formatDate(item.first_seen_at)}">{ageText}</span>
+				{#if cutsText}<span> · {cutsText}</span>{/if}
 				{#if !item.is_active && inactiveReasonLabel(item.inactive_reason)}
 					<span> · {inactiveReasonLabel(item.inactive_reason)}</span>
 				{/if}
 			</p>
+
+			{#if item.viewing_at}
+				<p class="mt-0.5 text-sm text-ink-muted">Apžiūra {formatViewing(item.viewing_at)}</p>
+			{/if}
 
 			{#if hits.length}
 				<p class="mt-1 text-xs text-ink-muted">
@@ -166,7 +203,7 @@
 			{/if}
 		</div>
 
-		<div class="col-span-2 px-3 pb-3 pt-2 sm:col-span-1 sm:px-4 sm:pb-4 sm:pt-0">
+		<div class="col-span-2 px-3 pb-2 pt-2 sm:col-span-1 sm:px-4 sm:pt-0 lg:col-start-2 lg:row-start-2 lg:pb-4">
 			{#if others.length}
 				<p class="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-ink-muted">
 					<span>Taip pat:</span>
@@ -210,6 +247,7 @@
 				<Button variant="quiet" onclick={() => onnote(item)}>
 					{item.note ? 'Keisti pastabą' : 'Pastaba'}
 				</Button>
+				<CompareToggle listingId={item.id} />
 				<Button
 					variant="quiet"
 					icon="map-pin"
@@ -225,6 +263,21 @@
 					Vieta apytikslė, todėl zonos čia žymėti negalima.
 				</p>
 			{/if}
+		</div>
+
+		<!-- The stage is a status, not an action, so it is not one of the buttons: on a wide screen
+		     it sits top right of the card (the same select the ad page and the board use), below
+		     that width in a row of its own under the buttons. -->
+		<div
+			class="col-span-2 px-3 pb-3 sm:col-span-1 sm:px-4 sm:pb-4 lg:col-start-2 lg:row-start-1 lg:mr-4 lg:mt-4 lg:w-48 lg:self-start lg:justify-self-end lg:p-0"
+		>
+			<StageSelect
+				listingId={item.id}
+				stage={item.stage}
+				stageLabel={item.stage_label}
+				onsaved={(mark) => onstage(item, mark)}
+				class="w-full sm:w-48 lg:w-full"
+			/>
 		</div>
 	</Card>
 </div>
