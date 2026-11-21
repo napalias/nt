@@ -114,7 +114,9 @@
 	const placeLine = $derived(
 		[
 			place,
-			detail?.home_distance_m != null ? `${formatDistance(detail.home_distance_m)} nuo namų` : ''
+			detail?.home_distance_m != null
+				? `${approximate ? 'apie ' : ''}${formatDistance(detail.home_distance_m)} nuo namų`
+				: ''
 		]
 			.filter(Boolean)
 			.join(' · ')
@@ -307,7 +309,7 @@
 					<Button
 						size="sm"
 						variant="quiet"
-						icon="eye-off"
+						icon="map-pin"
 						loading={dislikeBusy}
 						disabled={approximate}
 						onclick={dislike}
