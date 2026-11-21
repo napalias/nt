@@ -267,6 +267,7 @@
 									<NumberInput
 										{...a}
 										bind:value={newRadiusKm}
+										oninput={() => (addErrors = { ...addErrors, radius: undefined })}
 										unit="km"
 										step={0.5}
 										min={mToKm(AREA_RADIUS_MIN_M)}

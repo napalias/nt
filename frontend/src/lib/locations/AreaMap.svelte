@@ -77,7 +77,9 @@
 	/** The view the map should show now, as a key (so unrelated changes do not move the map)
 	 * plus a function that computes the bounds only when the key changed. */
 	const focusKey = $derived.by(() => {
-		if (selectedId !== null && circles.some((c) => c.id === selectedId)) return `sel:${selectedId}`;
+		const sel = selectedId !== null ? circles.find((c) => c.id === selectedId) : undefined;
+		// The radius is part of the key so an edited radius re-frames the circle.
+		if (sel) return `sel:${selectedId}:${sel.radius_m}`;
 		if (point) return `pt:${point.lat.toFixed(5)},${point.lng.toFixed(5)}`;
 		return `all:${circles.map((c) => c.id).join(',')}`;
 	});
@@ -207,14 +209,15 @@
 	$effect(() => {
 		const areas = areaData;
 		const centers = centerData;
-		if (!map || !ready) return;
+		// `ready` is read first: an effect that returned before reading it would never re-run.
+		if (!ready || !map) return;
 		(map.getSource('areas') as GeoJSONSource | undefined)?.setData(areas as never);
 		(map.getSource('centers') as GeoJSONSource | undefined)?.setData(centers as never);
 	});
 
 	$effect(() => {
 		const p = point;
-		if (!map || !ready || !MarkerCtor) return;
+		if (!ready || !map || !MarkerCtor) return;
 		if (!p) {
 			marker?.remove();
 			marker = undefined;
@@ -236,7 +239,7 @@
 
 	$effect(() => {
 		focusKey;
-		if (!map || !ready) return;
+		if (!ready || !map) return;
 		if (skipNextFit) {
 			skipNextFit = false;
 			return;
@@ -269,11 +272,12 @@
 			<span>Žemėlapio įkelti nepavyko. Sąrašas ir formos veikia ir be jo.</span>
 		</div>
 	{:else}
-		<div bind:this={container} class="absolute inset-0" role="region" aria-label="Žemėlapis"></div>
+		<!-- maplibre's own CSS sets position: relative on this element, so it is sized by height, not inset. -->
+		<div bind:this={container} class="h-full w-full" role="region" aria-label="Žemėlapis"></div>
 		{#if tilesFailed}
 			<p
 				role="status"
-				class="absolute bottom-6 left-2 right-12 flex items-center gap-2 rounded-control bg-surface px-3 py-2 text-xs text-ink-muted shadow-overlay"
+				class="absolute left-2 right-14 top-2 flex items-center gap-2 rounded-control bg-surface px-3 py-2 text-xs text-ink-muted shadow-overlay"
 			>
 				<Icon name="info" size={14} class="shrink-0" />
 				Žemėlapio fono nepavyko įkelti (gal nėra interneto). Apskritimai rodomi be jo.

@@ -119,6 +119,7 @@
 						<NumberInput
 							{...a}
 							bind:value={radiusKm}
+							oninput={() => (errors = { ...errors, radius: undefined })}
 							unit="km"
 							step={0.5}
 							min={mToKm(AREA_RADIUS_MIN_M)}
@@ -139,7 +140,7 @@
 		</div>
 	{:else}
 		<div class="p-4">
-			<div class="flex items-start justify-between gap-3">
+			<div class="flex items-center justify-between gap-3">
 				<button
 					type="button"
 					class="min-w-0 flex-1 rounded-control text-left"

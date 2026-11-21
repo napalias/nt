@@ -152,6 +152,7 @@
 						<NumberInput
 							{...a}
 							bind:value={radiusKm}
+							oninput={() => (errors = { ...errors, radius: undefined })}
 							unit="km"
 							step={0.5}
 							min={mToKm(AREA_RADIUS_MIN_M)}
@@ -183,20 +184,23 @@
 					onchange={limitChanged}
 					disabled={!home}
 					label="Riboti atstumą"
-					description={home
-						? 'Išjungta: atstumas neribojamas.'
-						: 'Pirmiausia nustatykite namų tašką.'}
+					description={!home
+						? 'Pirmiausia nustatykite namų tašką.'
+						: limitOn
+							? 'Įjungta: rodomi tik skelbimai ne toliau nuo namų.'
+							: 'Išjungta: atstumas neribojamas.'}
 				/>
 				<Field
 					label="Atstumas"
 					error={errors.limit}
-					hint={limitOn && home ? 'Rodomi tik skelbimai, esantys ne toliau nuo namų.' : undefined}
+					hint={!home ? 'Neprieinama be namų taško.' : undefined}
 					class="w-full max-w-[14rem]"
 				>
 					{#snippet children(a)}
 						<NumberInput
 							{...a}
 							bind:value={limitKm}
+							oninput={() => (errors = { ...errors, limit: undefined })}
 							unit="km"
 							step={5}
 							min={mToKm(AREA_RADIUS_MIN_M)}
