@@ -170,8 +170,8 @@
 											{/if}
 										</p>
 									</div>
-									<div class="flex shrink-0 flex-wrap items-center gap-2">
-										<Button href="/listings?saved_search={f.id}">Atidaryti sąrašą</Button>
+									<div class="grid shrink-0 grid-cols-2 gap-2 sm:flex sm:items-center">
+										<Button class="col-span-2 sm:col-span-1" href="/listings?saved_search={f.id}">Atidaryti sąrašą</Button>
 										<Button variant="quiet" href="/filters?edit={f.id}">Redaguoti</Button>
 										<Button variant="quiet" loading={busy.includes(f.id)} onclick={() => switchOff(f)}>Išjungti</Button>
 									</div>
@@ -202,7 +202,7 @@
 										<h3 class="break-words text-sm font-medium text-ink-muted">{f.name}</h3>
 										<p class="mt-0.5 break-words text-sm text-ink-subtle">{summarizeFilter(f)}</p>
 									</div>
-									<div class="flex shrink-0 flex-wrap items-center gap-2">
+									<div class="grid shrink-0 grid-cols-2 gap-2 sm:flex sm:items-center">
 										<Button loading={busy.includes(f.id)} onclick={() => switchOn(f)}>Įjungti</Button>
 										<Button variant="quiet" href="/filters?edit={f.id}">Redaguoti</Button>
 									</div>
