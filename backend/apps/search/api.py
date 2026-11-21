@@ -208,6 +208,9 @@ SearchKeyword = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)
 ]
 SearchKeywords = Annotated[list[SearchKeyword], Field(max_length=20)]
+# Compared with Listing.keyword_score, which may be negative; NaN and infinities are refused
+# (Python's JSON parser accepts them).
+AlertScore = Annotated[float, Field(allow_inf_nan=False)]
 
 
 class SavedSearchIn(Schema):
@@ -230,6 +233,10 @@ class SavedSearchIn(Schema):
     max_home_distance_m: HomeDistance | None = None
     hide_disliked: bool = True
     include_in_digest: bool = True
+    instant_alert: bool = Field(default=False, description="Send a new match at once")
+    alert_min_score: AlertScore | None = Field(
+        default=None, description="Instant alerts only for ads with keyword_score >= this"
+    )
     is_active: bool = True
 
 
@@ -255,6 +262,8 @@ class SavedSearchPatch(Schema):
     max_home_distance_m: HomeDistance | None = None
     hide_disliked: bool = None
     include_in_digest: bool = None
+    instant_alert: bool = None
+    alert_min_score: AlertScore | None = Field(default=None, description="null: no threshold")
     is_active: bool = None
 
 
@@ -279,6 +288,8 @@ class SavedSearchOut(Schema):
     max_home_distance_m: int | None
     hide_disliked: bool
     include_in_digest: bool
+    instant_alert: bool
+    alert_min_score: float | None = Field(description="None: every match is alerted")
     is_active: bool
     created_at: datetime
     updated_at: datetime
@@ -395,6 +406,8 @@ def _saved_search_to_out(search: SavedSearch) -> SavedSearchOut:
         max_home_distance_m=search.max_home_distance_m,
         hide_disliked=search.hide_disliked,
         include_in_digest=search.include_in_digest,
+        instant_alert=search.instant_alert,
+        alert_min_score=search.alert_min_score,
         is_active=search.is_active,
         created_at=search.created_at,
         updated_at=search.updated_at,
