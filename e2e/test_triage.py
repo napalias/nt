@@ -230,8 +230,7 @@ class Triage(E2ETestCase):
         expect(toast).to_be_visible()
         # The other Kurmaičiai ad is gone from the queue (it is not shown, whatever is next).
         self.assertTrue(
-            self.page.get_by_text("Peržiūra baigta").count()
-            or "Kurmaičiuose" not in self.title()
+            self.page.get_by_text("Peržiūra baigta").count() or "Kurmaičiuose" not in self.title()
         )
         toast.get_by_role("button", name="Atšaukti").click()
         expect(self.toast("Vieta vėl rodoma")).to_be_visible()
@@ -278,7 +277,8 @@ class TriagePhone(E2ETestCase):
 
     def test_the_page_and_its_pinned_bar_fit_a_phone(self):
         before = {
-            row["id"]: row["seen_at"] is not None for row in self.api.listings(view="all")["results"]
+            row["id"]: row["seen_at"] is not None
+            for row in self.api.listings(view="all")["results"]
         }
         self.addCleanup(
             lambda: [self.api.mark(i, seen=seen) for i, seen in before.items()],

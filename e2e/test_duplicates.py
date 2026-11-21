@@ -55,7 +55,9 @@ class Duplicates(E2ETestCase):
         self.assertEqual([], self.api.get("/classifier/dedup/pairs?decision=different"))
         # The earlier decisions are kept and shown; the last one is the owner's verdict just undone.
         history = waiting[0]["history"]
-        self.assertEqual(("different", "manual"), (history[-1]["decision"], history[-1]["decided_by"]))
+        self.assertEqual(
+            ("different", "manual"), (history[-1]["decision"], history[-1]["decided_by"])
+        )
         expect(self.page.get_by_text("Anksčiau:")).to_be_visible()
 
     def test_the_merged_pair_is_listed_as_a_group_with_both_portals(self):
@@ -87,7 +89,11 @@ class Duplicates(E2ETestCase):
         self.api.call(
             "POST",
             "/classifier/dedup/verdict",
-            {"listing_a": pair["listing_a"]["id"], "listing_b": pair["listing_b"]["id"], "decision": "different"},
+            {
+                "listing_a": pair["listing_a"]["id"],
+                "listing_b": pair["listing_b"]["id"],
+                "decision": "different",
+            },
         )
         self.assertEqual([], self.waiting_pairs())
 

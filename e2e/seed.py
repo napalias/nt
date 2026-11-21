@@ -17,6 +17,9 @@ What the database holds afterwards (the tests rely on these numbers; see e2e/REA
     cannot decide (unsure, waits for the owner).
     A home point in Kretinga, one keyword rule, one disliked area, three healthy scan runs and
     one open needs-attention item for a registry source (capital), no marks, no saved filters.
+    The three plots carry a land purpose and utilities, the Jakubavai plot is reserved (seen
+    unreserved first, so the change log has that row), and the house at Kurmaičiai 9 grew by
+    4 m² and one photo between two sightings (two more change-log rows). No stages, no alerts.
 """
 
 import hashlib
@@ -33,6 +36,7 @@ from apps.classifier.models import DedupPair, ListingCluster
 from apps.listings.models import (
     AttentionItem,
     Listing,
+    ListingChange,
     PriceChange,
     ScrapeRun,
     SourceState,
@@ -40,7 +44,7 @@ from apps.listings.models import (
 from apps.listings.normalize import address_key
 from apps.listings.store import save_scraped
 from apps.personal.models import DislikedLocation, KeywordRule, ListingMark, UserSettings
-from apps.search.models import DigestItem, DigestLog, SavedSearch
+from apps.search.models import DigestItem, DigestLog, InstantAlert, SavedSearch
 
 # --- The guard -----------------------------------------------------------------------------
 
@@ -268,10 +272,28 @@ SPECS = [
 ]
 INACTIVE = {"palanga2"}
 
+# Fields added after SPECS was laid out, by ad key (land purpose, utilities).
+EXTRA = {
+    "plot-darbenai": {
+        "land_purpose": "house_plot",
+        "utilities": ["electricity", "water", "paved_road"],
+    },
+    "plot-dupulciai": {"land_purpose": "agricultural", "utilities": []},
+    "plot-jakubavai": {"land_purpose": "house_plot", "utilities": ["electricity"]},
+    "kartena7": {"utilities": ["electricity", "water"]},
+}
+# A later sighting of the same ad at the same price with something changed, so the change log
+# (ListingChange) has rows: {ad key: the fields that differ}.
+LATER = {
+    "plot-jakubavai": {"is_reserved": True},
+    "kurmaiciai9": {"area_sqm_delta": 4, "extra_photo": True},
+}
+
 
 def wipe() -> None:
     """Clear everything the suite looks at. Marks first: they PROTECT their listing."""
     for model in (
+        InstantAlert,  # PROTECTs its filter and its listing
         ListingMark,
         DedupPair,
         ListingCluster,
@@ -316,7 +338,7 @@ def fields_of(spec, price, now, run_source_id):
         "year": year,
         "address": address,
     }
-    return {
+    fields = {
         "source": source,
         "source_id": run_source_id,
         "source_url": f"https://{source}.e2e.invalid/skelbimas/{key}",
@@ -342,7 +364,27 @@ def fields_of(spec, price, now, run_source_id):
         ],
         "scraped_at": now,
         "raw_data": {"seed": "e2e"},
+        "is_reserved": False,
+        "land_purpose": "",
+        "utilities": [],
     }
+    fields.update(EXTRA.get(key, {}))
+    return fields
+
+
+def later_fields(spec, now):
+    """The ad as a later scan found it: the current price, with LATER's differences."""
+    key, change = spec[0], LATER[spec[0]]
+    fields = fields_of(spec, spec[5][-1], now, key)
+    if "area_sqm_delta" in change:
+        fields["area_sqm"] += change["area_sqm_delta"]
+    if change.get("extra_photo"):
+        fields["photo_urls"] = [*fields["photo_urls"], f"https://photos.e2e.invalid/{key}/3.jpg"]
+    if "is_reserved" in change:
+        fields["is_reserved"] = change["is_reserved"]
+    marker = json.dumps([fields["content_hash"], sorted(change.items())])
+    fields["content_hash"] = hashlib.sha256(marker.encode()).hexdigest()
+    return fields
 
 
 def make_run(source: str, ago: timedelta, **extra) -> ScrapeRun:
@@ -395,6 +437,12 @@ def main() -> None:
             _listing, outcome = save_scraped(listing_fields, run_id=runs[source].pk)
         counts[source]["found"] += 1
         counts[source]["new"] += 1
+    for spec in SPECS:
+        if spec[0] in LATER:
+            save_scraped(later_fields(spec, now), run_id=runs[spec[1]].pk)
+    changed = set(ListingChange.objects.values_list("field", flat=True))
+    if not {"is_reserved", "area_sqm"} <= changed:
+        raise SystemExit(f"e2e seed: the change log lacks the seeded rows (it has {changed!r})")
     for source, run in runs.items():
         c = counts[source]
         ScrapeRun.objects.filter(pk=run.pk).update(
@@ -465,6 +513,7 @@ def main() -> None:
         f"{ListingCluster.objects.count()} merged group, "
         f"{DedupPair.objects.filter(decision='unsure').count()} unsure pair, "
         f"{ScrapeRun.objects.count()} scan runs, "
+        f"{ListingChange.objects.count()} change-log rows, "
         f"{AttentionItem.objects.filter(status='open').count()} open attention item"
     )
 

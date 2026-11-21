@@ -178,6 +178,10 @@ class _Browser:
             "/settings",
             "/duplicates",
             "/scans",
+            "/triage",
+            "/progress",
+            "/compare",
+            "/ui",
         ):
             try:
                 page.goto(f"{BASE}{path}", wait_until="networkidle", timeout=60_000)

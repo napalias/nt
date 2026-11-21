@@ -146,7 +146,9 @@ class ProgressPage(E2ETestCase):
         stored = next(r for r in self.api.listings()["results"] if r["id"] == listing)
         self.assertIsNotNone(stored["viewing_at"])
         instant = datetime.fromisoformat(stored["viewing_at"].replace("Z", "+00:00"))
-        self.assertIn(instant.astimezone(timezone(timedelta(hours=2))).strftime("%H:%M"), ("10:30", "09:30"))
+        self.assertIn(
+            instant.astimezone(timezone(timedelta(hours=2))).strftime("%H:%M"), ("10:30", "09:30")
+        )
 
         # Clearing it takes the viewing out of the strip.
         card.get_by_role("button", name="Išvalyti apžiūros laiką").click()
