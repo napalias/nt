@@ -317,6 +317,11 @@ DEDUP_PHOTO_HOST_DELAY_S = 3.0
 DEDUP_PHOTO_TIMEOUT_S = 10.0
 DEDUP_PHOTO_MAX_BYTES = 5_000_000
 
+# --- Disk space warning (apps/listings/system_api.py; scripts/stack.sh reads the same name) ---
+# Free space, in GB, on the Docker disk below which the app warns that the database is about to
+# stop accepting writes. A warning only: nothing is ever pruned or deleted because of it.
+DISK_WARN_FREE_GB = env.float("DISK_WARN_FREE_GB", default=5)
+
 # --- Rate limiting ---
 RATELIMIT_USE_CACHE = "default"
 RATELIMIT_VIEW_RATE = "60/m"  # default fallback rate
