@@ -171,7 +171,7 @@
 										</p>
 									</div>
 									<div class="grid shrink-0 grid-cols-2 gap-2 sm:flex sm:items-center">
-										<Button class="col-span-2 sm:col-span-1" href="/listings?saved_search={f.id}">Atidaryti sąrašą</Button>
+										<Button class="col-span-2 sm:col-span-1" href="/listings?saved={f.id}">Atidaryti sąrašą</Button>
 										<Button variant="quiet" href="/filters?edit={f.id}">Redaguoti</Button>
 										<Button variant="quiet" loading={busy.includes(f.id)} onclick={() => switchOff(f)}>Išjungti</Button>
 									</div>

@@ -491,3 +491,28 @@ will be like.
 biggest portal is out of reach. Two main sources forbid bots in their terms. Land is one line
 in `.env` away but has never been crawled for real. The tool will be worth having when it holds
 a few hundred current Kretinga ads from five or six sources, and not before.
+
+---
+
+## 8. Ten more improvements (found after the run, not built)
+
+Each was checked against the code or the real scan before it went on this list. Ordered by
+what I think it is worth to you. Effort is my estimate for one agent with review.
+
+| # | Improvement | Evidence | Effort |
+|---|---|---|---|
+| 1 | **Merge duplicates inside one portal.** Dedup only pairs ads from different sources, and refuses a merge that would join two active ads of one portal. Two brokers posting the same house on one site stay two cards. | `classifier/dedup.py` module docstring. The real realu scan held what looks like one house twice: Žibininkų k., 64 m², built 1964, at 90,000 € and 95,000 €. | Medium. Needs a strict rule (same address key, area and year) and the same manual undo |
+| 2 | **Stop storing sold houses as for sale.** Only the pamario-nt plot branch skips an ad carrying a "Parduotas" badge. | Search of `spiders/listings/`: `pamario_nt.py` is the only spider that mentions it. | Small per spider, after a look at each site's sold marker |
+| 3 | **Make a page cap visible.** A scan that stops at `max_pages` is "not complete", so removed-ad detection never counts for that source, silently and for good. | Registry caps: capital 3, kretingosskelbimai 3, alio 5, alginosnt 5, the rest 10. Nobody has measured the live page counts. | Small: show "capped N scans in a row" on `/scans`, raise the caps that need it |
+| 4 | **One path for "something needs you".** The scan-problem notifier still sends its own e-mail: no Telegram, and the first block of a source can produce two messages (the queue's and the hourly e-mail). | `listings/notify.py` calls `send_mail` directly; everything else goes through `listings/channels.py`. | Small to medium: send through `channels`, then fold its problems into the attention queue |
+| 5 | **Frontend smoke tests.** There are none. The pages were proven by type checks and by clicking once. | `frontend/package.json` has no test script. A link that was never clicked was broken: "Atidaryti sąrašą" on `/filters` sent `?saved_search=` while the list reads `?saved=` (fixed today, one line). | Medium: ten to fifteen Playwright flows against a seeded private database, run through `scripts/wt.sh` |
+| 6 | **Disk and backup safety.** `pnpm start` checks Docker memory but not disk; backups stay on this laptop; there is no restore command and nobody has practised a restore. | `scripts/stack.sh` (memory check only); the nightly dump goes to `backend/backups/` and keeps the newest 7. The disk filled once during this run and Postgres refused writes. | Small: a disk check in `pnpm start` and on `/scans`, `pnpm backup` and `pnpm restore`, a copy to a second disk |
+| 7 | **Fill the city from the address.** Sources that give only an address leave `city` empty. The card falls back to the raw address, the dedup "same city" rule cannot use those ads, the digest and the map's town grouping lose the town. | All 31 real realu ads have an empty city; their address key already holds the settlement. | Small to medium, in `listings/normalize.py`, plus a backfill |
+| 8 | **Real undo for duplicate decisions.** The API cannot put a pair back to "undecided", so a sent verdict and the split of a group of three or more cannot be undone. The pair payload lacks photos and year, so the page makes two extra requests per pair. | Found by the U6 agent while clicking; `classifier/api.py`. | Small: one endpoint, two fields |
+| 9 | **List the ads a scan dropped.** A dropped ad is counted by reason, but you cannot see which ad it was. An ad whose address the geocoder never finds is dropped on every scan and is invisible for good. | `ScrapeRun.drop_reasons` holds counts only; the first real scan dropped 110 ads and showed a number. | Small: keep the URL and reason of dropped ads per run (capped), show them in the run detail |
+| 10 | **One app, not two.** The old pages (`/search`, `/finder`, `/searches`, `/preferences`, `/property`) sit beside the new ones with their own style and five type-check warnings, and there are two ways to say "not interested" (the old exclude and AI feedback, the new marks and disliked areas) and two ways to rank (AI criteria, keyword rules; see D2). | The route folders; `search/api.py` exclude endpoints; D2 and D10. | Medium, and it needs your decisions first: what survives. Nothing gets deleted, the old ones are switched off |
+
+Also noticed, smaller: the map page loads every point on each filter change although the API
+accepts a bounding box (fine below a few thousand ads); no page has had a keyboard-only
+walkthrough; the queue's notification is sent while a database transaction is open (a slow
+Telegram answer holds it for up to 10 s); `DEBUG` in `.env.example` is read by nothing.
