@@ -14,12 +14,14 @@ from apps.personal.feed import router as feed_router
 from apps.personal.keywords_api import router as keywords_router
 from apps.planning.api import router as planning_router
 from apps.search.api import router as search_router
+from apps.search.digest_api import router as digest_router
 
 api = NinjaAPI(title="Real Estate API", urls_namespace="api")
 api.add_router("/", search_router)
 api.add_router("/attention/", attention_router)
 api.add_router("/classifier/", classifier_router)
 api.add_router("/developers/", developers_router)
+api.add_router("/digest/", digest_router)
 api.add_router("/keywords/", keywords_router)
 api.add_router("/listings/", feed_router)
 api.add_router("/me/", personal_router)

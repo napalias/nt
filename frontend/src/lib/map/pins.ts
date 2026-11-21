@@ -1,0 +1,42 @@
+/**
+ * How each pin kind looks. MapLibre paints with plain colour strings, not Tailwind classes, so
+ * the values are mirrored here from `tailwind.config.js` (status colours, DESIGN.md "Status
+ * vocabulary"). The legend reads the same table, so the legend and the map cannot drift apart.
+ */
+import type { PinKind } from './geo';
+
+export interface PinStyle {
+	label: string;
+	fill: string;
+	stroke: string;
+	radius: number;
+	/** Colour of the hollow ring used when the position is only city-level. */
+	ring: string;
+}
+
+export const PIN_STYLES: Record<PinKind, PinStyle> = {
+	// gray-600: an ordinary active ad.
+	plain: { label: 'Skelbimas', fill: '#4f5667', stroke: '#ffffff', radius: 6, ring: '#4f5667' },
+	// status-new
+	new: { label: 'Naujas', fill: '#2347a0', stroke: '#ffffff', radius: 7.5, ring: '#2347a0' },
+	// status-drop
+	drop: { label: 'Kaina krito', fill: '#146c3a', stroke: '#ffffff', radius: 7.5, ring: '#146c3a' },
+	// status-favourite: pale gold fill with the dark gold ring, larger than the rest.
+	favourite: { label: 'Mėgstamas', fill: '#f2d98b', stroke: '#8a5a00', radius: 9, ring: '#8a5a00' },
+	// status-inactive: ghosted grey.
+	inactive: { label: 'Neaktualus', fill: '#cdd2db', stroke: '#5f6677', radius: 6, ring: '#5f6677' },
+	// status-hidden: ghosted violet; these pins sit inside the shaded zones.
+	hidden: { label: 'Paslėptas', fill: '#dcd5ec', stroke: '#5b4f78', radius: 6, ring: '#5b4f78' }
+};
+
+/** The shaded disliked areas use the hidden-status violet, so hidden pins read as "inside". */
+export const ZONE_COLOUR = '#5b4f78';
+
+/** Home marker colour: brand-700. */
+export const HOME_COLOUR = '#2347a0';
+
+/** Map background shown under the tiles (and instead of them when they cannot load). */
+export const MAP_BACKGROUND = '#eef0f4';
+
+/** Order of the kinds in the legend. */
+export const PIN_ORDER: PinKind[] = ['new', 'favourite', 'drop', 'inactive', 'hidden', 'plain'];

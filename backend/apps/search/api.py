@@ -760,18 +760,35 @@ def _cadastral_plot_out(plot: CadastralPlot) -> dict:
 # --- Listing exclusion ---
 
 
-class ValidityCheckResponse(Schema):
-    checked: int
-    deactivated: int
+class ValidityCheckQueued(Schema):
+    queued: bool
+    task_id: str
+    batch_size: int
 
 
-@router.post("/check-validity", response=ValidityCheckResponse)
+class ValidityCheckUnavailable(Schema):
+    detail: str
+
+
+# Listings one button press checks; the worker spaces requests to a site 3 s or more apart.
+VALIDITY_CHECK_BATCH = 50
+
+
+@router.post("/check-validity", response={202: ValidityCheckQueued, 503: ValidityCheckUnavailable})
 def check_validity(request):
-    """Trigger a synchronous validity check on the oldest-seen active listings."""
+    """Queue a validity check of the least recently checked active listings and answer at
+    once. The check itself (up to 50 polite fetches, minutes of work) runs on the worker;
+    its results show on each listing (last_checked_at, last_check_result)."""
     from apps.listings.tasks import check_listing_validity
 
-    result = check_listing_validity(batch_size=50)
-    return result
+    try:
+        result = check_listing_validity.delay(batch_size=VALIDITY_CHECK_BATCH)
+    except Exception:
+        logger.exception("Could not queue the validity check")
+        return Status(503, {"detail": "Užduočių eilė nepasiekiama; bandykite vėliau."})
+    return Status(
+        202, {"queued": True, "task_id": str(result.id), "batch_size": VALIDITY_CHECK_BATCH}
+    )
 
 
 class ExcludeIn(Schema):

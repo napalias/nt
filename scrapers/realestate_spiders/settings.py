@@ -63,7 +63,38 @@ PLAYWRIGHT_LAUNCH_OPTIONS = {"headless": True}
 # ---------------------------------------------------------------------------
 DOWNLOADER_MIDDLEWARES = {
     "realestate_spiders.middlewares.BlockDetectionMiddleware": 585,
+    # Retries with exponential backoff in place of Scrapy's immediate ones (same slot, 550).
+    "scrapy.downloadermiddlewares.retry.RetryMiddleware": None,
+    "realestate_spiders.retry.BackoffRetryMiddleware": 550,
+    # Before DownloadTimeoutMiddleware (350), which only fills in a missing timeout.
+    "realestate_spiders.retry.FetchModeTimeoutMiddleware": 340,
 }
+
+# ---------------------------------------------------------------------------
+# Timeouts and retries (realestate_spiders/retry.py). Politeness above is unchanged: the
+# retry waits are on top of DOWNLOAD_DELAY and never shorter than it.
+# ---------------------------------------------------------------------------
+# Per fetch mode: plain Scrapy HTTP, curl_cffi (browser TLS fingerprint), Playwright. The
+# global DOWNLOAD_TIMEOUT is the fallback for anything the middleware does not set.
+DOWNLOAD_TIMEOUT = 30
+NT_DOWNLOAD_TIMEOUTS_S = {"plain": 30, "curl_cffi": 45, "playwright": 90}
+# Playwright's own page.goto timeout (ms); a spider's playwright_page_goto_kwargs still win.
+PLAYWRIGHT_DEFAULT_NAVIGATION_TIMEOUT = 60_000
+# Three retries: 5 s, 15 s, 45 s (+ up to 20% jitter). Only what can clear by waiting:
+# network errors and timeouts (Scrapy's RETRY_EXCEPTIONS), 408, 5xx, 429. Never 401/403.
+RETRY_TIMES = 3
+RETRY_HTTP_CODES = [408, 429, 500, 502, 503, 504, 522, 524]
+NT_RETRY_BASE_S = 5
+NT_RETRY_FACTOR = 3
+NT_RETRY_MAX_S = 120
+NT_RETRY_JITTER = 0.2
+# 429: 60 s, 180 s, 540 s, at least what Retry-After asks; a Retry-After over 10 min gives up
+# (the run-level retry in apps/listings/tasks.py comes back much later). The site's slot delay
+# goes up to at most 30 s for the rest of the crawl.
+NT_RETRY_429_BASE_S = 60
+NT_RETRY_429_MAX_S = 600
+NT_RETRY_AFTER_MAX_S = 600
+NT_RATE_LIMIT_SLOT_DELAY_MAX_S = 30
 
 # ---------------------------------------------------------------------------
 # Item pipelines — added as they are implemented

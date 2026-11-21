@@ -167,7 +167,9 @@ export interface paths {
         put?: never;
         /**
          * Check Validity
-         * @description Trigger a synchronous validity check on the oldest-seen active listings.
+         * @description Queue a validity check of the least recently checked active listings and answer at
+         *     once. The check itself (up to 50 polite fetches, minutes of work) runs on the worker;
+         *     its results show on each listing (last_checked_at, last_check_result).
          */
         post: operations["apps_search_api_check_validity"];
         delete?: never;
@@ -391,7 +393,8 @@ export interface paths {
         put?: never;
         /**
          * Run Dedup Endpoint
-         * @description Run AI-powered cross-portal duplicate detection.
+         * @description Queue a dedup run now (the nightly task). Results appear in /clusters and
+         *     /dedup/pairs when the worker is done.
          */
         post: operations["apps_classifier_api_run_dedup_endpoint"];
         delete?: never;
@@ -409,11 +412,93 @@ export interface paths {
         };
         /**
          * List Clusters
-         * @description List detected duplicate clusters.
+         * @description Clusters with their members, newest change first. A cluster left with fewer than
+         *     `min_members` after a manual split is hidden by default.
          */
         get: operations["apps_classifier_api_list_clusters"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/classifier/clusters/{cluster_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Cluster */
+        get: operations["apps_classifier_api_get_cluster"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/classifier/clusters/{cluster_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Cluster Member
+         * @description Take one ad out of a cluster: it is recorded as a different property from every other
+         *     member (a manual verdict), so no later run puts it back. Nothing is deleted.
+         */
+        post: operations["apps_classifier_api_remove_cluster_member"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/classifier/dedup/pairs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Dedup Pairs
+         * @description Pair verdicts, newest first: the audit trail. `decision=unsure` lists the pairs waiting
+         *     for the AI judge or for the owner.
+         */
+        get: operations["apps_classifier_api_list_dedup_pairs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/classifier/dedup/verdict": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Dedup Verdict
+         * @description The owner's verdict on two ads. "same" merges their clusters; "different" takes
+         *     `listing_b` out of the cluster they share and keeps them apart for good. 409 when "same"
+         *     would join two ads already marked different.
+         */
+        post: operations["apps_classifier_api_submit_dedup_verdict"];
         delete?: never;
         options?: never;
         head?: never;
@@ -458,6 +543,128 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/digest/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Digest Status */
+        get: operations["apps_search_digest_api_digest_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/digest/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Digest Send
+         * @description Send the digest now (or, with dry_run, only build it and return the text). Runs inside
+         *     the request: a few seconds at most (Telegram has a timeout).
+         */
+        post: operations["apps_search_digest_api_digest_send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/keywords/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Rules
+         * @description The rules, heaviest first. Switched-off rules only with `include_inactive=true`.
+         */
+        get: operations["apps_personal_keywords_api_list_rules"];
+        put?: never;
+        /**
+         * Create Rule
+         * @description Add a rule and re-score every ad.
+         */
+        post: operations["apps_personal_keywords_api_create_rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/keywords/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Terms
+         * @description Test stems before saving them: how many active ads match, and a few titles.
+         */
+        post: operations["apps_personal_keywords_api_preview_terms"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/keywords/rescore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rescore
+         * @description Re-score every ad now. Rule changes already do this; use it after a bulk import.
+         */
+        post: operations["apps_personal_keywords_api_rescore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/keywords/{rule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Rule
+         * @description Change a rule, or switch it off with `is_active=false`. There is no delete.
+         */
+        patch: operations["apps_personal_keywords_api_update_rule"];
         trace?: never;
     };
     "/api/listings/": {
@@ -854,6 +1061,29 @@ export interface paths {
         };
         /** Summary */
         get: operations["apps_listings_api_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/scrapes/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Source Health
+         * @description One row per registry source: is it working, and when will it be tried again.
+         *
+         *     Reading it also catches up runs the stored state has not seen (crawls started by hand
+         *     with `scrapy crawl` never update it themselves).
+         */
+        get: operations["apps_listings_api_source_health"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1390,12 +1620,19 @@ export interface components {
             developers: components["schemas"]["DeveloperSummaryOut"][];
             restrictions: components["schemas"]["RestrictionsOut"];
         };
-        /** ValidityCheckResponse */
-        ValidityCheckResponse: {
-            /** Checked */
-            checked: number;
-            /** Deactivated */
-            deactivated: number;
+        /** ValidityCheckQueued */
+        ValidityCheckQueued: {
+            /** Queued */
+            queued: boolean;
+            /** Task Id */
+            task_id: string;
+            /** Batch Size */
+            batch_size: number;
+        };
+        /** ValidityCheckUnavailable */
+        ValidityCheckUnavailable: {
+            /** Detail */
+            detail: string;
         };
         /** ExcludeOut */
         ExcludeOut: {
@@ -1517,22 +1754,130 @@ export interface components {
             /** Created At */
             created_at: string;
         };
+        /** DedupRunOut */
+        DedupRunOut: {
+            /** Queued */
+            queued: boolean;
+            /** Task Id */
+            task_id: string;
+        };
+        /** ClusterMemberOut */
+        ClusterMemberOut: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /** Source */
+            source: string;
+            /** Source Url */
+            source_url: string;
+            /** Price */
+            price: number | null;
+            /** Area Sqm */
+            area_sqm: number | null;
+            /** Plot Area Ares */
+            plot_area_ares: number | null;
+            /** Rooms */
+            rooms: number | null;
+            /** Address Raw */
+            address_raw: string;
+            /** City */
+            city: string;
+            /** Is Active */
+            is_active: boolean;
+            /** Is Canonical */
+            is_canonical: boolean;
+        };
         /** ClusterOut */
         ClusterOut: {
             /** Id */
             id: number;
-            /** Listing Ids */
-            listing_ids: number[];
-            /** Listing Titles */
-            listing_titles: string[];
-            /** Sources */
-            sources: string[];
+            /** Method */
+            method: string;
             /** Confidence */
             confidence: number;
             /** Reasoning */
             reasoning: string;
+            /** Signals */
+            signals: {
+                [key: string]: unknown;
+            };
             /** Canonical Id */
             canonical_id: number | null;
+            /** Listing Ids */
+            listing_ids: number[];
+            /** Members */
+            members: components["schemas"]["ClusterMemberOut"][];
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** RemoveMemberIn */
+        RemoveMemberIn: {
+            /** Listing Id */
+            listing_id: number;
+        };
+        /** DedupPairOut */
+        DedupPairOut: {
+            /** Id */
+            id: number;
+            listing_a: components["schemas"]["ListingBriefOut"];
+            listing_b: components["schemas"]["ListingBriefOut"];
+            /** Decision */
+            decision: string;
+            /** Decided By */
+            decided_by: string;
+            /** Score */
+            score: number | null;
+            /** Signals */
+            signals: {
+                [key: string]: unknown;
+            };
+            /** Updated At */
+            updated_at: string;
+        };
+        /** ListingBriefOut */
+        ListingBriefOut: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /** Source */
+            source: string;
+            /** Source Url */
+            source_url: string;
+            /** Price */
+            price: number | null;
+            /** Area Sqm */
+            area_sqm: number | null;
+            /** Plot Area Ares */
+            plot_area_ares: number | null;
+            /** Rooms */
+            rooms: number | null;
+            /** Address Raw */
+            address_raw: string;
+            /** City */
+            city: string;
+            /** Is Active */
+            is_active: boolean;
+        };
+        /** VerdictOut */
+        VerdictOut: {
+            pair: components["schemas"]["DedupPairOut"];
+            cluster: components["schemas"]["ClusterOut"] | null;
+        };
+        /** VerdictIn */
+        VerdictIn: {
+            /** Listing A */
+            listing_a: number;
+            /** Listing B */
+            listing_b: number;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "same" | "different";
         };
         /** BboxParams */
         BboxParams: {
@@ -1561,6 +1906,178 @@ export interface components {
             status: string;
             /** Employee Count */
             employee_count: number | null;
+        };
+        /** DigestLogOut */
+        DigestLogOut: {
+            /** Id */
+            id: number;
+            /** Channel */
+            channel: string;
+            /** Status */
+            status: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Listing Count */
+            listing_count: number;
+            /** Error */
+            error: string;
+        };
+        /** DigestStatusOut */
+        DigestStatusOut: {
+            /** Channels */
+            channels: string[];
+            /** Digest Hour */
+            digest_hour: number;
+            /** Max Ads */
+            max_ads: number;
+            /** Recent */
+            recent: components["schemas"]["DigestLogOut"][];
+        };
+        /** DigestChannelOut */
+        DigestChannelOut: {
+            /** Status */
+            status: string;
+            /** New */
+            new: number;
+            /** Price Drops */
+            price_drops: number;
+            /** Listed */
+            listed: number;
+            /** More */
+            more: number;
+            /** Error */
+            error: string;
+        };
+        /** DigestSendOut */
+        DigestSendOut: {
+            /** Status */
+            status: string;
+            /** Dry Run */
+            dry_run: boolean;
+            /** Channels */
+            channels: {
+                [key: string]: components["schemas"]["DigestChannelOut"];
+            };
+            /**
+             * Preview
+             * @default
+             */
+            preview: string;
+        };
+        /** DigestSendIn */
+        DigestSendIn: {
+            /**
+             * Dry Run
+             * @default false
+             */
+            dry_run: boolean;
+            /**
+             * Force
+             * @default false
+             */
+            force: boolean;
+        };
+        /** KeywordRuleOut */
+        KeywordRuleOut: {
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /** Terms */
+            terms: string[];
+            /** Weight */
+            weight: number;
+            /** Is Active */
+            is_active: boolean;
+            /**
+             * Match Count
+             * @description Active ads this rule matches right now.
+             */
+            match_count: number;
+        };
+        /** KeywordRuleIn */
+        KeywordRuleIn: {
+            /**
+             * Label
+             * @description Clear Lithuanian name, unique (case ignored).
+             */
+            label: string;
+            /**
+             * Terms
+             * @description Word stems; folded, de-duplicated, 3+ characters.
+             */
+            terms: string[];
+            /**
+             * Weight
+             * @description Positive ranks higher, negative lower.
+             * @default 1
+             */
+            weight: number;
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+        };
+        /** KeywordPreviewOut */
+        KeywordPreviewOut: {
+            /**
+             * Count
+             * @description Active ads the stems match.
+             */
+            count: number;
+            /**
+             * Samples
+             * @description Up to 10 of them, newest first.
+             */
+            samples: components["schemas"]["KeywordSample"][];
+        };
+        /** KeywordSample */
+        KeywordSample: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+        };
+        /** KeywordPreviewIn */
+        KeywordPreviewIn: {
+            /** Terms */
+            terms: string[];
+        };
+        /** RescoreOut */
+        RescoreOut: {
+            /**
+             * Listings
+             * @description Ads looked at.
+             */
+            listings: number;
+            /**
+             * Changed
+             * @description Ads whose score or hits changed.
+             */
+            changed: number;
+            /**
+             * Rules
+             * @description Active rules used.
+             */
+            rules: number;
+        };
+        /**
+         * KeywordRulePatch
+         * @description Only the fields sent change. `null` is not a value for any of them.
+         */
+        KeywordRulePatch: {
+            /** Label */
+            label?: string | null;
+            /** Terms */
+            terms?: string[] | null;
+            /** Weight */
+            weight?: number | null;
+            /** Is Active */
+            is_active?: boolean | null;
         };
         /** FeedPageParams */
         FeedPageParams: {
@@ -2534,6 +3051,39 @@ export interface components {
             listings_total: number | null;
             /** New 7D */
             new_7d: number | null;
+            /** Health */
+            health: string;
+        };
+        /** SourceHealthOut */
+        SourceHealthOut: {
+            /** Spider */
+            spider: string;
+            /** Label */
+            label: string;
+            /** State */
+            state: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Health */
+            health: string;
+            /** Health Label */
+            health_label: string;
+            /** Last Run At */
+            last_run_at: string | null;
+            /** Last Ok At */
+            last_ok_at: string | null;
+            /** Consecutive Failures */
+            consecutive_failures: number;
+            /** Backoff Until */
+            backoff_until: string | null;
+            /** Next Retry At */
+            next_retry_at: string | null;
+            /** Last Error */
+            last_error: string;
+            /** Session Status */
+            session_status: string;
+            /** Open Attention */
+            open_attention: number;
         };
         /** AttentionOut */
         AttentionOut: {
@@ -2893,13 +3443,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ValidityCheckResponse"];
+                    "application/json": components["schemas"]["ValidityCheckQueued"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidityCheckUnavailable"];
                 };
             };
         };
@@ -3157,13 +3716,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ClusterOut"][];
+                    "application/json": components["schemas"]["DedupRunOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -3172,6 +3740,8 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                offset?: number;
+                min_members?: number;
             };
             header?: never;
             path?: never;
@@ -3186,6 +3756,131 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClusterOut"][];
+                };
+            };
+        };
+    };
+    apps_classifier_api_get_cluster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterOut"];
+                };
+            };
+        };
+    };
+    apps_classifier_api_remove_cluster_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveMemberIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    apps_classifier_api_list_dedup_pairs: {
+        parameters: {
+            query?: {
+                decision?: ("same" | "different" | "unsure") | null;
+                decided_by?: ("fuzzy" | "ai" | "manual") | null;
+                listing_id?: number | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DedupPairOut"][];
+                };
+            };
+        };
+    };
+    apps_classifier_api_submit_dedup_verdict: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerdictIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerdictOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -3230,6 +3925,166 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeveloperOut"];
+                };
+            };
+        };
+    };
+    apps_search_digest_api_digest_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DigestStatusOut"];
+                };
+            };
+        };
+    };
+    apps_search_digest_api_digest_send: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DigestSendIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DigestSendOut"];
+                };
+            };
+        };
+    };
+    apps_personal_keywords_api_list_rules: {
+        parameters: {
+            query?: {
+                include_inactive?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeywordRuleOut"][];
+                };
+            };
+        };
+    };
+    apps_personal_keywords_api_create_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeywordRuleIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeywordRuleOut"];
+                };
+            };
+        };
+    };
+    apps_personal_keywords_api_preview_terms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeywordPreviewIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeywordPreviewOut"];
+                };
+            };
+        };
+    };
+    apps_personal_keywords_api_rescore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RescoreOut"];
+                };
+            };
+        };
+    };
+    apps_personal_keywords_api_update_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeywordRulePatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeywordRuleOut"];
                 };
             };
         };
@@ -3894,6 +4749,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpiderSummaryOut"][];
+                };
+            };
+        };
+    };
+    apps_listings_api_source_health: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceHealthOut"][];
                 };
             };
         };

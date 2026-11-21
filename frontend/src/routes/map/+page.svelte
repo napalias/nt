@@ -1,13 +1,458 @@
 <script lang="ts">
-	import { EmptyState, PageHeader } from '$lib/ui';
+	/**
+	 * /map: every matching ad as a pin, the disliked areas shaded, the home point marked.
+	 *
+	 * What is in the URL (so a reload or a shared link returns to the same place):
+	 *   view=new|favourites   (absent = Visi)      saved=<saved filter id>     type=<property type>
+	 *   hidden=1 (show hidden ads)                 inactive=1 (show inactive ads)
+	 *   at=lat,lng,zoom       the camera
+	 *
+	 * Loading: the points endpoint is light and capped (settings.FEED_MAP_MAX_POINTS), so every
+	 * matching ad is loaded once per filter change; the map is not re-queried while panning.
+	 */
+	import { untrack } from 'svelte';
+	import { goto, replaceState } from '$app/navigation';
+	import { page } from '$app/stores';
+	import {
+		createDislikedLocation,
+		getDislikedLocations,
+		getMapPoints,
+		getSavedFilters,
+		getSettings,
+		patchDislikedLocation,
+		type DislikedLocation,
+		type FeedQuery,
+		type FeedView,
+		type MapPoint,
+		type SavedFilter,
+		type Settings
+	} from '$lib/api/app';
+	import { errorMessage } from '$lib/api/http';
+	import {
+		ActionBar,
+		Button,
+		Chip,
+		EmptyState,
+		ErrorNotice,
+		Icon,
+		SegmentedControl,
+		Select,
+		Skeleton,
+		formatNumber,
+		plural,
+		toast
+	} from '$lib/ui';
+	import AdMap from '$lib/map/AdMap.svelte';
+	import ListingSheet from '$lib/map/ListingSheet.svelte';
+	import PinLegend from '$lib/map/PinLegend.svelte';
+	import { formatView, parseView, type ViewState } from '$lib/map/geo';
+	import { PROPERTY_TYPE_LABELS } from '$lib/map/labels';
+
+	const VIEW_OPTIONS = [
+		{ value: 'all', label: 'Visi' },
+		{ value: 'new', label: 'Nauji' },
+		{ value: 'favourites', label: 'Mėgstami' }
+	];
+	const TYPE_OPTIONS = Object.entries(PROPERTY_TYPE_LABELS).map(([value, label]) => ({
+		value,
+		label
+	}));
+	/** Shown when there is neither a home point nor an ad to centre on: all of Lithuania. */
+	const FALLBACK_VIEW: ViewState = { lat: 55.2, lng: 23.9, zoom: 6.5 };
+	const HOME_ZOOM = 11;
+
+	// --- Filters, read from the URL ---------------------------------------------------------
+
+	const params = $derived($page.url.searchParams);
+	const view = $derived<FeedView>(
+		params.get('view') === 'new' || params.get('view') === 'favourites'
+			? (params.get('view') as FeedView)
+			: 'all'
+	);
+	const hiddenOn = $derived(params.get('hidden') === '1');
+	const inactiveOn = $derived(params.get('inactive') === '1');
+	const savedParam = $derived(params.get('saved') ?? '');
+	const typeParam = $derived(params.get('type') ?? '');
+
+	const query = $derived.by<FeedQuery>(() => {
+		const saved = Number(savedParam);
+		return {
+			view,
+			show_hidden: hiddenOn,
+			include_inactive: inactiveOn,
+			saved_search: savedParam && Number.isFinite(saved) ? saved : null,
+			property_types: typeParam || null
+		};
+	});
+	const narrowed = $derived(
+		view !== 'all' || hiddenOn || inactiveOn || savedParam !== '' || typeParam !== ''
+	);
+
+	// The controls hold their own state (they are bound) and follow the URL when it changes.
+	let hiddenChip = $state(false);
+	let inactiveChip = $state(false);
+	let savedValue = $state('');
+	let typeValue = $state('');
+	$effect(() => {
+		hiddenChip = hiddenOn;
+		inactiveChip = inactiveOn;
+		savedValue = savedParam;
+		typeValue = typeParam;
+	});
+
+	function setParam(key: string, value: string | null): void {
+		const url = new URL($page.url);
+		if (value) url.searchParams.set(key, value);
+		else url.searchParams.delete(key);
+		void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+	}
+
+	// --- Data -------------------------------------------------------------------------------
+
+	let points = $state.raw<MapPoint[]>([]);
+	let truncated = $state(false);
+	let limit = $state(0);
+	let loading = $state(true);
+	let pointsDone = $state(false);
+	let loadError = $state<unknown>(undefined);
+	let pointsController: AbortController | undefined;
+
+	async function loadPoints(q: FeedQuery): Promise<void> {
+		pointsController?.abort();
+		pointsController = new AbortController();
+		const { signal } = pointsController;
+		loading = true;
+		loadError = undefined;
+		try {
+			const result = await getMapPoints(q, { signal });
+			if (signal.aborted) return;
+			points = result.points;
+			truncated = result.truncated;
+			limit = result.limit;
+		} catch (error) {
+			if (signal.aborted) return;
+			loadError = error;
+		} finally {
+			if (!signal.aborted) {
+				loading = false;
+				pointsDone = true;
+			}
+		}
+	}
+
+	// Reload whenever a filter changes (panning and zooming do not change `query`).
+	$effect(() => {
+		const q = query;
+		untrack(() => {
+			clearSelection();
+			void loadPoints(q);
+		});
+	});
+
+	let settings = $state.raw<Settings | null>(null);
+	let disliked = $state.raw<DislikedLocation[]>([]);
+	let savedFilters = $state.raw<SavedFilter[]>([]);
+	let auxFailed = $state<string[]>([]);
+	let auxError = $state<unknown>(undefined);
+	let auxDone = $state(false);
+
+	/** The home point, the disliked areas and the saved filters: the map works without them. */
+	async function loadAux(): Promise<void> {
+		const [home, zones, filters] = await Promise.allSettled([
+			getSettings(),
+			getDislikedLocations(),
+			getSavedFilters()
+		]);
+		const failed: string[] = [];
+		let firstError: unknown = undefined;
+		if (home.status === 'fulfilled') {
+			settings = home.value;
+		} else {
+			failed.push('namų tašką');
+			firstError = home.reason;
+		}
+		if (zones.status === 'fulfilled') {
+			disliked = zones.value;
+		} else {
+			failed.push('nemėgstamas vietas');
+			firstError ??= zones.reason;
+		}
+		if (filters.status === 'fulfilled') {
+			savedFilters = filters.value;
+		} else {
+			failed.push('išsaugotus filtrus');
+			firstError ??= filters.reason;
+		}
+		auxFailed = failed;
+		auxError = firstError;
+		auxDone = true;
+	}
+	void loadAux();
+
+	const savedOptions = $derived(savedFilters.map((f) => ({ value: String(f.id), label: f.name })));
+	const home = $derived(settings?.home ?? null);
+
+	// --- The camera -------------------------------------------------------------------------
+
+	const urlView = parseView($page.url.searchParams.get('at'));
+	const initialView = urlView ?? FALLBACK_VIEW;
+	let positioned = urlView !== null;
+	let map = $state<ReturnType<typeof AdMap>>();
+
+	// Without `at` in the URL: start on the home point when there is one, else fit the ads.
+	$effect(() => {
+		if (positioned || !map || !auxDone || !pointsDone) return;
+		positioned = true;
+		untrack(() => {
+			if (home) map?.jumpTo({ lat: home.lat, lng: home.lng, zoom: HOME_ZOOM });
+			else map?.fitTo(points);
+		});
+	});
+
+	let writeTimer: ReturnType<typeof setTimeout> | undefined;
+	function onviewchange(next: ViewState): void {
+		clearTimeout(writeTimer);
+		writeTimer = setTimeout(() => {
+			const url = new URL(window.location.href);
+			url.searchParams.set('at', formatView(next));
+			replaceState(url, $page.state);
+		}, 300);
+	}
+
+	// --- Selection --------------------------------------------------------------------------
+
+	let picked = $state<number[]>([]);
+	let activeId = $state<number | null>(null);
+	const selectedIds = $derived(activeId !== null ? [activeId] : picked);
+	const pointsById = $derived(new Map(points.map((p) => [p.id, p])));
+
+	function onpick(ids: number[]): void {
+		picked = ids;
+		activeId = ids.length === 1 ? ids[0] : null;
+	}
+
+	function clearSelection(): void {
+		picked = [];
+		activeId = null;
+	}
+
+	function onfavourite(id: number, value: boolean): void {
+		points = points.map((p) => (p.id === id ? { ...p, is_favourite: value } : p));
+	}
+
+	async function ondislike(id: number): Promise<void> {
+		try {
+			const zone = await createDislikedLocation({ listing_id: id, note: '' });
+			disliked = [...disliked, zone];
+			clearSelection();
+			const hiddenNow = zone.hidden_count
+				? `: paslėpta ${zone.hidden_count} ${plural(zone.hidden_count, 'skelbimas', 'skelbimai', 'skelbimų')}`
+				: '';
+			toast.show(`Vieta pažymėta kaip nemėgstama${hiddenNow}`, {
+				actionLabel: 'Atšaukti',
+				onaction: () => void undoDislike(zone.id)
+			});
+			void loadPoints(query);
+		} catch (error) {
+			toast.error(errorMessage(error, 'Nepavyko pažymėti vietos'));
+		}
+	}
+
+	/** Undo is a flag (`is_active: false`), never a delete. */
+	async function undoDislike(zoneId: number): Promise<void> {
+		try {
+			await patchDislikedLocation(zoneId, { is_active: false });
+			disliked = disliked.filter((zone) => zone.id !== zoneId);
+			void loadPoints(query);
+		} catch (error) {
+			toast.error(errorMessage(error, 'Nepavyko atšaukti'));
+		}
+	}
+
+	function onWindowKeydown(event: KeyboardEvent): void {
+		if (event.key === 'Escape' && picked.length) clearSelection();
+	}
+
+	// --- Map state reported by the map ------------------------------------------------------
+
+	let tilesFailed = $state(false);
+	let unavailable = $state(false);
+	const hasSelection = $derived(picked.length > 0);
+	const showEmpty = $derived(pointsDone && !loading && !loadError && points.length === 0);
 </script>
 
 <svelte:head>
 	<title>Žemėlapis — NT Paieška</title>
 </svelte:head>
 
-<PageHeader title="Žemėlapis" description="Skelbimų vietos, nemėgstamos zonos ir namų taškas." />
+<svelte:window onkeydown={onWindowKeydown} />
 
-<div class="page-container">
-	<EmptyState title="Skyrius dar kuriamas" description="Jis atsiras čia, kai bus paruoštas." />
+{#snippet notice(text: string)}
+	<p
+		class="pointer-events-auto flex items-start gap-2 rounded-card border border-status-warning-line bg-status-warning-soft px-3 py-2 text-sm text-status-warning shadow-overlay"
+	>
+		<Icon name="alert-triangle" class="mt-0.5" />
+		<span>{text}</span>
+	</p>
+{/snippet}
+
+<!-- The page does not scroll: toolbar on top, the map takes the rest under the sticky header. -->
+<div class="flex h-[calc(100dvh-var(--header-h))] flex-col">
+	<h1 class="sr-only">Žemėlapis</h1>
+
+	<ActionBar position="top">
+		<SegmentedControl
+			class="order-1"
+			label="Skelbimų rodinys"
+			options={VIEW_OPTIONS}
+			param="view"
+			defaultValue="all"
+		/>
+		<p class="order-2 ml-auto text-sm tabular-nums text-ink-muted sm:order-3" aria-live="polite">
+			{#if loading}
+				Kraunama…
+			{:else if !loadError}
+				{formatNumber(points.length)}
+				{plural(points.length, 'skelbimas', 'skelbimai', 'skelbimų')}
+			{/if}
+		</p>
+		<div
+			class="order-3 flex min-w-0 basis-full items-center gap-2 overflow-x-auto sm:order-2 sm:basis-auto"
+		>
+			<Select
+				class="w-36 shrink-0 sm:w-44"
+				aria-label="Išsaugotas filtras"
+				placeholder="Visi skelbimai"
+				options={savedOptions}
+				bind:value={savedValue}
+				onchange={(event: Event) =>
+					setParam('saved', (event.currentTarget as HTMLSelectElement).value || null)}
+			/>
+			<Select
+				class="w-32 shrink-0 sm:w-40"
+				aria-label="Turto tipas"
+				placeholder="Visi tipai"
+				options={TYPE_OPTIONS}
+				bind:value={typeValue}
+				onchange={(event: Event) =>
+					setParam('type', (event.currentTarget as HTMLSelectElement).value || null)}
+			/>
+			<Chip bind:pressed={hiddenChip} onclick={() => setParam('hidden', hiddenOn ? null : '1')}>
+				Rodyti paslėptus
+			</Chip>
+			<Chip
+				bind:pressed={inactiveChip}
+				onclick={() => setParam('inactive', inactiveOn ? null : '1')}
+			>
+				Rodyti neaktualius
+			</Chip>
+		</div>
+	</ActionBar>
+
+	<div class="relative min-h-0 flex-1 bg-gray-100">
+		<div class="absolute inset-0">
+			<AdMap
+				bind:this={map}
+				{points}
+				{disliked}
+				{home}
+				{selectedIds}
+				{initialView}
+				{onpick}
+				onclear={clearSelection}
+				{onviewchange}
+				bind:tilesFailed
+				bind:unavailable
+			/>
+		</div>
+
+		<!-- Things the owner must know, quiet and on top; they never block the map. -->
+		<div class="pointer-events-none absolute inset-x-3 top-3 right-14 z-10 flex flex-col gap-2">
+			{#if loadError}
+				<ErrorNotice
+					class="pointer-events-auto shadow-overlay"
+					title="Nepavyko užkrauti skelbimų žemėlapiui"
+					error={loadError}
+					onretry={() => loadPoints(query)}
+				/>
+			{/if}
+			{#if auxFailed.length}
+				<ErrorNotice
+					class="pointer-events-auto shadow-overlay"
+					title={`Nepavyko užkrauti: ${auxFailed.join(', ')}`}
+					error={auxError}
+					onretry={loadAux}
+				/>
+			{/if}
+			{#if truncated}
+				{@render notice(
+					`Rodoma tik pirmi ${formatNumber(limit)} skelbimų. Susiaurinkite filtrus, kad matytumėte visus.`
+				)}
+			{/if}
+			{#if tilesFailed && !unavailable}
+				{@render notice(
+					'Nepavyko užkrauti žemėlapio plytelių (nėra ryšio?). Skelbimai ir zonos rodomi be pagrindo.'
+				)}
+			{/if}
+		</div>
+
+		{#if loading && !pointsDone}
+			<div class="absolute inset-0 z-10 flex items-center justify-center bg-canvas/70">
+				<div class="w-60 space-y-2 rounded-card border border-line bg-surface p-4 shadow-overlay">
+					<p class="text-sm font-medium text-ink">Kraunami skelbimai…</p>
+					<Skeleton lines={2} />
+				</div>
+			</div>
+		{/if}
+
+		{#if showEmpty && !unavailable}
+			<div class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4">
+				<div class="pointer-events-auto rounded-card border border-line bg-surface shadow-overlay">
+					<EmptyState
+						icon="map-pin"
+						title="Skelbimų nerasta"
+						description={narrowed
+							? 'Pagal pasirinktus filtrus žemėlapyje skelbimų nėra.'
+							: 'Žemėlapyje dar nėra skelbimų su vieta.'}
+					>
+						{#snippet actions()}
+							{#if narrowed}<Button href="/map">Pašalinti filtrus</Button>{/if}
+						{/snippet}
+					</EmptyState>
+				</div>
+			</div>
+		{/if}
+
+		{#if unavailable}
+			<div class="absolute inset-0 z-10 flex items-center justify-center bg-canvas p-4">
+				<EmptyState
+					icon="map-pin"
+					title="Žemėlapio paleisti nepavyko"
+					description="Naršyklė nepalaiko žemėlapio brėžimo (WebGL). Skelbimus galima peržiūrėti sąraše."
+				>
+					{#snippet actions()}
+						<Button href="/listings">Atidaryti skelbimų sąrašą</Button>
+					{/snippet}
+				</EmptyState>
+			</div>
+		{/if}
+
+		<PinLegend class={`absolute bottom-8 right-3 z-10 ${hasSelection ? 'max-sm:hidden' : ''}`} />
+
+		{#if hasSelection}
+			<div
+				class="absolute inset-x-0 bottom-0 z-20 flex max-h-[55%] flex-col pb-[env(safe-area-inset-bottom)] sm:pb-0 sm:inset-x-auto sm:bottom-auto sm:left-3 sm:top-3 sm:max-h-[calc(100%-1.5rem)] sm:w-[22rem]"
+			>
+				<ListingSheet
+					ids={picked}
+					{activeId}
+					{pointsById}
+					onselect={(id) => (activeId = id)}
+					onclose={clearSelection}
+					{onfavourite}
+					{ondislike}
+				/>
+			</div>
+		{/if}
+	</div>
 </div>
