@@ -516,3 +516,21 @@ Also noticed, smaller: the map page loads every point on each filter change alth
 accepts a bounding box (fine below a few thousand ads); no page has had a keyboard-only
 walkthrough; the queue's notification is sent while a database transaction is open (a slow
 Telegram answer holds it for up to 10 s); `DEBUG` in `.env.example` is read by nothing.
+
+---
+
+## 9. Second round (21 Nov, 13:15): building the items from section 8
+
+You asked me to start on them with the right model for each. Item 10 is not started: it needs
+your decisions first (what survives of the old pages and features).
+
+| Task | Items | What | Model | Owns |
+|---|---|---|---|---|
+| T20 | 1, 8 (API) | Same-portal duplicates under strict rules; "back to undecided"; photo and year in the pair payload | Opus (dedup, high risk) | `classifier/dedup.py`, `fuzzy.py`, `api.py` |
+| T21 | 2 | Sold ads are not stored as for sale; a held ad seen as sold is switched off | Opus (scraper design) | spiders, `pipelines.py`, `listings/store.py` |
+| T22 | 3, 9 | Dropped ads listed per run; a page cap that blocks removed-ad detection shown on `/scans` | Sonnet + impeccable | `listings/models.py` (the one migration), recorder, scans API, `/scans` |
+| T23 | 4 | Scan-problem messages go through the shared channels (Telegram too), never twice for one problem | Sonnet | `listings/notify.py` |
+| T24 | 5 | End-to-end smoke tests in a headless browser against a seeded private copy | Sonnet | `e2e/`, `scripts/wt.sh` |
+| T25 | 6 | Disk check in `pnpm start` and on `/scans`; `pnpm backup`; a restore drill that never touches the live database | Sonnet | `scripts/stack.sh`, `package.json`, a small system API |
+| T26 | 7 | City filled from the address when the source gives none, plus a backfill | Opus (normalisation feeds dedup) | `listings/normalize.py`, `geo/lt_address.py` |
+| U7 | 8 (UI) | `/duplicates` uses the real undo | Sonnet + impeccable | after T20 |
