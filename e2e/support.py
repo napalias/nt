@@ -31,13 +31,16 @@ from playwright.sync_api import BrowserContext, Page, expect, sync_playwright
 BASE = os.environ.get("E2E_BASE_URL", "http://localhost:5173").rstrip("/")
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 if urlsplit(BASE).hostname not in LOCAL_HOSTS:
-    raise SystemExit(f"E2E_BASE_URL must be local, got {BASE!r}: the suite never visits a real site.")
+    raise SystemExit(
+        f"E2E_BASE_URL must be local, got {BASE!r}: the suite never visits a real site."
+    )
 
 SHOTS = Path(os.environ.get("E2E_SHOTS", ".shots/e2e"))
 # A dev server compiles each page on first use: be generous, a failing test still ends.
 TIMEOUT_MS = int(os.environ.get("E2E_TIMEOUT_MS", "20000"))
 DESKTOP = {"width": 1440, "height": 900}
 PHONE = {"width": 390, "height": 844}
+
 
 def _png(size: int, grey: int) -> bytes:
     """A flat grey square PNG, built here so no image file or library is needed."""
@@ -104,7 +107,8 @@ class Api:
             with urllib.request.urlopen(request, timeout=30) as response:
                 raw = response.read()
         except urllib.error.HTTPError as error:
-            raise AssertionError(f"{method} /api{path} -> {error.code}: {error.read()[:300]!r}")
+            body = error.read()[:300]
+            raise AssertionError(f"{method} /api{path} -> {error.code}: {body!r}") from None
         return json.loads(raw) if raw else None
 
     def get(self, path: str):
@@ -233,7 +237,11 @@ class E2ETestCase(unittest.TestCase):
 
     def _route(self, route) -> None:
         host = urlsplit(route.request.url).hostname or ""
-        if host not in LOCAL_HOSTS and host not in STUBBED_HOSTS and not host.endswith(STUBBED_SUFFIXES):
+        if (
+            host not in LOCAL_HOSTS
+            and host not in STUBBED_HOSTS
+            and not host.endswith(STUBBED_SUFFIXES)
+        ):
             self.problems.append(f"request to an outside host: {route.request.url}")
         _stub_outside(route)
 
@@ -251,8 +259,9 @@ class E2ETestCase(unittest.TestCase):
             if not any(
                 status == response.status and part in response.url for status, part in self._allowed
             ):
+                where = f"{url.path}?{url.query}" if url.query else url.path
                 self.problems.append(
-                    f"HTTP {response.status} from {response.request.method} {url.path}?{url.query}"
+                    f"HTTP {response.status} from {response.request.method} {where}"
                 )
 
     def _on_request_failed(self, request) -> None:
@@ -335,7 +344,9 @@ class E2ETestCase(unittest.TestCase):
         for row in self.api.disliked():
             if before.get(row["id"], False) != row["is_active"]:
                 self.api.call(
-                    "PATCH", f"/me/disliked-locations/{row['id']}", {"is_active": before.get(row["id"], False)}
+                    "PATCH",
+                    f"/me/disliked-locations/{row['id']}",
+                    {"is_active": before.get(row["id"], False)},
                 )
 
     def snapshot_locations(self) -> None:
