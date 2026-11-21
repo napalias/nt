@@ -178,6 +178,12 @@ SOLD_GUARD_MIN_COUNT = 3
 # How long after a price cut the "price dropped" badge stays on an ad.
 PRICE_DROP_BADGE_DAYS = 30
 
+# --- Change log (apps/listings/store.py, ListingChange): what a seller changed ---
+# The longest old or new value one change row keeps, in characters (a description keeps the
+# part around what changed), and how much unchanged text is kept on each side of a change.
+LISTING_CHANGE_TEXT_MAX = 300
+LISTING_CHANGE_TEXT_CONTEXT = 40
+
 # --- Geocoding (apps/geo/geocoder.py) ---
 # A "not found" answer is trusted this long, then the geocoder is asked again.
 GEOCODE_NEGATIVE_TTL_DAYS = 7

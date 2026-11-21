@@ -401,6 +401,151 @@ def normalize_listing_type(value: object) -> str | None:
 
 
 # =============================================================================================
+# Land purpose, utilities, reservation (read from the shared raw_data keys)
+# =============================================================================================
+#
+# The spiders put a plot's facts into raw_data under keys shared by every source
+# (scrapers' spiders/listings/plots.py): `land_purpose` (the purpose as the page states it),
+# `features` (the page's structured feature list) and `utilities` (the entries of it that name
+# a utility). AvailabilityPipeline adds `availability: "reserved"`. Only these structured keys
+# are read: a purpose or a utility is never guessed from the free-text description.
+
+# Listing.LandPurpose and Listing.Utility values (a backend test keeps them in step).
+LAND_PURPOSES = ("house_plot", "agricultural", "forest", "recreational", "commercial", "other")
+UTILITIES = ("electricity", "water", "sewage", "gas", "paved_road")
+RESERVED = "reserved"  # raw_data["availability"] of an ad the portal shows reserved
+
+# (purpose, pattern) on folded words. The match that starts first wins ("namų valda + žemės ūkio"
+# is a house plot); at one position the earlier entry wins. A purpose these do not name is
+# "other". Multi-storey residential land ("daugiaaukštės gyvenamosios") is not a house plot: it
+# is caught as "other" before "gyvenam" can match a word later.
+_LAND_PURPOSE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("other", re.compile(r"\bdaugiaaukst")),
+    (
+        "house_plot",
+        re.compile(r"\bnam(?:u|o) vald|\bnam(?:u|o) statyb|\bgyvenam|\bvienbuc|\bdvibuc|\bkotedz"),
+    ),
+    (
+        "agricultural",
+        re.compile(r"\bzemes uki|\bukinink|\bsod(?:u|o|ai|as)\b|\bsodinink"),
+    ),
+    ("forest", re.compile(r"\bmisk")),
+    ("recreational", re.compile(r"\brekreac|\bpoilsio\b")),
+    ("commercial", re.compile(r"\bkomercin")),
+)
+
+
+def normalize_land_purpose(value: object) -> str:
+    """A Listing.LandPurpose value from the purpose a page states: "Namų valda", "Namų valdos",
+    "Namo statybai", "Mažaaukščių gyvenamųjų namų statybos" -> "house_plot"; "žemės ūkio
+    paskirties", "sodų bendrijų" -> "agricultural"; "Miškų ūkio" -> "forest"; "Rekreacinė" ->
+    "recreational"; "Komercinė" -> "commercial". A stated purpose none of these name ("Kita",
+    "daugiaaukštės gyvenamosios paskirties") -> "other". Blank or not a text -> "" (unknown).
+    Case and diacritics do not matter; the codes themselves pass through."""
+    if not isinstance(value, str):
+        return ""
+    raw = value.strip().lower()
+    if raw in LAND_PURPOSES:
+        return raw
+    text = " ".join(words(value))
+    if not text:
+        return ""
+    best: tuple[int, int, str] | None = None
+    for priority, (purpose, pattern) in enumerate(_LAND_PURPOSE_PATTERNS):
+        match = pattern.search(text)
+        if match and (best is None or (match.start(), priority) < best[:2]):
+            best = (match.start(), priority, purpose)
+    return best[2] if best else "other"
+
+
+# An entry with one of these words says the utility is missing or only possible ("Vanduo:
+# nėra", "Elektra: galima prisijungti"): it names no utility.
+_NOT_THERE = frozenset(
+    {"nera", "be", "nebus", "neprivesta", "neprivestas", "galima", "galimybe", "galimybes"}
+)
+# "vandens ..." names a water supply only with one of these after it ("vandens tiekimas",
+# "vandens įvadas"), not "vandens telkinys" (a lake nearby).
+_WATER_AFTER_VANDENS = ("tiek", "ivad", "pajung", "prived", "sistem")
+
+
+def _entry_utilities(entry: str) -> set[str]:
+    """The Listing.Utility codes one structured feature entry names."""
+    tokens = words(entry)
+    if not tokens or _NOT_THERE.intersection(tokens):
+        return set()
+    found: set[str] = set()
+    for i, token in enumerate(tokens):
+        after = tokens[i + 1] if i + 1 < len(tokens) else ""
+        before = tokens[i - 1] if i else ""
+        if token.startswith("elektr"):
+            found.add("electricity")
+        if (
+            token == "vanduo"
+            or token.startswith("vandentiek")
+            or (token == "vandens" and after.startswith(_WATER_AFTER_VANDENS))
+        ):
+            found.add("water")
+        # "lietaus nuotekos" is storm drainage, not a sewer.
+        if token.startswith("kanaliz") or (token.startswith("nuotek") and before != "lietaus"):
+            found.add("sewage")
+        if token in ("dujos", "duju") or token.startswith(("dujotiek", "dujin")):
+            found.add("gas")
+        if token.startswith("asfalt"):
+            found.add("paved_road")
+    return found
+
+
+def normalize_utilities(value: object) -> list[str]:
+    """The Listing.Utility codes a structured feature list names, each once, in UTILITIES
+    order: ["Elektra", "Vanduo: Miesto", "Asfaltuotas privažiavimas", "Tvora"] ->
+    ["electricity", "water", "paved_road"]. Entries that name no utility ("Tvora",
+    "Geodeziniai matavimai") or say it is missing ("Vanduo: nėra") are left out. A text is split
+    on commas and semicolons ("Elektra, Vanduo"); anything else that is not a list -> []."""
+    if isinstance(value, str):
+        entries: list[object] = re.split(r"[,;]", value)
+    elif isinstance(value, list | tuple):
+        entries = list(value)
+    else:
+        return []
+    found: set[str] = set()
+    for entry in entries:
+        if isinstance(entry, str):
+            found |= _entry_utilities(entry)
+    return [code for code in UTILITIES if code in found]
+
+
+def _raw(raw_data: object) -> dict:
+    return raw_data if isinstance(raw_data, dict) else {}
+
+
+def land_purpose_from_raw(raw_data: object) -> str:
+    """Listing.land_purpose for an ad whose raw_data is `raw_data` ("" when it states none)."""
+    return normalize_land_purpose(_raw(raw_data).get("land_purpose"))
+
+
+def has_structured_features(raw_data: object) -> bool:
+    """Whether the ad's page had a structured feature field (so [] utilities means "none
+    named", not "never read")."""
+    raw = _raw(raw_data)
+    return "features" in raw or "utilities" in raw
+
+
+def utilities_from_raw(raw_data: object) -> list[str]:
+    """Listing.utilities for an ad whose raw_data is `raw_data`: from the whole structured
+    `features` list (it also names a paved road, which the spiders' `utilities` subset leaves
+    out), else from `utilities`; [] when the page had neither."""
+    raw = _raw(raw_data)
+    if "features" in raw:
+        return normalize_utilities(raw["features"])
+    return normalize_utilities(raw.get("utilities"))
+
+
+def reserved_from_raw(raw_data: object) -> bool:
+    """Whether AvailabilityPipeline recorded the ad as reserved in `raw_data`."""
+    return _raw(raw_data).get("availability") == RESERVED
+
+
+# =============================================================================================
 # URLs, photos, ids
 # =============================================================================================
 

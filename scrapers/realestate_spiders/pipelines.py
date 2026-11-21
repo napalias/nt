@@ -68,7 +68,9 @@ RESERVED_STAT = "nt/items_reserved"  # reserved ads, kept and stored as active
 class AvailabilityPipeline:
     """Sold and reserved ads (realestate_spiders/availability.py). Only processes ListingItem.
 
-    Reads and removes the spider's `_status_marks`. Nothing marked: the item passes unchanged.
+    Reads and removes the spider's `_status_marks`, and sets `is_reserved`: the one place that
+    decides it, for every item that goes on. Nothing marked: `is_reserved` is False and the
+    item is otherwise unchanged.
 
     Sold: never stored as a for-sale listing. The item is dropped as "Sold on the portal" by a
     `SoldOnPortal` drop that carries the row identity (source, stable source id, canonical URL,
@@ -82,8 +84,9 @@ class AvailabilityPipeline:
     switches it back on.
 
     Reserved: kept, and stored as active (a reservation can fall through; the ad is still on
-    offer). raw_data gets `availability: "reserved"` and the marks; NormalizePipeline hashes
-    that, so a row is rewritten when a reservation starts or ends.
+    offer), with `is_reserved` True. raw_data also gets `availability: "reserved"` and the
+    marks; NormalizePipeline hashes that, so a row is rewritten when a reservation starts or
+    ends (and the store compares the flag itself too).
 
     Runs right after the scrub and before Jev's screens and validation: a sold ad costs no
     judge call and no geocoding, and is not dropped for a missing field instead.
@@ -94,6 +97,7 @@ class AvailabilityPipeline:
             return item
         marks = list(item.pop("_status_marks", None) or [])
         state = availability(marks)
+        item["is_reserved"] = state is Availability.RESERVED
         if state is None:
             return item
         stats = spider.crawler.stats
@@ -209,14 +213,19 @@ class NormalizePipeline:
     Prices, areas and plot sizes become numbers (plots in ares), rooms and years whole
     numbers, the currency an ISO code, the property and listing type Listing choices, photos
     absolute unique URLs, the URL canonical (no fragment, no tracking parameters), the source
-    id stable, and `address_key` is added. A value that cannot be used becomes None and is
+    id stable, and `address_key` is added. `land_purpose` and `utilities` become Listing codes,
+    read from raw_data's shared keys only (spiders/listings/plots.py: `land_purpose`,
+    `features`, `utilities`; never the description), "" and [] when the page names none; a
+    spider's own value for them is ignored. A value that cannot be used becomes None and is
     counted in `nt/normalize/<field>_rejected`; an ad whose property or listing type is not
     known is dropped. Coordinates outside Lithuania are removed so the geocoder runs.
 
     The content hash covers what a reader sees and what the store compares: source, URL,
     types, price, currency, area, plot, rooms, title, address, description, and a reservation
     when there is one. Not photos (CDN URLs churn) and not coordinates (the geocoder's answer
-    may vary)."""
+    may vary). The build year, the photo count, land purpose and utilities are not hashed
+    either: the store compares those columns itself (store.UNHASHED_FIELDS), so adding them
+    here would change every stored ad's hash for nothing."""
 
     # (item field, parser, rejected-stat name)
     NUMBERS = (
@@ -279,6 +288,9 @@ class NormalizePipeline:
         )
         self._photos(item, spider)
         self._coordinates(item, spider)
+        raw = item.get("raw_data")
+        item["land_purpose"] = normalize.land_purpose_from_raw(raw)
+        item["utilities"] = normalize.utilities_from_raw(raw)
         item["address_key"] = normalize.address_key(item.get("address"), item.get("city"))
         # After the key, which stays what the source's own city gives: a source city is kept
         # as written, a missing one comes from the address (or stays "" when unsure).
@@ -602,6 +614,11 @@ class DjangoWritePipeline:
             "location_precision": s(item.get("location_precision"), 8),
             "cadastral_number": s(item.get("cadastral_number"), 64),
             "photo_urls": list(item.get("photo_urls") or []),
+            # Decided by AvailabilityPipeline and NormalizePipeline: always passed, so a
+            # reservation that ends writes False.
+            "is_reserved": bool(item.get("is_reserved")),
+            "land_purpose": s(item.get("land_purpose"), 16),
+            "utilities": list(item.get("utilities") or []),
             "scraped_at": datetime.fromisoformat(item["scraped_at"]),
             "raw_data": scrub_raw_data(dict(item.get("raw_data") or {})),
         }

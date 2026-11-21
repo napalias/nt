@@ -44,6 +44,13 @@ class ListingItem(scrapy.Item):
     heating_type = scrapy.Field()
     energy_class = scrapy.Field()
 
+    # Reservation and land (decided by the pipelines, never set by a spider): True while the
+    # portal shows the ad reserved (AvailabilityPipeline); the Listing.LandPurpose and the
+    # Listing.Utility codes read from raw_data's shared keys (NormalizePipeline).
+    is_reserved = scrapy.Field()
+    land_purpose = scrapy.Field()
+    utilities = scrapy.Field()
+
     # Media
     photo_urls = scrapy.Field()
 

@@ -11,6 +11,14 @@ Rules:
   (a price appearing or disappearing counts). The old price is never overwritten silently.
 - Only the scraped columns are written (SCRAPED_FIELDS). The owner's marks, keyword scores,
   validity-check results and anything else on the row are left alone.
+- `is_reserved`, `land_purpose` and `utilities` are what the pipeline decided for this
+  sighting (AvailabilityPipeline, NormalizePipeline): a reservation that ends writes False.
+- A sighting is "unchanged" only when the content hash, the price, and every tracked column
+  the hash does not cover (UNHASHED_FIELDS: the reserved flag, land purpose, utilities, build
+  year, photo count) match the stored row, so an unchanged sighting never leaves one stale.
+- Every rewrite of a held ad records one ListingChange per changed CHANGE_LOG_FIELDS column, in
+  the same transaction, linked to the run (see _changes for the comparison and the format).
+  The first save records nothing, and neither does a change of formatting only.
 - An ad the portal marks sold is never a for-sale sighting (switch_off_sold): a held, active
   row is switched off, reason "stale" ("Nebegalioja"), and nothing else on it changes; an ad
   not held creates nothing. Offered for sale again later, its next sighting through
@@ -23,8 +31,10 @@ Rules:
 from __future__ import annotations
 
 import logging
+import re
+import unicodedata
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
@@ -33,8 +43,16 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from apps.listings.models import Listing, PriceChange, ScrapeRun
-from apps.listings.normalize import legacy_source_id
+from apps.listings.models import Listing, ListingChange, PriceChange, ScrapeRun
+from apps.listings.normalize import (
+    LAND_PURPOSES,
+    UTILITIES,
+    has_structured_features,
+    land_purpose_from_raw,
+    legacy_source_id,
+    reserved_from_raw,
+    utilities_from_raw,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +92,9 @@ SCRAPED_FIELDS = frozenset(
         "location_precision",
         "cadastral_number",
         "photo_urls",
+        "is_reserved",
+        "land_purpose",
+        "utilities",
         "scraped_at",
         "raw_data",
     }
@@ -117,6 +138,226 @@ def _check(fields: Mapping[str, Any]) -> None:
     missing = [name for name in REQUIRED_FIELDS if not fields.get(name)]
     if missing:
         raise ValueError(f"save_scraped is missing required fields: {missing}")
+    if "is_reserved" in fields and not isinstance(fields["is_reserved"], bool):
+        raise ValueError(f"is_reserved must be a bool, not {fields['is_reserved']!r}")
+    if "land_purpose" in fields and fields["land_purpose"] not in ("", *LAND_PURPOSES):
+        raise ValueError(f"Not a Listing.LandPurpose: {fields['land_purpose']!r}")
+    if "utilities" in fields:
+        codes = fields["utilities"]
+        if not isinstance(codes, list) or any(code not in UTILITIES for code in codes):
+            raise ValueError(f"Not a list of Listing.Utility codes: {codes!r}")
+
+
+# --- What counts as unchanged, and the change log -------------------------------------------
+
+# Tracked columns the scrapers' content hash does not cover. A sighting that changes one of
+# these takes the write path although its hash is the same.
+UNHASHED_FIELDS = ("is_reserved", "land_purpose", "utilities", "year_built", "photo_urls")
+
+
+def _same_key(name: str, value: Any) -> Any:
+    """What two values of an UNHASHED_FIELDS column are compared by: the photo count (CDN URLs
+    churn), the set of utilities, the value itself otherwise."""
+    if name == "photo_urls":
+        return len(value or [])
+    if name == "utilities":
+        return frozenset(value or [])
+    return value
+
+
+def _unhashed_differs(row: Listing, data: Mapping[str, Any]) -> bool:
+    return any(
+        _same_key(name, getattr(row, name)) != _same_key(name, data[name])
+        for name in UNHASHED_FIELDS
+        if name in data
+    )
+
+
+_SPACE_BEFORE_MARK = re.compile(r" ([,.;:!?])")
+
+
+def _collapse(text: object) -> str:
+    return " ".join(str(text or "").split())
+
+
+def _comparable(text: object) -> str:
+    """A text with its formatting taken out: Unicode NFKC, case folded, runs of whitespace
+    (line breaks included) as one space, no space before punctuation. Two texts that agree
+    on this differ in formatting only, which is not a change."""
+    folded = unicodedata.normalize("NFKC", _collapse(text)).casefold()
+    return _SPACE_BEFORE_MARK.sub(r"\1", folded)
+
+
+def _clip(text: str, cap: int) -> str:
+    return text if len(text) <= cap else text[: cap - 1].rstrip() + "…"
+
+
+def _window(text: str, begin: int, end: int, context: int, cap: int) -> str:
+    """text[begin:end] plus `context` characters after it (to a word end), at most `cap`
+    characters, an ellipsis where text was left out."""
+    stop = min(len(text), end + context)
+    if stop < len(text):
+        space = text.rfind(" ", end, stop)
+        if space > end:
+            stop = space
+    lead = "…" if begin else ""
+    piece = text[begin:stop].rstrip()
+    trail = "…" if stop < len(text) else ""
+    if len(lead) + len(piece) + len(trail) > cap:
+        piece = piece[: max(cap - len(lead) - 1, 0)].rstrip()
+        trail = "…"
+    return lead + piece + trail
+
+
+def _text_excerpts(old: object, new: object) -> tuple[str, str]:
+    """The part of a long text that changed, old and new, with a little unchanged text around
+    it: the common start and end are cut (compared without case), the rest is kept with
+    LISTING_CHANGE_TEXT_CONTEXT characters on each side, each side at most
+    LISTING_CHANGE_TEXT_MAX characters. "…" marks what was left out."""
+    cap = max(int(settings.LISTING_CHANGE_TEXT_MAX), 10)
+    context = max(int(settings.LISTING_CHANGE_TEXT_CONTEXT), 0)
+    a, b = _collapse(old), _collapse(new)
+    shortest = min(len(a), len(b))
+    start = 0
+    while start < shortest and a[start].casefold() == b[start].casefold():
+        start += 1
+    tail = 0
+    while tail < shortest - start and a[-1 - tail].casefold() == b[-1 - tail].casefold():
+        tail += 1
+    begin = max(0, start - context)
+    if begin:
+        # Start at a word: the texts agree up to `start`, so a space there is in both.
+        space = a.find(" ", begin, start)
+        if space != -1:
+            begin = space + 1
+    return (
+        _window(a, begin, len(a) - tail, context, cap),
+        _window(b, begin, len(b) - tail, context, cap),
+    )
+
+
+def _short_text(value: object) -> str:
+    return _clip(_collapse(value), max(int(settings.LISTING_CHANGE_TEXT_MAX), 10))
+
+
+def _measure(unit: str) -> Callable[[Any], str]:
+    """A 2-place Decimal as Lithuanian text with its unit: Decimal("120.50") -> "120,5 m²"."""
+
+    def shown(value: Any) -> str:
+        if value is None:
+            return ""
+        number = format(Decimal(value).normalize(), "f").replace(".", ",")
+        return f"{number} {unit}"
+
+    return shown
+
+
+def _whole(value: Any) -> str:
+    return "" if value is None else str(value)
+
+
+def _yes_no(value: Any) -> str:
+    return "taip" if value else "ne"
+
+
+def _choice_label(choices: type) -> Callable[[Any], str]:
+    """A choice code as its Lithuanian label ("house_plot" -> "Namų valda"); "" stays ""; a code
+    the choices do not know is shown as itself."""
+    labels = dict(choices.choices)
+
+    def shown(value: Any) -> str:
+        return str(labels.get(value, value or ""))
+
+    return shown
+
+
+def _utility_labels(codes: Any) -> str:
+    labels = dict(Listing.Utility.choices)
+    ordered = sorted(set(codes or []), key=lambda c: UTILITIES.index(c) if c in UTILITIES else 99)
+    return ", ".join(str(labels.get(code, code)) for code in ordered)
+
+
+# column -> (what two values are compared by, how a value is written into the row). The text
+# columns compare by _comparable; a description's value is the changed excerpt (_changes).
+CHANGE_LOG_FIELDS: dict[str, tuple[Callable[[Any], Any], Callable[[Any], str]]] = {
+    "title": (_comparable, _short_text),
+    "description": (_comparable, _short_text),
+    "area_sqm": (_decimal, _measure("m²")),
+    "plot_area_ares": (_decimal, _measure("a")),
+    "rooms": (lambda v: v, _whole),
+    "year_built": (lambda v: v, _whole),
+    "address_raw": (_comparable, _short_text),
+    "photo_urls": (lambda v: len(v or []), lambda v: str(len(v or []))),
+    "is_reserved": (bool, _yes_no),
+    "land_purpose": (lambda v: v or "", _choice_label(Listing.LandPurpose)),
+    "utilities": (lambda v: frozenset(v or []), _utility_labels),
+    "property_type": (lambda v: v or "", _choice_label(Listing.PropertyType)),
+}
+
+
+def _old_values(row: Listing) -> dict[str, Any]:
+    """The stored values to compare a sighting with. Reserved, land purpose and utilities are
+    read from the stored raw_data with today's mapping, not from their columns: a column that
+    was never filled (written before it existed, not backfilled) or a better mapping is not a
+    seller's change. Land purpose and utilities are left out when the stored raw_data never
+    had them (the spider did not read the field then), for the same reason."""
+    old: dict[str, Any] = {name: getattr(row, name) for name in CHANGE_LOG_FIELDS}
+    old["description"] = row.description_raw
+    raw = row.raw_data
+    old["is_reserved"] = reserved_from_raw(raw)
+    if isinstance(raw, dict) and str(raw.get("land_purpose") or "").strip():
+        old["land_purpose"] = land_purpose_from_raw(raw)
+    else:
+        del old["land_purpose"]
+    if has_structured_features(raw):
+        old["utilities"] = utilities_from_raw(raw)
+    else:
+        del old["utilities"]
+    return old
+
+
+def _changes(row: Listing, new: Mapping[str, Any]) -> list[tuple[str, str, str]]:
+    """(column, old text, new text) for each CHANGE_LOG_FIELDS column the sighting changes.
+
+    Price is not here: PriceChange records it. Only columns the sighting carries are compared.
+    Texts (title, description, address) compare without formatting (_comparable: case,
+    whitespace, a space before punctuation); areas compare as 2-place Decimals; photos by
+    count; utilities as a set. Values are short readable text: "120,5 m²", "12,01 a", "4",
+    "1998", photo counts "5" and "8", "taip"/"ne" for reserved, the Lithuanian label of a land
+    purpose or property type, utility labels joined by ", ", "" for nothing. A long text is
+    cut to LISTING_CHANGE_TEXT_MAX; a description keeps the part around what changed."""
+    old = _old_values(row)
+    found: list[tuple[str, str, str]] = []
+    for name, (compared, shown) in CHANGE_LOG_FIELDS.items():
+        if name not in new or name not in old:
+            continue
+        before, after = old[name], new[name]
+        if compared(before) == compared(after):
+            continue
+        if name == "description":
+            found.append((name, *_text_excerpts(before, after)))
+        else:
+            found.append((name, shown(before), shown(after)))
+    return found
+
+
+def _record_changes(
+    listing: Listing, changes: list[tuple[str, str, str]], now: datetime, run_id: int | None
+) -> None:
+    if not changes:
+        return
+    run = _run(run_id)
+    ListingChange.objects.bulk_create(
+        ListingChange(
+            listing=listing,
+            field=name,
+            old_value=before,
+            new_value=after,
+            changed_at=now,
+            scrape_run=run,
+        )
+        for name, before, after in changes
+    )
 
 
 def _existing(fields: Mapping[str, Any], *, lock: bool = True) -> Listing | None:
@@ -177,20 +418,24 @@ def save_scraped(fields: Mapping[str, Any], *, run_id: int | None) -> tuple[List
             data[name] = _decimal(data[name])
     data.setdefault("price", None)
     raw_description = data.pop("description_raw", "") or ""
+    # What the change log compares: the scraped columns, the portal's text as "description".
+    sighted = {**data, "description": raw_description} if "description_raw" in fields else data
     now = timezone.now()
 
     with transaction.atomic():
         row = _existing(data)
         sighting = _sighting(data, now)
 
-        # Same content and price as the stored, active row: only record the sighting.
-        # An inactive row always takes the write path, so its return shows as an update.
+        # Same content, price and unhashed tracked columns as the stored, active row: only
+        # record the sighting. An inactive row always takes the write path, so its return
+        # shows as an update.
         if (
             row is not None
             and row.is_active
             and row.content_hash == data["content_hash"]
             and _decimal(row.price) == data["price"]
             and row.source_id == data["source_id"]
+            and not _unhashed_differs(row, data)
         ):
             Listing.objects.filter(pk=row.pk).update(**sighting)
             for name, value in sighting.items():
@@ -218,6 +463,7 @@ def save_scraped(fields: Mapping[str, Any], *, run_id: int | None) -> tuple[List
             return listing, "created"
 
         old_price = _decimal(row.price)
+        logged = _changes(row, sighted)  # before the row takes the new values
         changes = {**data, **text, **sighting}
         if old_price != data["price"]:
             changes["previous_price"] = old_price
@@ -229,6 +475,7 @@ def save_scraped(fields: Mapping[str, Any], *, run_id: int | None) -> tuple[List
         row.save(update_fields=[*changes, "price_per_sqm"])
         if old_price != data["price"]:
             _record_price(row, old_price, data["price"], now, run_id)
+        _record_changes(row, logged, now, run_id)
         return row, "updated"
 
 
