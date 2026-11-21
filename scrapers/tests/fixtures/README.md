@@ -44,6 +44,21 @@ Saved pages the spider tests parse instead of the live site. They carry no conta
 | `pamario_nt_detail_plot_gargzdai.html` | `https://www.pamario-nt.lt/lt/nta/37262-sklypas-gargzdai-pasienio-g` (what `/lt/gargzdai/sklypai---` redirects to; marked sold) | 2026-11-21 |
 | `alginosnt_index_plots_kretingos_r.html` | `https://alginosnt.lt/search?itemType=sklypas&region=25` (1 plot) | 2026-11-21 |
 | `alginosnt_detail_plot.html` | `https://alginosnt.lt/nekilnojamas-turtas/skelbimas/12701` | 2026-11-21 |
+| `realu_detail_house_reserved.html` | `https://www.realu.lt/parduodamas-namas-kastonu-2-oji-g-kveciu-k-kretingos-r-sav-208-44-m2-ploto-2-aukstai-realu158249` (reserved: "Objektas rezervuotas" over the photos) | 2026-11-21 |
+
+`realu_detail_house_reserved.html` keeps, unchanged, only what the spider reads: the `og:title`, the
+first photo slide of the main gallery with the reservation sticker, the `h1.title` block, the
+`.meta` rows, the "Pagrindinė informacija" and "Papildoma informacija" accordions. The wrapping
+`div`s are the page's own classes, closed by hand. The broker block, banners, scripts, the
+similar-ads strip and the rest of the gallery are not kept, so the file carries no name, phone or
+e-mail (it was grepped for `tel:`, `+370`, `@` and the broker's name). The description is the
+agency's own text. The raw download was kept outside the repo and deleted.
+
+Sold and reserved markers in the other fixtures (no new file needed): `pamario_nt_detail_plot_gargzdai.html`
+has the "Parduotas" badge; `capital_index_kretinga.html` and `capital_index_plots_kretinga.html` each
+have reserved cards (`realty-status-reserved`, `.realty-label.active` "Rezervuota");
+`skelbiu_index_kretinga_p1.html` has one reserved card (the flat `86968032`, `.reserved-icon`); the
+domoplius pages carry `isReserved: false`.
 
 The plot fixtures (2026-11-21) are trimmed and redacted the same way as the house fixtures of their
 site: agents, brokers and managers are `Agentas Pavardenis` (`Agentą Pavardenį` in a sentence),

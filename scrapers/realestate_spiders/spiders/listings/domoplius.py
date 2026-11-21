@@ -8,6 +8,11 @@ domoplius is an Inertia app. The server HTML carries the page's data as JSON in
   year), location (city, street, coordinates), details and images. It also carries a
   `contact` block; this spider never reads it, so contact data cannot reach an item.
 
+Reserved: `props.property.isReserved` (false on every saved page, 2026-11-15 and 2026-11-21) is
+passed on as the mark "reserved" in `_status_marks`. How domoplius marks a sold ad was not seen
+(its `status` was "active" everywhere, and no live check is made: decision D3), so nothing
+here reads one.
+
 Index pages are `<start url>?page=N` (page 1 is the bare URL). The walk, registry args and
 stats are in `base.ListingSpider`. Start URL and args: the `domoplius` entry in
 `apps/listings/sources.py`.
@@ -69,6 +74,11 @@ def embedded_json(response: Response) -> dict:
         return json.loads(raw).get("props") or {}
     except (ValueError, AttributeError):
         return {}
+
+
+def status_marks(prop: dict) -> list[str]:
+    """The portal's own reservation flag as a mark for the pipeline (availability.py)."""
+    return ["reserved"] if prop.get("isReserved") is True else []
 
 
 def lt_point(coordinates: object) -> tuple[float, float] | None:
@@ -151,6 +161,7 @@ class DomopliusSpider(ListingSpider):
                 "edited_at": stats.get("editTime"),
             },
             scraped_at=datetime.now(UTC).isoformat(),
+            _status_marks=status_marks(prop),
         )
         if ENERGY_CLASS.match(str(details.get("energyCertificate") or "")):
             item["energy_class"] = details["energyCertificate"]
@@ -201,6 +212,7 @@ class DomopliusSpider(ListingSpider):
                 **plots.land_facts(details.get("purpose"), self._plot_features(details)),
             },
             scraped_at=datetime.now(UTC).isoformat(),
+            _status_marks=status_marks(prop),
         )
         self._set_point(item, location, address)
         if not item["source_id"]:

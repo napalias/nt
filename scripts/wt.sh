@@ -18,6 +18,12 @@
 #                                                         screenshot a page of the private frontend
 #                                                         into .shots/out.png (read the PNG to see it)
 #   bash scripts/wt.sh logs backend|frontend              last lines of a private server's log
+#   bash scripts/wt.sh e2e [unittest args]                end-to-end suite (e2e/) against the private
+#                                                         app: reseeds its database, then runs every
+#                                                         test in a headless Chromium, exits non-zero
+#                                                         on a failure. `e2e -v test_scans` runs one
+#                                                         module; failure screenshots: .shots/e2e/
+#   bash scripts/wt.sh e2e seed                           only reseed the private database (e2e/seed.py)
 #   bash scripts/wt.sh down                               stop the private servers
 #
 # Each checkout gets its own database name (realestate_<slug>), so pytest's test database is
@@ -139,6 +145,20 @@ print(json.dumps(api.get_openapi_schema()))
     docker run --rm ${cpus[@]+"${cpus[@]}"} --network "container:nt-wt-${host}-frontend" \
       -v "$root:/work" -w /work nt-scraper_worker python scripts/wt_shot.py "$@"
     ;;
+  e2e)
+    # The seed (e2e/seed.py) refuses any database that is not a private realestate_<slug> one.
+    # It clears the owner's tables there first, so every run starts from the same data.
+    backend="nt-wt-${host}-backend"
+    docker exec "$backend" true >/dev/null 2>&1 \
+      || { echo "No private app is running: bash scripts/wt.sh up" >&2; exit 1; }
+    docker exec -i "$backend" python manage.py shell <"$root/e2e/seed.py"
+    [ "${1:-}" = seed ] && exit 0
+    [ $# -gt 0 ] || set -- discover -p 'test_*.py' -v
+    mkdir -p "$root/.shots/e2e"
+    docker run --rm ${cpus[@]+"${cpus[@]}"} --network "container:nt-wt-${host}-frontend" \
+      -e PYTHONDONTWRITEBYTECODE=1 -e E2E_SHOTS=/work/.shots/e2e \
+      -v "$root:/work" -w /work/e2e nt-scraper_worker python -m unittest "$@"
+    ;;
   logs)
     docker logs --tail "${2:-60}" "nt-wt-${host}-${1:-backend}"
     ;;
@@ -146,7 +166,7 @@ print(json.dumps(api.get_openapi_schema()))
     docker rm -f "nt-wt-${host}-backend" "nt-wt-${host}-frontend" >/dev/null 2>&1 || true
     ;;
   *)
-    sed -n '2,33p' "$0"
+    sed -n '2,39p' "$0"
     exit 2
     ;;
 esac

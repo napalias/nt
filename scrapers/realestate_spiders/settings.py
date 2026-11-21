@@ -103,6 +103,8 @@ ITEM_PIPELINES: dict[str, int] = {
     # Listing pipelines (skip non-ListingItem automatically)
     # Scrub first: no contact data may reach validation, hashing, logs or the database.
     "realestate_spiders.pipelines.ScrubPipeline": 50,
+    # Sold ads are switched off and dropped, reserved ones flagged, before anything is judged.
+    "realestate_spiders.pipelines.AvailabilityPipeline": 55,
     # Jev's screens (house ad, new build) next: before validation, so a non-house ad is
     # dropped for what it is. A no-op while JEV_MODE=off.
     "realestate_spiders.pipelines.JevScreenPipeline": 60,
