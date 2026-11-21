@@ -534,3 +534,44 @@ your decisions first (what survives of the old pages and features).
 | T25 | 6 | Disk check in `pnpm start` and on `/scans`; `pnpm backup`; a restore drill that never touches the live database | Sonnet | `scripts/stack.sh`, `package.json`, a small system API |
 | T26 | 7 | City filled from the address when the source gives none, plus a backfill | Opus (normalisation feeds dedup) | `listings/normalize.py`, `geo/lt_address.py` |
 | U7 | 8 (UI) | `/duplicates` uses the real undo | Sonnet + impeccable | after T20 |
+
+### Result of the second round (21 Nov, 14:10)
+
+Nine of the ten items are built and merged. On `main` now: 2,269 backend tests, 636 scraper
+tests and 29 browser tests pass, lint is clean, the frontend type-checks and builds. Your real
+database was backed up, migrated (one add-only migration) and backfilled: 30 ads before and
+after, all still active, 20 of them now with a city (15 before).
+
+| Item | State | What was seen working | Not proven |
+|---|---|---|---|
+| 1 Same-portal duplicates (T20, Opus) | Merged | The realu pair from the real scan ends "unsure" in tests built with the real normaliser; twin houses in a development are not merged; cross-portal rules unchanged | Never run on real data: how many same-portal pairs will reach your queue is unknown (new ones are capped at 100 a run) |
+| 2 Sold ads (T21, Opus, two review rounds) | Merged | A sold ad is not stored; a held one is switched off when the scan finishes; refused when three or more and over half of a source's active ads would go at once | No real crawl. "Sold" was only ever seen on one pamario-nt plot page; capital and pamario houses are inferred from the template. alio, meguvosbustas, alginosnt and kretingosskelbimai are unchanged (no marker found). Reserved ads stay active and the UI does not show the reservation yet |
+| 3 Page caps (T22, Sonnet) | Merged | Warning on `/scans` after two capped scheduled scans in a row, seen in screenshots with seeded runs | No real scan; no cap was changed |
+| 4 One notification path (T23, Sonnet) | Merged | Scan-problem messages go through the shared channels; no second message for a problem the queue already told you about, or one you just closed | Real delivery |
+| 5 Browser tests (T24, Sonnet) | Merged | 29 flows, about 65 to 90 s; the broken filter link fails the suite when put back | Old pages, editing a filter or rule, paging, keyboard use |
+| 6 Disk and backups (T25, Sonnet) | Merged | 66 shell checks; **the first real restore drill**: `pnpm backup`, then `pnpm restore-check` matched the live database in all 47 tables | `pnpm start` itself was not run; the disk notice on `/scans` was not seen (disk is above the line); still no copy of backups on a second disk |
+| 7 City from the address (T26, Opus) | Merged | 12 of 13 real address shapes resolve; unsure endings stay empty; no address key changed | Not run on the 31 scanned realu ads (they were in a test database) |
+| 8 Real undo (T20 + U7, Sonnet) | Merged | Same, different, split and "Keisti sprendimą" each undone and checked through the API; no confirm dialogs left | Three of the six undo outcomes were never provoked in the page; phone-width clicks |
+| 9 Dropped ads (T22, Sonnet) | Merged | Listed per run, grouped by a Lithuanian reason, each linking to the ad | A real crawl |
+| 10 One app, not two | **Not started** | — | Needs your decision on what survives |
+
+**What review changed.** The scan-problem notifier would still have messaged you about a
+problem you had just closed (fixed). The sold-ads guard was redesigned twice: first there was
+none, then it measured the feed and would have left pamario-nt partial for good; it now
+measures the active ads that would be switched off. The restore drill's test script could
+have swept up a scratch copy left by someone else (guarded). Three villages added to the city
+table from map labels. The saved-filter link bug that started this round is pinned by a test.
+
+**Left open, on purpose:**
+- A village keys two ways ("Kretingsodžio k." and "Kretingsodyje"), so those forms never match
+  in dedup. Fixing it re-keys stored rows: your call.
+- If a sold marker breaks on a source you hold nothing from yet, its ads are dropped and only
+  the drop count on `/scans` shows it.
+- The ad page finds its duplicate group by walking the group list; a `cluster_id` on the ad
+  detail would be cleaner.
+- Decisions made before this round carry no merge record, so undoing one only returns the pair
+  to the queue.
+
+**Models.** Opus: T20, T21, T26. Sonnet: T22, T23, T24, T25, U7 (UI work with the `impeccable`
+skill). Nothing here was mechanical enough for Haiku. Orchestrator (Fable 5.2): every merge
+and review, the real-database migration and backfill, the restore drill, the docs.
