@@ -8,7 +8,7 @@ next scan reuses its cookies. The app never sees or stores your password. It liv
 the profile, on a local Docker volume.
 
 When a scan meets a CAPTCHA, a bot check or a login wall, it does not fail silently. It
-opens an item in the **needs-attention queue**, tells you once (e-mail), and stops that
+opens an item in the **needs-attention queue**, tells you once (e-mail and/or Telegram, whichever is configured), and stops that
 source's crawl politely. You solve the block by hand and press "Išspręsta" (solved). The
 source is then scanned again with the same profile.
 
@@ -94,7 +94,7 @@ Settings, all optional, in `.env` (read by `scrapers/realestate_spiders/settings
 
 ## Solving a block by hand, step by step
 
-1. You get an e-mail "[NT] <site>: reikia jūsų (...)", or you see the item in the queue
+1. You get a message "[NT] <site>: reikia jūsų (...)" by e-mail or Telegram, or you see the item in the queue
    (`GET /api/attention/`, shown on /scans once the UI page is built). It says what happened,
    on which page, and the exact steps.
 2. In a terminal, in the repo:
@@ -135,8 +135,16 @@ lock also expires by itself: after 2 hours for a scan, 30 minutes for the sessio
 - 403, 429 and robots.txt blocks are not handed over: waiting or a registry change fixes
   them, not a person in a browser. They still show on /scans and in the hourly scan
   e-mail.
-- You are told once per item (`notified_at`). Without `NOTIFY_EMAIL` nothing is claimed, so
-  the message still goes out once a recipient is set.
+- You are told once per item (`notified_at`), through `apps.listings.channels.send`
+  (`NOTIFY_EMAIL`, `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`). With no channel configured
+  nothing is claimed, so the message still goes out once one is. A send no channel took is
+  tried again the next time the block is seen.
+- The run is marked `needs_human`, so source health shows it as blocked and the automatic
+  retry ladder (10/30/90 min, apps/listings/health.py) never repeats it. It also counts no
+  missed scans for the listing lifecycle: only `ok` runs with a complete walk do.
+- The hourly scan-problem e-mail (apps/listings/notify.py) also reports a needs-human run,
+  at most once a day per source, so the first time you may get two messages about the same
+  block.
 
 ### API (for the queue page)
 

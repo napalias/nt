@@ -20,6 +20,15 @@ URL = "https://www.aruodas.lt/namai/kretingoje/"
 OPEN = AttentionItem.Status.OPEN
 
 
+@pytest.fixture(autouse=True)
+def email_only(settings):
+    """Notifications go to the locmem mailbox only: Telegram is never configured here, so no
+    test can reach the real bot even when the container's .env holds its token."""
+    settings.TELEGRAM_BOT_TOKEN = ""
+    settings.TELEGRAM_CHAT_ID = ""
+    settings.DIGEST_CHANNELS = []
+
+
 @pytest.fixture
 def session_on(settings):
     settings.BROWSER_SESSION_SOURCES = ["aruodas"]
@@ -96,12 +105,32 @@ class TestNotify:
         assert len(mail.outbox) == 1
 
     def test_failed_send_is_tried_again_on_the_next_refresh(self):
-        with patch("apps.listings.attention.send_mail", side_effect=OSError("smtp down")):
+        with patch(
+            "apps.listings.channels.send", return_value={"email": "error: smtp down"}
+        ) as send:
             item, _ = _open()
+        send.assert_called_once()
         item.refresh_from_db()
         assert item.notified_at is None
         _open()
         assert len(mail.outbox) == 1
+
+    def test_goes_through_the_delivery_channels(self):
+        with patch("apps.listings.channels.send", return_value={"email": "sent"}) as send:
+            _open()
+        subject, text = send.call_args.args
+        assert "Aruodas.lt" in subject
+        assert "Ką daryti" in text
+
+    def test_telegram_alone_is_enough(self, settings):
+        settings.NOTIFY_EMAIL = ""
+        settings.TELEGRAM_BOT_TOKEN = "123:test"
+        settings.TELEGRAM_CHAT_ID = "42"
+        with patch("apps.listings.channels.send", return_value={"telegram": "sent"}) as send:
+            item, _ = _open()
+        send.assert_called_once()
+        item.refresh_from_db()
+        assert item.notified_at is not None
 
     def test_mail_for_a_source_without_session_says_so(self):
         _open(spider="skelbiu", url="https://www.skelbiu.lt/x")
@@ -185,7 +214,7 @@ class TestResolveDismissResume:
             attention.resolve(item)
         with patch("apps.listings.tasks.run_spider.delay") as run:
             result = resume_after_attention(item.pk)
-        run.assert_called_once_with("aruodas", trigger=ScrapeRun.Trigger.MANUAL)
+        run.assert_called_once_with("aruodas")  # a normal manual run
         assert result == {"queued": True, "spider": "aruodas"}
 
     def test_resume_refuses_items_that_were_not_resolved(self):
@@ -204,6 +233,63 @@ class TestResolveDismissResume:
         with patch("apps.listings.tasks.run_spider.delay") as run:
             assert resume_after_attention(item.pk)["queued"] is False
         run.assert_not_called()
+
+
+class TestWithHealthAndLifecycle:
+    """A run a person must unblock is never retried by T7's ladder and never counts misses
+    in T5's lifecycle; the resume run is a manual one, which a backoff does not hold back."""
+
+    def _stopped_run(self, **kw):
+        started = timezone.now() - timedelta(minutes=10)
+        fields = {
+            "spider": "domoplius",
+            "property_type": "house",
+            "status": ScrapeRun.Status.PARTIAL,  # saved a few pages, then met the wall
+            "block_kind": "login",
+            "needs_human": True,
+            "walk_complete": True,
+            "items_saved": 3,
+            "started_at": started,
+            "finished_at": started + timedelta(minutes=5),
+            "args": {"region": "kretinga", "max_pages": "10", "property_type": "namai"},
+        }
+        fields.update(kw)
+        return baker.make(ScrapeRun, **fields)
+
+    def test_needs_human_run_is_not_retried(self):
+        from apps.listings import health
+
+        for status in (ScrapeRun.Status.FAILED, ScrapeRun.Status.EMPTY, ScrapeRun.Status.BLOCKED):
+            assert health.retry_delay(self._stopped_run(status=status, errors=2)) is None
+
+    def test_needs_human_run_counts_no_misses(self):
+        from apps.listings.lifecycle import apply_scan_result
+        from apps.listings.models import Listing
+
+        ad = baker.make(
+            Listing,
+            source="domoplius",
+            source_id="att-1",
+            source_url="https://domoplius.lt/skelbimai/att-1.html",
+            property_type="house",
+            listing_type="sale",
+            is_active=True,
+            last_seen_at=timezone.now() - timedelta(days=5),
+            scraped_at=timezone.now() - timedelta(days=5),
+        )
+        result = apply_scan_result(self._stopped_run())
+        assert result["applied"] is False
+        assert result["reason"] == "status_not_ok"
+        ad.refresh_from_db()
+        assert ad.missed_scans == 0 and ad.is_active
+
+    def test_manual_resume_is_not_held_back_by_a_backoff(self):
+        from apps.listings.sources import get_source
+        from apps.listings.tasks import _skip_reason
+
+        now = timezone.now()
+        baker.make(SourceState, spider="domoplius", backoff_until=now + timedelta(hours=1))
+        assert _skip_reason(get_source("domoplius"), ScrapeRun.Trigger.MANUAL, False, now) == ""
 
 
 class TestApi:

@@ -10,10 +10,9 @@ and says so: `resolve` closes the item and queues `tasks.resume_after_attention`
 the source again through the same profile. `dismiss` closes it without a scan. Nothing is
 ever deleted.
 
-Integration points with the parallel tasks (marked STAGE 2 below):
-- notifications go through `_send`, Django's send_mail for now; T10's
-  `apps.listings.channels.send` (e-mail and Telegram) replaces its body;
-- `resume` queues `tasks.run_spider`, whose T7 version never skips a manual trigger.
+Notifications go through `apps.listings.channels.send` (e-mail and Telegram, T10). Source
+health (`SourceState.health`, backoff, retries) stays apps/listings/health.py's (T7); this
+module writes only the session fields of that row.
 """
 
 from __future__ import annotations
@@ -21,16 +20,15 @@ from __future__ import annotations
 import logging
 
 from django.conf import settings
-from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from apps.listings import channels
 from apps.listings.models import AttentionItem, ScrapeRun, SourceState
 from apps.listings.sources import get_source
 
 logger = logging.getLogger(__name__)
 
-FROM_EMAIL = "noreply@nt.local"
 URL_MAX_LENGTH = AttentionItem._meta.get_field("url").max_length
 
 K = AttentionItem.Kind
@@ -193,24 +191,20 @@ def notification_text(item: AttentionItem) -> tuple[str, str]:
 
 
 def _send(subject: str, text: str) -> bool:
-    """Deliver one notification; True when at least one channel took it. Never raises.
-
-    STAGE 2 (T10): replace the body with
-        return "sent" in apps.listings.channels.send(subject, text).values()
-    """
-    try:
-        send_mail(subject, text, FROM_EMAIL, [settings.NOTIFY_EMAIL])
-    except Exception:
-        logger.warning("Attention notification failed: %s", subject, exc_info=True)
-        return False
-    return True
+    """Deliver one notification through every configured channel (e-mail, Telegram); True
+    when at least one took it. channels.send never raises."""
+    results = channels.send(subject, text)
+    failed = {name: result for name, result in results.items() if result != "sent"}
+    if failed:
+        logger.warning("Attention notification not delivered everywhere: %s", failed)
+    return "sent" in results.values()
 
 
 def notify_item(item: AttentionItem) -> bool:
-    """Tell the owner about an item, at most once (`notified_at`). With no recipient set
-    nothing is claimed, so the item is still sent once one is. A failed send is un-claimed
-    and tried again the next time the item is refreshed."""
-    if not settings.NOTIFY_EMAIL:  # STAGE 2 (T10): channels.send knows its own recipients
+    """Tell the owner about an item, at most once (`notified_at`). With no channel configured
+    nothing is claimed, so the item is still sent once one is. A send no channel took is
+    un-claimed and tried again the next time the item is refreshed."""
+    if not channels.configured_channels():
         return False
     now = timezone.now()
     claimed = AttentionItem.objects.filter(pk=item.pk, notified_at__isnull=True).update(
@@ -275,7 +269,9 @@ def resume(item_id: int) -> dict:
         return {"queued": False, "reason": f"{item.spider} has no spider"}
     from apps.listings.tasks import run_spider
 
-    # STAGE 2 (T7): run_spider never skips a manual trigger, even while the source backs off.
-    run_spider.delay(item.spider, trigger=ScrapeRun.Trigger.MANUAL)
+    # A normal manual run: run_spider never skips a manual trigger, not even during a backoff,
+    # and never retries a run that needs a person (health.retry_delay), so a source that is
+    # still blocked asks again through a new attention item instead of being hammered.
+    run_spider.delay(item.spider)
     logger.info("Resuming %s after attention item %s", item.spider, item.pk)
     return {"queued": True, "spider": item.spider}
