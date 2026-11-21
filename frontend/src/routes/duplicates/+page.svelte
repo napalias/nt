@@ -9,8 +9,9 @@
 
 	const VIEWS = [
 		{ value: 'pending', label: 'Laukia sprendimo' },
-		{ value: 'groups', label: 'Sujungti objektai' },
-		{ value: 'history', label: 'Sprendimų istorija' }
+		// Short tab labels so all three fit a 390 px phone; each view repeats its full name as a heading.
+		{ value: 'groups', label: 'Sujungti' },
+		{ value: 'history', label: 'Istorija' }
 	];
 
 	const view = $derived(
@@ -64,26 +65,27 @@
 	<SegmentedControl label="Dublikatų rodinys" param="view" defaultValue="pending" options={VIEWS} />
 </ActionBar>
 
-<div class="page-container pb-12 pt-5">
-	{#if runResult}
+{#if runResult}
+	<div class="page-container pt-5">
 		<p
 			role="status"
-			class="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm {runResult.ok ? 'text-ink' : 'text-status-error'}"
+			class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm {runResult.ok ? 'text-ink' : 'text-status-error'}"
 		>
 			<span class="max-w-prose">{runResult.text}</span>
 			{#if runResult.ok}
 				<Button variant="quiet" size="sm" icon="refresh" onclick={() => (refreshKey += 1)}>Atnaujinti</Button>
 			{/if}
 		</p>
-	{/if}
+	</div>
+{/if}
 
-	{#key `${view}:${refreshKey}`}
-		{#if view === 'groups'}
-			<Clusters />
-		{:else if view === 'history'}
-			<History />
-		{:else}
-			<PendingPairs />
-		{/if}
-	{/key}
-</div>
+{#key `${view}:${refreshKey}`}
+	{#if view === 'groups'}
+		<div class="page-container pb-12 pt-5"><Clusters /></div>
+	{:else if view === 'history'}
+		<div class="page-container pb-12 pt-5"><History /></div>
+	{:else}
+		<!-- Renders its own content column and the pinned bar with the two answers. -->
+		<PendingPairs />
+	{/if}
+{/key}

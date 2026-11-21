@@ -100,12 +100,14 @@
 
 <svelte:window onpagehide={flush} />
 
+<!-- On a tall screen the content is padded down so the bar with the answers sits at the bottom edge. -->
+<div class="page-container pb-8 pt-5 lg:min-h-[calc(100dvh-19rem)]">
 {#if loadError}
 	<ErrorNotice title="Nepavyko užkrauti porų, laukiančių sprendimo" error={loadError} onretry={load} />
 {:else if loading}
 	<div class="flex flex-col gap-4" aria-busy="true">
 		<Skeleton width="60%" />
-		<div class="grid gap-4 md:grid-cols-2">
+		<div class="grid gap-4 lg:grid-cols-2">
 			<Skeleton variant="block" height="26rem" />
 			<Skeleton variant="block" height="26rem" />
 		</div>
@@ -130,6 +132,7 @@
 		{/key}
 	</section>
 {/if}
+</div>
 
 {#if current}
 	<!-- The two answers weigh the same: equal buttons, neither is a danger button. -->

@@ -46,6 +46,9 @@
 	</a>
 {/snippet}
 
+<h2 class="text-lg font-semibold text-ink">Sprendimų istorija</h2>
+<p class="mb-4 mt-1 max-w-prose text-sm text-ink-muted">Naujausi pasiekti sprendimai ir kas juos priėmė. Čia tik skaitoma.</p>
+
 {#if loadError}
 	<ErrorNotice title="Nepavyko užkrauti sprendimų istorijos" error={loadError} onretry={load} />
 {:else if loading}
@@ -66,7 +69,7 @@
 				<li class="flex flex-col gap-1 px-4 py-3 text-sm sm:px-5">
 					<p class="flex flex-wrap items-baseline gap-x-2">
 						<span class="font-medium text-ink">{decisionLabel(pair.decision)}</span>
-						<span class="text-ink-muted">{decidedByLabel(pair.decided_by)}</span>
+						<span class="text-ink-muted">Nusprendė: {decidedByLabel(pair.decided_by)}</span>
 						<span class="text-ink-subtle" title={formatDate(pair.updated_at)}>{formatRelativeDate(pair.updated_at)}</span>
 					</p>
 					<div class="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:gap-x-4">

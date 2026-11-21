@@ -47,60 +47,66 @@
 	);
 </script>
 
-<Card as="article" padding="none" muted={!listing.is_active} class="flex min-w-0 flex-col overflow-hidden">
-	<div class="relative aspect-[16/10] bg-gray-100">
-		{#if loading}
-			<Skeleton variant="block" height="100%" class="rounded-none" />
-		{:else if photos.length && !photoFailed}
-			<img
-				src={photos[0]}
-				alt="{side} skelbimas: {listing.title}"
-				decoding="async"
-				onerror={() => (photoFailed = true)}
-				class={cx('size-full object-cover', !listing.is_active && 'opacity-60')}
-			/>
-			{#if (detail?.photo_count ?? 0) > 1}
-				<span class="absolute bottom-2 left-2 rounded-full bg-gray-900/70 px-2 py-0.5 text-xs tabular-nums text-white">
-					{detail?.photo_count} nuotr.
-				</span>
-			{/if}
-		{:else}
-			<p class="flex size-full items-center justify-center px-3 text-center text-sm text-ink-subtle">
-				{failed ? 'Nuotraukų užkrauti nepavyko' : 'Nėra nuotraukų'}
-			</p>
-		{/if}
-	</div>
-	{#if thumbs.length}
-		<ul class="grid grid-cols-4 gap-1 px-1 pt-1" aria-hidden="true">
-			{#each thumbs as thumb, i (i)}
-				<li class="aspect-[4/3] overflow-hidden rounded bg-gray-100">
-					<img src={thumb} alt="" loading="lazy" class="size-full object-cover" />
-				</li>
-			{/each}
-		</ul>
-	{/if}
-
-	<div class="flex min-w-0 flex-col gap-3 p-4">
+<Card as="article" muted={!listing.is_active} class="flex min-w-0 flex-col gap-4">
+	<div class="flex min-w-0 flex-col gap-1.5">
 		<div class="flex flex-wrap items-center gap-1.5">
 			<Badge>{portal}</Badge>
 			{#if !listing.is_active}<Badge tone="inactive">Neaktualus</Badge>{/if}
 		</div>
 		<h3 class="text-base font-medium leading-snug text-ink">{listing.title}</h3>
+	</div>
 
-		<dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm tabular-nums">
-			{#each rows as [label, mine] (label)}
-				<dt class="text-ink-subtle">{label}</dt>
-				<dd class="text-ink">{mine || '—'}</dd>
-			{/each}
-		</dl>
+	<!-- Photo beside the facts when the panel is wide (full width from 640 px, half width from 1280 px). -->
+	<div class="grid min-w-0 gap-4 sm:max-lg:grid-cols-[13rem_minmax(0,1fr)] xl:grid-cols-[13rem_minmax(0,1fr)]">
+		<div class="min-w-0">
+			<div class="relative aspect-[16/9] overflow-hidden rounded-control bg-gray-100 sm:max-lg:aspect-[4/3] xl:aspect-[4/3]">
+				{#if loading}
+					<Skeleton variant="block" height="100%" class="rounded-none" />
+				{:else if photos.length && !photoFailed}
+					<img
+						src={photos[0]}
+						alt="{side} skelbimas: {listing.title}"
+						decoding="async"
+						onerror={() => (photoFailed = true)}
+						class={cx('size-full object-cover', !listing.is_active && 'opacity-60')}
+					/>
+					{#if (detail?.photo_count ?? 0) > 1}
+						<span class="absolute bottom-1.5 left-1.5 rounded-full bg-gray-900/70 px-2 py-0.5 text-xs tabular-nums text-white">
+							{detail?.photo_count} nuotr.
+						</span>
+					{/if}
+				{:else}
+					<p class="flex size-full items-center justify-center px-3 text-center text-sm text-ink-subtle">
+						{failed ? 'Nuotraukų užkrauti nepavyko' : 'Nėra nuotraukų'}
+					</p>
+				{/if}
+			</div>
+			{#if thumbs.length}
+				<ul class="mt-1 grid grid-cols-4 gap-1" aria-hidden="true">
+					{#each thumbs as thumb, i (i)}
+						<li class="aspect-[4/3] overflow-hidden rounded bg-gray-100">
+							<img src={thumb} alt="" loading="lazy" class="size-full object-cover" />
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</div>
 
-		<a
-			href={listing.source_url}
-			target="_blank"
-			rel="noopener noreferrer"
-			class="inline-flex w-fit items-center gap-1 text-sm text-brand-700 underline-offset-2 hover:underline"
-		>
-			Atidaryti originalų skelbimą ({portal})<Icon name="external-link" size={14} />
-		</a>
+		<div class="flex min-w-0 flex-col gap-3">
+			<dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm tabular-nums">
+				{#each rows as [label, mine] (label)}
+					<dt class="text-ink-subtle">{label}</dt>
+					<dd class="min-w-0 text-ink">{mine || '—'}</dd>
+				{/each}
+			</dl>
+			<a
+				href={listing.source_url}
+				target="_blank"
+				rel="noopener noreferrer"
+				class="inline-flex w-fit items-center gap-1 text-sm text-brand-700 underline-offset-2 hover:underline"
+			>
+				Originalus skelbimas<Icon name="external-link" size={14} />
+			</a>
+		</div>
 	</div>
 </Card>

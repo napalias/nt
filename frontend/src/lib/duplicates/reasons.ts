@@ -67,6 +67,10 @@ export function readReasons(signals: unknown): Reasons {
 	}
 
 	const parts = isObject(signals.signals) ? signals.signals : {};
+	// A manual verdict stores no breakdown: say nothing rather than "could not compare".
+	if (Object.keys(parts).length === 0) return out;
+	// With a hard veto the veto is the reason; the partial matches would only muddy it.
+	if (out.vetoes.length) return out;
 	const put = (item: { agree: boolean; text: string } | null) => {
 		if (item) (item.agree ? out.agree : out.differ).push(item.text);
 	};
@@ -154,7 +158,7 @@ export const decisionLabel = (decision: string): string =>
 export const verdictLabel = (decision: DedupVerdict): string => decisionLabel(decision);
 
 export const decidedByLabel = (by: string): string =>
-	by === 'manual' ? 'Jūs' : by === 'ai' ? 'AI' : 'Automatinis palyginimas';
+	by === 'manual' ? 'Jūs' : by === 'ai' ? 'AI' : 'automatinis palyginimas';
 
 /** Cluster `method` uses the same three values as `decided_by`. */
 export const methodLabel = (method: string): string =>

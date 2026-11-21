@@ -40,7 +40,7 @@
 		<span class="font-medium">Kodėl neaišku.</span>
 		{hesitationLine(pair.signals)}
 	</p>
-	<div class="grid gap-4 md:grid-cols-2">
+	<div class="grid gap-4 lg:grid-cols-2">
 		<ListingPanel
 			listing={pair.listing_a}
 			other={pair.listing_b}
