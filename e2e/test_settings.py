@@ -1,0 +1,47 @@
+"""/settings: the default radius, and the digest card."""
+
+import re
+
+from support import E2ETestCase, expect
+
+
+class Settings(E2ETestCase):
+    def test_change_the_default_radius_and_save(self):
+        self.addCleanup(self.api.call, "PATCH", "/me/settings", {"default_dislike_radius_m": 3000})
+        self.open("/settings")
+        radius = self.page.get_by_role("spinbutton", name="Spindulys")
+        expect(radius).to_have_value("3")
+        save = self.page.get_by_role("button", name="Išsaugoti", exact=True)
+        expect(save).to_be_disabled()  # nothing changed yet
+
+        radius.fill("5")
+        expect(self.page.get_by_text("Yra neišsaugotų pakeitimų.")).to_be_visible()
+        save.click()
+        expect(self.toast(re.compile(r"Išsaugota: numatytasis spindulys 5 km"))).to_be_visible()
+        expect(self.page.get_by_text("Yra neišsaugotų pakeitimų.")).to_have_count(0)
+        expect(save).to_be_disabled()
+        self.assertEqual(5000, self.api.get("/me/settings")["default_dislike_radius_m"])
+        # The home point is untouched.
+        self.assertEqual("Kretinga, centras", self.api.get("/me/settings")["home"]["label"])
+
+        # It sticks across a reload, and "Nemėgstamos vietos" now offers 5 km by default.
+        self.open("/settings")
+        expect(self.page.get_by_role("spinbutton", name="Spindulys")).to_have_value("5")
+
+    def test_the_digest_card_names_the_missing_channel_variables(self):
+        if self.api.get("/digest/status")["channels"]:
+            self.skipTest("a notification channel is set in the private backend's environment")
+        self.open("/settings")
+        card = self.page.get_by_role("region", name="Dienos suvestinė")
+        expect(card).to_be_visible()
+        expect(card.get_by_text("Nenustatyta")).to_be_visible()
+        expect(card).to_contain_text("Nėra nustatyto kanalo.")
+        for variable in (
+            "NOTIFY_EMAIL",
+            "TELEGRAM_BOT_TOKEN",
+            "TELEGRAM_CHAT_ID",
+            "DIGEST_CHANNELS",
+        ):
+            expect(card.get_by_text(variable, exact=True)).to_be_visible()
+        # Nothing was sent by looking at it.
+        self.assertEqual([], self.api.get("/digest/status")["recent"])
