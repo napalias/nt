@@ -4,6 +4,7 @@
  * Pure functions, no DOM: the page and the toolbar share them.
  */
 import type { FeedPageQuery, FeedSort, FeedView } from '$lib/api/app';
+import { STAGES } from '$lib/progress/stages';
 
 export const VIEWS: { value: FeedView; label: string }[] = [
 	{ value: 'all', label: 'Visi' },
@@ -16,6 +17,7 @@ export const DEFAULT_VIEW: FeedView = 'all';
 
 export const SORTS: { value: FeedSort; label: string }[] = [
 	{ value: 'newest', label: 'Naujausi' },
+	{ value: 'oldest', label: 'Ilgiausiai skelbiami' },
 	{ value: 'score', label: 'Geriausiai atitinka' },
 	{ value: 'price_asc', label: 'Pigiausi' },
 	{ value: 'price_desc', label: 'Brangiausi' },
@@ -29,6 +31,32 @@ export const PROPERTY_TYPES = [
 	{ value: 'plot', label: 'Sklypai' }
 ] as const;
 
+/** Land purposes of the plot filters: the API's codes with its Lithuanian names. */
+export const LAND_PURPOSES = [
+	{ value: 'house_plot', label: 'Namų valda' },
+	{ value: 'agricultural', label: 'Žemės ūkio' },
+	{ value: 'forest', label: 'Miškų ūkio' },
+	{ value: 'recreational', label: 'Rekreacinė' },
+	{ value: 'commercial', label: 'Komercinė' },
+	{ value: 'other', label: 'Kita' }
+] as const;
+
+/** Utilities of the plot filters (an ad must have all the chosen ones). */
+export const UTILITIES = [
+	{ value: 'electricity', label: 'Elektra' },
+	{ value: 'water', label: 'Vanduo' },
+	{ value: 'sewage', label: 'Kanalizacija' },
+	{ value: 'gas', label: 'Dujos' },
+	{ value: 'paved_road', label: 'Asfaltuotas privažiavimas' }
+] as const;
+
+/** The stage filter: "any" is every property that has a stage, then one option per stage. */
+export const STAGE_ANY = 'any';
+export const STAGE_FILTER_OPTIONS: { value: string; label: string }[] = [
+	{ value: STAGE_ANY, label: 'Eigoje' },
+	...STAGES.map((s) => ({ value: s.value as string, label: s.label }))
+];
+
 export interface Filters {
 	q: string;
 	types: string[];
@@ -40,6 +68,16 @@ export interface Filters {
 	/** Max distance from home in km; null: no limit from the page (the settings limit applies). */
 	maxDistKm: number | null;
 	showHidden: boolean;
+	/** Leave out ads marked reserved. */
+	hideReserved: boolean;
+	/** Land purpose codes (any of them). Plots only. */
+	land: string[];
+	/** Utility codes (all of them). */
+	utilities: string[];
+	/** '' for no stage filter, 'any' for every property with a stage, else stage codes joined by commas. */
+	stage: string;
+	/** Rejected properties are left out unless this is on or the stage filter asks for them. */
+	showRejected: boolean;
 	/** Saved filter id as text, '' for none. */
 	saved: string;
 }
@@ -53,6 +91,11 @@ export const emptyFilters = (): Filters => ({
 	maxPlot: null,
 	maxDistKm: null,
 	showHidden: false,
+	hideReserved: false,
+	land: [],
+	utilities: [],
+	stage: '',
+	showRejected: false,
 	saved: ''
 });
 
@@ -61,6 +104,24 @@ const num = (raw: string | null): number | null => {
 	const n = Number(raw.replace(',', '.'));
 	return Number.isFinite(n) && n >= 0 ? n : null;
 };
+
+/** The known values of a comma-separated URL parameter, in the order of the `known` list. */
+const knownList = (raw: string | null, known: readonly { value: string }[]): string[] => {
+	const asked = (raw ?? '').split(',');
+	return known.map((k) => k.value).filter((v) => asked.includes(v));
+};
+
+/** A stage parameter cleaned up: 'any', or the known stage codes, or ''. */
+const parseStage = (raw: string | null): string => {
+	const asked = (raw ?? '').split(',');
+	if (asked.includes(STAGE_ANY)) return STAGE_ANY;
+	return STAGES.map((s) => s.value as string)
+		.filter((v) => asked.includes(v))
+		.join(',');
+};
+
+/** Does the stage filter ask for rejected properties by name? */
+export const stageAsksRejected = (stage: string): boolean => stage.split(',').includes('rejected');
 
 export function parseFilters(params: URLSearchParams): Filters {
 	return {
@@ -74,6 +135,11 @@ export function parseFilters(params: URLSearchParams): Filters {
 		maxPlot: num(params.get('max_plot')),
 		maxDistKm: num(params.get('max_km')),
 		showHidden: params.get('show_hidden') === '1',
+		hideReserved: params.get('hide_reserved') === '1',
+		land: knownList(params.get('land'), LAND_PURPOSES),
+		utilities: knownList(params.get('utilities'), UTILITIES),
+		stage: parseStage(params.get('stage')),
+		showRejected: params.get('show_rejected') === '1',
 		saved: params.get('saved') ?? ''
 	};
 }
@@ -108,6 +174,11 @@ export function filtersToParams(filters: Filters, base: URLSearchParams): URLSea
 	set('max_plot', filters.maxPlot);
 	set('max_km', filters.maxDistKm);
 	set('show_hidden', filters.showHidden ? '1' : null);
+	set('hide_reserved', filters.hideReserved ? '1' : null);
+	set('land', filters.land.join(','));
+	set('utilities', filters.utilities.join(','));
+	set('stage', filters.stage);
+	set('show_rejected', filters.showRejected ? '1' : null);
 	set('saved', filters.saved);
 	out.delete('page');
 	return out;
@@ -125,6 +196,11 @@ export function activeFilterCount(f: Filters): number {
 		f.minPlot !== null || f.maxPlot !== null,
 		f.maxDistKm !== null,
 		f.showHidden,
+		f.hideReserved,
+		f.land.length > 0,
+		f.utilities.length > 0,
+		f.stage !== '',
+		f.showRejected,
 		f.saved !== ''
 	].filter(Boolean).length;
 }
@@ -147,6 +223,13 @@ export function toFeedQuery(
 		max_plot_ares: f.maxPlot ?? undefined,
 		max_home_distance_m: f.maxDistKm !== null ? Math.round(f.maxDistKm * 1000) : undefined,
 		show_hidden: f.showHidden || undefined,
+		hide_reserved: f.hideReserved || undefined,
+		land_purpose: f.land.length ? f.land.join(',') : undefined,
+		utilities: f.utilities.length ? f.utilities.join(',') : undefined,
+		stage: f.stage || undefined,
+		// Rejected properties stay off the list by default. The switch, or a stage filter that
+		// names "rejected", brings them back (the API ANDs the two, so both cannot be sent).
+		hide_rejected: f.showRejected || stageAsksRejected(f.stage) ? undefined : true,
 		saved_search: f.saved ? Number(f.saved) : undefined
 	};
 }
