@@ -42,7 +42,7 @@
 	// to the URL a moment after the last keystroke, and reset when the URL changes from outside
 	// (back button, a link, a saved filter).
 	let form = $state<Filters>(parseFilters($page.url.searchParams));
-	let pushedKey = filterKey(form);
+	let pushedKey = filterKey(parseFilters($page.url.searchParams));
 	let panelOpen = $state(false);
 
 	$effect(() => {

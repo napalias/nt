@@ -62,7 +62,7 @@ export async function dislikePlace(
 ): Promise<void> {
 	let location: DislikedLocation;
 	try {
-		location = await createDislikedLocation({ listing_id: item.id });
+		location = await createDislikedLocation({ listing_id: item.id, note: '' });
 	} catch (e) {
 		toast.error(`Nepavyko paslėpti vietos: ${errorMessage(e)}`);
 		return;
