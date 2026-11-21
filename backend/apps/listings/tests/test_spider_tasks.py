@@ -21,7 +21,7 @@ from model_bakery import baker
 
 from apps.listings import tasks
 from apps.listings.models import ScrapeRun, SourceState
-from apps.listings.sources import Target, get_source, scheduled_sources
+from apps.listings.sources import get_source, scheduled_sources
 from apps.listings.tasks import (
     LOG_TAIL_CHARS,
     LOG_TAIL_LINES,
@@ -329,13 +329,8 @@ def _closes(status: str, **fields: object):
 
 @pytest.fixture
 def two_targets(settings):
-    """domoplius with a second (plot) target switched on, so one call makes two crawls."""
+    """domoplius with its plot target switched on, so one call makes two crawls."""
     settings.SCAN_PROPERTY_TYPES = ["house", "plot"]
-    source = get_source("domoplius")
-    plot = Target("plot", ("https://domoplius.lt/skelbimai/sklypai/kretinga",))
-    widened = dataclasses.replace(source, targets=(*source.targets, plot))
-    with patch("apps.listings.tasks.get_source", return_value=widened):
-        yield
 
 
 def _backoff(spider: str = "domoplius"):

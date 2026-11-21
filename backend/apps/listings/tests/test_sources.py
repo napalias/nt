@@ -1,4 +1,8 @@
-"""The source registry: one typed list of every site we scan (pure Python, no DB)."""
+"""The source registry: one typed list of every site we scan (pure Python; only the
+run_spider checks at the end use the DB)."""
+
+from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -40,6 +44,18 @@ NOT_BUILT = {
 
 # No spider on purpose: the site's data is behind a login (#13).
 NEEDS_LOGIN = {"rasknt"}
+
+# T14: plain-HTTP, single-feed sources with a for-sale land-plot target beside the houses.
+# Plot start URLs as verified on 2026-11-21.
+PLOT_START_URLS = {
+    "domoplius": "https://domoplius.lt/skelbimai/sklypai/kretinga",
+    "realu": "https://www.realu.lt/nekilnojamasis-turtas/pirkti/sklypas/kretingos-r-sav",
+    "capital": "https://www.capital.lt/lt/nekilnojamas-turtas/pirkti/kretingos-r-sav/sklypai",
+    "meguvosbustas": "https://meguvosbustas.lt/paieska",
+    "pamario-nt": "https://www.pamario-nt.lt/lt/kretinga/sklypai-",
+    "alginosnt": "https://alginosnt.lt/search?itemType=sklypas&region=25",
+}
+PLOT_SOURCES = set(PLOT_START_URLS)
 
 # Issue #6 starting table: fetch mode per site; pamario-nt and ntseptynetas honour a
 # 10 s robots Crawl-delay.
@@ -115,10 +131,10 @@ class TestRegistryContents:
             source = get_source(spider)
             assert source.built and source.enabled
             assert source.state == State.SCHEDULED
-        assert get_source("realu").start_urls == (
+        assert get_source("realu").target("house").start_urls == (
             "https://www.realu.lt/nekilnojamasis-turtas/pirkti/namas/kretingos-r-sav",
         )
-        assert get_source("capital").start_urls == (
+        assert get_source("capital").target("house").start_urls == (
             "https://www.capital.lt/lt/nekilnojamas-turtas/pirkti/kretingos-r-sav/namai",
         )
 
@@ -149,7 +165,8 @@ class TestKretingaHousesScope:
         "source", [s for s in SOURCES if s.kind == Kind.LISTING], ids=lambda s: s.spider
     )
     def test_listing_sources_scan_kretinga_houses_for_sale(self, source: Source):
-        assert [t.property_type for t in source.targets] == ["house"]
+        expected = ["house", "plot"] if source.spider in PLOT_SOURCES else ["house"]
+        assert [t.property_type for t in source.targets] == expected
         assert source.spider_args["region"] == "kretinga"
 
     def test_domoplius_keeps_its_site_vocabulary(self):
@@ -164,6 +181,11 @@ class TestKretingaHousesScope:
     def test_active_targets_follow_switched_on_property_types(self):
         domoplius = get_source("domoplius")
         assert [t.property_type for t in domoplius.active_targets(["house"])] == ["house"]
+        assert [t.property_type for t in domoplius.active_targets(["plot"])] == ["plot"]
+        assert [t.property_type for t in domoplius.active_targets(["house", "plot"])] == [
+            "house",
+            "plot",
+        ]
         assert domoplius.active_targets(["flat"]) == ()
         # Gov sources are not split by property type: always scanned.
         assert len(get_source("tpdris").active_targets(["flat"])) == 1
@@ -192,8 +214,10 @@ class TestLocalAgencySources:
 
     def test_alginosnt_starts_at_the_district_filter_not_the_text_search(self):
         # "search=Kretinga" also returns Kretingale (Klaipeda district); region=25 is Kretingos r.
-        (url,) = get_source("alginosnt").start_urls
-        assert "region=25" in url and "search=" not in url
+        urls = get_source("alginosnt").start_urls  # the house and the plot target
+        assert len(urls) == 2
+        for url in urls:
+            assert "region=25" in url and "search=" not in url
 
     def test_kretingosskelbimai_starts_at_house_sub_categories(self):
         urls = get_source("kretingosskelbimai").start_urls
@@ -261,6 +285,110 @@ class TestCrawlCommand:
             crawl_command(source, source.target("house"), {"bad name": "x"})
 
 
+def _pairs(cmd: list[str]) -> list[str]:
+    return [cmd[i + 1] for i, part in enumerate(cmd) if part == "-a"]
+
+
+def _with_plot_target(target_sets) -> set[str]:
+    """Spiders whose target set (one per source, in SOURCES order) holds a plot target."""
+    return {
+        source.spider
+        for source, targets in zip(SOURCES, target_sets, strict=True)
+        if any(t.property_type == "plot" for t in targets)
+    }
+
+
+class TestPlotTargets:
+    """T14: land plots are a target beside the houses, built but off until switched on."""
+
+    def test_plot_sources_are_the_plain_single_feed_ones(self):
+        assert _with_plot_target(s.targets for s in SOURCES) == PLOT_SOURCES
+        for spider in PLOT_SOURCES:
+            source = get_source(spider)
+            assert source.fetch_mode == FetchMode.PLAIN
+            assert not source.mixed_feed
+            assert source.built and source.enabled
+
+    def test_mixed_feed_and_blocked_sources_have_no_plot_target(self):
+        for spider in ("alio", "skelbiu", "kretingosskelbimai", "aruodas"):
+            assert [t.property_type for t in get_source(spider).targets] == ["house"]
+
+    @pytest.mark.parametrize("spider", sorted(PLOT_SOURCES))
+    def test_plot_target_starts_at_the_verified_url(self, spider):
+        assert get_source(spider).target("plot").start_urls == (PLOT_START_URLS[spider],)
+
+    @pytest.mark.parametrize("spider", sorted(PLOT_SOURCES))
+    def test_plot_crawl_command(self, spider):
+        source = get_source(spider)
+        cmd = crawl_command(source, source.target("plot"), {})
+        assert cmd[:5] == ["scrapy", "crawl", spider, "-s", f"DOWNLOAD_DELAY={source.delay_s:g}"]
+        pairs = _pairs(cmd)
+        assert "target=plot" in pairs
+        assert "target=house" not in pairs
+        assert "region=kretinga" in pairs
+        assert f"max_pages={source.spider_args['max_pages']}" in pairs
+
+    def test_domoplius_plot_target_names_its_site_category(self):
+        source = get_source("domoplius")
+        pairs = _pairs(crawl_command(source, source.target("plot"), {}))
+        assert "property_type=sklypai" in pairs
+        assert "property_type=namai" not in pairs
+
+    def test_pamario_plot_crawl_keeps_the_robots_delay(self):
+        source = get_source("pamario-nt")
+        assert crawl_command(source, source.target("plot"), {})[3:5] == ["-s", "DOWNLOAD_DELAY=10"]
+
+    @pytest.mark.parametrize("source", SOURCES, ids=lambda s: s.spider)
+    def test_houses_setting_scans_no_plots(self, source: Source):
+        assert "plot" not in [t.property_type for t in source.active_targets(["house"])]
+
+    def test_plots_are_scanned_only_when_switched_on(self):
+        on = _with_plot_target(s.active_targets(["house", "plot"]) for s in SOURCES)
+        assert on == PLOT_SOURCES
+        assert _with_plot_target(s.active_targets(["house"]) for s in SOURCES) == set()
+
+
+@pytest.mark.django_db
+class TestRunSpiderPropertyTypes:
+    """What `run_spider` crawls for each SCAN_PROPERTY_TYPES value (subprocess mocked)."""
+
+    @staticmethod
+    def _crawled_targets(spider: str) -> list[str]:
+        from apps.listings.tasks import run_spider
+
+        done = MagicMock(returncode=0, stdout="", stderr="")
+        with patch("subprocess.run", return_value=done) as run:
+            result = run_spider(spider)
+        targets = [
+            pair.split("=", 1)[1]
+            for call in run.call_args_list
+            for pair in _pairs(call.args[0])
+            if pair.startswith("target=")
+        ]
+        assert [c["property_type"] for c in result["crawls"]] == targets
+        return targets
+
+    @pytest.mark.parametrize("spider", sorted(PLOT_SOURCES))
+    def test_houses_only_setting_crawls_the_house_target_only(self, settings, spider):
+        settings.SCAN_PROPERTY_TYPES = ["house"]
+        assert self._crawled_targets(spider) == ["house"]
+
+    def test_switching_plots_on_adds_one_plot_crawl(self, settings):
+        settings.SCAN_PROPERTY_TYPES = ["house", "plot"]
+        assert self._crawled_targets("capital") == ["house", "plot"]
+
+    def test_plots_switched_on_leave_house_only_sources_alone(self, settings):
+        settings.SCAN_PROPERTY_TYPES = ["house", "plot"]
+        assert self._crawled_targets("alio") == ["house"]
+
+    def test_the_settings_default_is_houses_only(self):
+        # The code default (the owner's env var, if he sets one, wins on purpose).
+        from config.settings import base
+
+        text = Path(base.__file__).read_text(encoding="utf-8")
+        assert 'env.list("SCAN_PROPERTY_TYPES", default=["house"])' in text
+
+
 class TestLookups:
     def test_unknown_spider(self):
         with pytest.raises(ValueError, match="nope"):
@@ -271,6 +399,10 @@ class TestLookups:
             get_source("domoplius").target("flat")
 
     def test_single_target_is_the_default(self):
+        assert get_source("alio").target(None).property_type == "house"
+
+    def test_house_is_the_default_beside_a_plot_target(self):
+        # A bare `scrapy crawl domoplius` (no -a target) stays the house scan.
         assert get_source("domoplius").target(None).property_type == "house"
 
 
@@ -337,13 +469,23 @@ class TestSourceInvariants:
     def test_several_targets_need_an_explicit_property_type(self):
         source = _source(
             targets=(
-                Target("house", ("https://example.lt/namai",)),
                 Target("flat", ("https://example.lt/butai",)),
+                Target("plot", ("https://example.lt/sklypai",)),
             )
         )
         with pytest.raises(ValueError, match="several targets"):
             source.target(None)
         assert source.target("flat").start_urls == ("https://example.lt/butai",)
+
+    def test_several_targets_with_a_house_default_to_it(self):
+        source = _source(
+            targets=(
+                Target("plot", ("https://example.lt/sklypai",)),
+                Target("house", ("https://example.lt/namai",)),
+            )
+        )
+        assert source.target(None).property_type == "house"
+        assert source.target("plot").start_urls == ("https://example.lt/sklypai",)
 
     def test_spider_args_are_read_only(self):
         source = _source(spider_args={"max_pages": "5"})
