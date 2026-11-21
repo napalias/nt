@@ -1,4 +1,9 @@
+"""Cross-source dedup with the database: candidates, decisions, the DedupPair cache, manual
+verdicts, cluster merges and the canonical ad. No test reaches Anthropic or TypeSafe: AI is
+off (blank key) unless a test sets a key and patches the client."""
+
 from decimal import Decimal
+from itertools import count
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -7,55 +12,644 @@ from django.contrib.gis.geos import Point
 from model_bakery import baker
 
 from apps.classifier import judge, llm
-from apps.classifier.dedup import compare_pair, find_candidates, pair_key, run_dedup
-from apps.classifier.models import JudgmentLog, ListingCluster
+from apps.classifier.dedup import (
+    ManualConflict,
+    compare_pair,
+    find_candidates,
+    pair_key,
+    record_manual_verdict,
+    remove_from_cluster,
+    repick_canonical,
+    run_dedup,
+)
+from apps.classifier.models import DedupPair, JudgmentLog, ListingCluster
 from apps.classifier.tests.helpers import COMPARE_PAYLOAD, make_client, make_response
-from apps.listings.models import Listing
+from apps.listings.models import Listing, ListingPhotoHash
 
-POINT = Point(21.2420, 55.8835, srid=4326)
-FAR_POINT = Point(21.3420, 55.9835, srid=4326)  # several km away
-
-CITY = Listing.LocationPrecision.CITY
+LNG, LAT = 21.2420, 55.8835
+POINT = Point(LNG, LAT, srid=4326)
 EXACT = Listing.LocationPrecision.EXACT
+CITY = Listing.LocationPrecision.CITY
+
+# Informative photo hashes (16 hex characters), far apart from each other.
+P1, P2, P3, P4 = "8f3a5c7e1b2d4f60", "13579bdf2468ace0", "f0e1d2c3b4a59687", "0ff00ff0a5a55a5a"
 
 NOT_SAME_PAYLOAD = {"is_same": False, "confidence": 0.95, "reasoning": "Different houses."}
+_HASH = count(1)
 
 
-def _listing(source="domoplius", **kwargs):
+def point(north_m: float = 0.0) -> Point:
+    return Point(LNG, LAT + north_m / 111_320, srid=4326)
+
+
+def _listing(source="domoplius", **kwargs) -> Listing:
     defaults = {
         "source": source,
+        "property_type": Listing.PropertyType.HOUSE,
+        "listing_type": Listing.ListingType.SALE,
         "location": POINT,
-        "address_raw": "A",
+        "location_precision": CITY,
+        "address_raw": "",
+        "address_key": "",
         "city": "Kretinga",
         "rooms": 4,
         "price": Decimal("200000"),
         "area_sqm": Decimal("100"),
-        "location_precision": EXACT,
+        "plot_area_ares": None,
+        "year_built": None,
+        "cadastral_number": "",
+        "photo_urls": [],
         "is_active": True,
+        "content_hash": f"hash-{next(_HASH)}",
     }
     defaults.update(kwargs)
     return baker.make(Listing, **defaults)
 
 
-def _pair(**kwargs):
-    a = _listing("domoplius", content_hash="hash-a", **kwargs)
-    b = _listing("skelbiu", content_hash="hash-b", **kwargs)
+def _duplicate(**kwargs) -> tuple[Listing, Listing]:
+    """The same house on two portals: same street and number, same price and area."""
+    fields = {"address_raw": "Vilniaus g. 12", **kwargs}
+    a = _listing("domoplius", **fields)
+    b = _listing("skelbiu", **{**fields, "address_raw": "Vilniaus gatvė 12, Kretinga"})
     return a, b
 
 
-def _log_judgment(a, b, decided_by="fallback", **kwargs):
-    fields = {
-        "request_id": "00000000-0000-0000-0000-000000000001",
-        "kind": "dedup",
-        "subject_id": pair_key(a, b),
-        "question": "same_property",
-        "question_type": "noul",
-        "mode": "off",
-        "decided_by": decided_by,
-        "jev_model": "jev-1.14.0",
-    }
-    fields.update(kwargs)
-    return JudgmentLog.objects.create(**fields)
+def _grey(**kwargs) -> tuple[Listing, Listing]:
+    """Same city, price and area, no street: neither clearly the same nor different."""
+    return _listing("domoplius", **kwargs), _listing("skelbiu", **kwargs)
+
+
+def _photos(listing: Listing, *hashes: str) -> None:
+    for i, value in enumerate(hashes):
+        ListingPhotoHash.objects.create(
+            listing=listing, url=f"https://img.example.test/{listing.pk}/{i}.jpg", dhash=value
+        )
+
+
+def _cluster(*listings, confidence=0.8, method=ListingCluster.Method.FUZZY) -> ListingCluster:
+    cluster = baker.make(ListingCluster, confidence=confidence, reasoning="r", method=method)
+    cluster.listings.add(*listings)
+    return cluster
+
+
+def _pair_row(a: Listing, b: Listing) -> DedupPair:
+    low, high = sorted([a, b], key=lambda x: x.pk)
+    return DedupPair.objects.get(listing_a=low, listing_b=high)
+
+
+@pytest.fixture
+def no_ai(settings):
+    settings.ANTHROPIC_API_KEY = ""
+    with patch("apps.classifier.dedup.get_client", side_effect=AssertionError("no AI")):
+        yield
+
+
+@pytest.fixture
+def claude(settings):
+    """AI on, with a fake Claude. Call it with a payload; returns the fake client."""
+    settings.ANTHROPIC_API_KEY = "test-key"
+    patcher = patch("apps.classifier.dedup.get_client")
+    get_client = patcher.start()
+
+    def install(*payloads):
+        client = make_client(*[make_response(p) for p in payloads])
+        get_client.return_value = client
+        return client
+
+    yield install
+    patcher.stop()
+
+
+# --- Candidates ---
+
+
+@pytest.mark.django_db
+class TestCandidates:
+    def test_equal_address_key_with_a_street_is_a_candidate_anywhere(self):
+        _listing("domoplius", address_key="kretinga|vilniaus|12", price=Decimal("100000"))
+        _listing("skelbiu", address_key="kretinga|vilniaus|12", price=Decimal("300000"), city="")
+        assert len(find_candidates()) == 1
+
+    def test_address_key_without_a_street_is_not_enough(self):
+        _listing("domoplius", address_key="kretinga||", price=Decimal("100000"))
+        _listing("skelbiu", address_key="kretinga||", price=Decimal("300000"))
+        assert find_candidates() == []
+
+    def test_precise_pins_within_the_radius(self):
+        _listing("domoplius", location_precision=EXACT, price=Decimal("100000"), city="")
+        _listing(
+            "skelbiu",
+            location_precision=Listing.LocationPrecision.STREET,
+            location=point(120),
+            price=Decimal("300000"),
+            city="",
+        )
+        assert len(find_candidates()) == 1
+
+    def test_precise_pins_beyond_the_radius(self):
+        _listing("domoplius", location_precision=EXACT, price=Decimal("100000"), city="")
+        _listing("skelbiu", location_precision=EXACT, location=point(200), price=Decimal("300000"))
+        assert find_candidates() == []
+
+    def test_radius_comes_from_settings(self, settings):
+        settings.DEDUP_CANDIDATE_RADIUS_M = 250
+        _listing("domoplius", location_precision=EXACT, price=Decimal("100000"), city="")
+        _listing("skelbiu", location_precision=EXACT, location=point(200), price=Decimal("300000"))
+        assert len(find_candidates()) == 1
+
+    def test_city_pins_never_pair_by_distance(self):
+        _listing("domoplius", price=Decimal("100000"), city="")
+        _listing("skelbiu", price=Decimal("300000"), city="")
+        assert find_candidates() == []
+
+    def test_same_city_with_price_and_area_within_ten_percent(self):
+        _listing("domoplius")
+        _listing("skelbiu", price=Decimal("218000"), area_sqm=Decimal("108"))
+        assert len(find_candidates()) == 1
+
+    def test_same_city_with_price_twelve_percent_apart(self):
+        _listing("domoplius")
+        _listing("skelbiu", price=Decimal("228000"))
+        assert find_candidates() == []
+
+    def test_city_names_are_folded(self):
+        _listing("domoplius", city="Kretinga")
+        _listing("skelbiu", city="KRETINGA ")
+        assert len(find_candidates()) == 1
+
+    def test_plots_compare_plot_size_not_area(self):
+        plot = Listing.PropertyType.PLOT
+        _listing("domoplius", property_type=plot, area_sqm=None, plot_area_ares=Decimal("12"))
+        _listing("skelbiu", property_type=plot, area_sqm=None, plot_area_ares=Decimal("12.5"))
+        _listing("aruodas", property_type=plot, area_sqm=None, plot_area_ares=Decimal("20"))
+        assert len(find_candidates()) == 1
+
+    def test_a_near_identical_photo_makes_a_candidate_anywhere(self):
+        a = _listing("domoplius", price=Decimal("100000"), city="Kretinga")
+        b = _listing("skelbiu", price=Decimal("300000"), city="Palanga")
+        _photos(a, P1)
+        _photos(b, f"{int(P1, 16) ^ 0b11:016x}")
+        assert len(find_candidates()) == 1
+
+    def test_a_photo_in_many_listings_is_a_logo_not_a_candidate(self, settings):
+        settings.DEDUP_PHOTO_COMMON_MAX = 4
+        for i, source in enumerate(["a", "b", "c", "d", "e"]):
+            listing = _listing(source, price=Decimal(100000 + 50000 * i), city=f"Miestas {i}")
+            _photos(listing, P1)
+        assert find_candidates() == []
+
+    def test_never_a_pair_from_one_source(self):
+        _listing("domoplius")
+        _listing("domoplius")
+        assert find_candidates() == []
+
+    def test_never_across_property_or_listing_types(self):
+        _listing("domoplius")
+        _listing("skelbiu", property_type=Listing.PropertyType.COTTAGE)
+        _listing("aruodas", listing_type=Listing.ListingType.RENT)
+        assert find_candidates() == []
+
+    def test_inactive_listings_are_left_out(self):
+        _listing("domoplius")
+        _listing("skelbiu", is_active=False)
+        assert find_candidates() == []
+
+    def test_a_pair_already_in_one_cluster_is_left_out(self):
+        a, b = _grey()
+        _cluster(a, b)
+        assert find_candidates() == []
+
+
+# --- Decisions ---
+
+
+@pytest.mark.django_db
+class TestDecisions:
+    def test_clear_duplicate_is_clustered_without_ai(self, no_ai):
+        a, b = _duplicate()
+
+        report = run_dedup()
+
+        cluster = ListingCluster.objects.get()
+        assert set(cluster.listings.all()) == {a, b}
+        assert cluster.method == ListingCluster.Method.FUZZY
+        assert cluster.confidence == pytest.approx(cluster.signals["score"])
+        assert "address" in cluster.signals["evidence"]
+        assert cluster.reasoning.startswith("Automatinis palyginimas")
+        assert cluster.canonical in (a, b)
+        row = _pair_row(a, b)
+        assert (row.decision, row.decided_by) == ("same", "fuzzy")
+        assert row.signals["candidate"] == ["city_price_area"]
+        assert (report.same, report.clusters_created, report.ai_judged) == (1, 1, 0)
+        assert report.created_cluster_ids == [cluster.pk]
+
+    def test_vetoed_pair_is_recorded_different(self, no_ai):
+        a = _listing("domoplius", address_raw="Vilniaus g. 12")
+        b = _listing("skelbiu", address_raw="Vilniaus g. 14")
+
+        report = run_dedup()
+
+        assert ListingCluster.objects.count() == 0
+        row = _pair_row(a, b)
+        assert (row.decision, row.decided_by, row.score) == ("different", "fuzzy", 0.0)
+        assert row.signals["vetoes"][0]["code"] == "house_number"
+        assert report.different == 1
+
+    def test_grey_pair_without_an_ai_key_is_unsure_and_not_clustered(self, no_ai):
+        a, b = _grey()
+
+        report = run_dedup()
+
+        assert ListingCluster.objects.count() == 0
+        row = _pair_row(a, b)
+        assert (row.decision, row.decided_by) == ("unsure", "fuzzy")
+        assert 0.5 < row.score < 1
+        assert (report.unsure, report.ai_available) == (1, False)
+
+    def test_grey_pair_goes_to_the_judge(self, claude):
+        client = claude(COMPARE_PAYLOAD)
+        a, b = _grey()
+
+        report = run_dedup()
+
+        assert client.messages.create.call_count == 1
+        cluster = ListingCluster.objects.get()
+        assert cluster.method == ListingCluster.Method.AI
+        assert cluster.confidence == pytest.approx(0.9)
+        row = _pair_row(a, b)
+        assert (row.decision, row.decided_by) == ("same", "ai")
+        assert row.signals["ai"] == {"decided_by": "fallback", "confidence": 0.9}
+        assert 0.5 < row.score < 1  # the column keeps the fuzzy score
+        assert report.ai_judged == 1
+
+    def test_clear_cases_never_reach_the_judge(self, claude):
+        client = claude(COMPARE_PAYLOAD)
+        _duplicate()
+        _listing("aruodas", address_raw="Vilniaus g. 14")
+
+        run_dedup()
+
+        assert client.messages.create.call_count == 0
+
+    def test_judge_says_different(self, claude):
+        claude(NOT_SAME_PAYLOAD)
+        a, b = _grey()
+
+        run_dedup()
+
+        assert ListingCluster.objects.count() == 0
+        assert (_pair_row(a, b).decision, _pair_row(a, b).decided_by) == ("different", "ai")
+
+    def test_low_confidence_same_is_unsure_and_not_paid_for_again(self, claude):
+        client = claude({**COMPARE_PAYLOAD, "confidence": 0.5})
+        a, b = _grey()
+
+        run_dedup()
+        run_dedup()
+
+        assert client.messages.create.call_count == 1
+        assert ListingCluster.objects.count() == 0
+        assert (_pair_row(a, b).decision, _pair_row(a, b).decided_by) == ("unsure", "ai")
+
+    def test_a_failed_judgment_is_logged_and_retried_next_run(self, claude, caplog):
+        client = MagicMock()
+        client.messages.create.side_effect = RuntimeError("overloaded")
+        with patch("apps.classifier.dedup.get_client", return_value=client):
+            a, b = _grey()
+            with caplog.at_level("ERROR"):
+                report = run_dedup()
+            run_dedup()
+
+        assert client.messages.create.call_count == 2
+        assert report.ai_failed == 1
+        assert (_pair_row(a, b).decision, _pair_row(a, b).decided_by) == ("unsure", "fuzzy")
+        assert any("RuntimeError" in r.getMessage() for r in caplog.records)
+
+    def test_judge_cap_leaves_the_rest_for_the_next_run(self, claude, settings):
+        settings.DEDUP_MAX_PAIRS_PER_RUN = 1
+        client = claude(NOT_SAME_PAYLOAD)
+        for city in ("Kretinga", "Palanga"):
+            _grey(city=city)
+
+        first = run_dedup()
+        second = run_dedup()
+
+        assert (first.ai_judged, first.waiting_for_ai) == (1, 1)
+        assert (second.ai_judged, second.cached) == (1, 1)
+        assert client.messages.create.call_count == 2
+
+    def test_old_judgment_log_answer_is_reused_without_paying(self, claude):
+        client = claude(NOT_SAME_PAYLOAD)
+        a, b = _grey()
+        JudgmentLog.objects.create(
+            request_id="00000000-0000-0000-0000-000000000001",
+            kind="dedup",
+            subject_id=pair_key(a, b),
+            question="same_property",
+            question_type="noul",
+            mode="off",
+            decided_by="fallback",
+            fallback_answer=True,
+            jev_model="jev-1.14.0",
+        )
+
+        run_dedup()
+
+        assert client.messages.create.call_count == 0
+        assert ListingCluster.objects.get().method == ListingCluster.Method.AI
+        assert JudgmentLog.objects.count() == 1  # read, never changed
+
+    def test_project_of_identical_houses_is_ambiguous(self, no_ai):
+        # One portal lists two identical houses of a project, the other one: either could be
+        # "the same", so neither pair is clustered automatically.
+        photos = (P1, P2, P3)
+        a1 = _listing("domoplius")
+        a2 = _listing("domoplius")
+        b = _listing("skelbiu")
+        for listing in (a1, a2, b):
+            _photos(listing, *photos)
+
+        report = run_dedup()
+
+        assert ListingCluster.objects.count() == 0
+        assert report.ambiguous == 2
+        assert _pair_row(a1, b).signals["ambiguous"] is True
+        assert _pair_row(a1, b).decision == "unsure"
+
+
+# --- The pair cache ---
+
+
+@pytest.mark.django_db
+class TestPairCache:
+    def test_fuzzy_verdict_is_reused(self, no_ai):
+        a = _listing("domoplius", address_raw="Vilniaus g. 12")
+        b = _listing("skelbiu", address_raw="Vilniaus g. 14")
+        run_dedup()
+        before = _pair_row(a, b).updated_at
+
+        report = run_dedup()
+
+        assert report.cached == 1
+        assert _pair_row(a, b).updated_at == before
+
+    def test_changed_content_is_scored_again(self, no_ai):
+        a = _listing("domoplius", address_raw="Vilniaus g. 12")
+        b = _listing("skelbiu", address_raw="Vilniaus g. 14")
+        run_dedup()
+
+        Listing.objects.filter(pk=b.pk).update(content_hash="edited", address_raw="Vilniaus g. 12")
+        report = run_dedup()
+
+        assert report.cached == 0
+        assert _pair_row(a, b).decision == "same"
+
+    def test_backfilled_address_key_is_scored_again(self, no_ai):
+        a, b = _grey()
+        run_dedup()
+        assert _pair_row(a, b).decision == "unsure"
+
+        Listing.objects.filter(pk__in=[a.pk, b.pk]).update(address_key="kretinga|vilniaus|12")
+        run_dedup()
+
+        assert _pair_row(a, b).decision == "same"
+
+    def test_photos_hashed_later_are_scored_again(self, no_ai):
+        a, b = _grey()
+        run_dedup()
+        assert _pair_row(a, b).decision == "unsure"
+
+        _photos(a, P1, P2, P3)
+        _photos(b, P1, P2, P4)
+        run_dedup()
+
+        assert _pair_row(a, b).decision == "same"
+        assert ListingCluster.objects.get().signals["signals"]["photo"]["matches"] == 2
+
+    def test_unsure_without_ai_is_sent_to_the_judge_once_a_key_is_set(self, no_ai, settings):
+        a, b = _grey()
+        run_dedup()
+
+        settings.ANTHROPIC_API_KEY = "test-key"
+        client = make_client(make_response(COMPARE_PAYLOAD))
+        with patch("apps.classifier.dedup.get_client", return_value=client):
+            run_dedup()
+
+        assert client.messages.create.call_count == 1
+        assert _pair_row(a, b).decided_by == "ai"
+
+    def test_rescore_ignores_cached_fuzzy_verdicts(self, no_ai, settings):
+        a, b = _grey()
+        run_dedup()
+        assert _pair_row(a, b).decision == "unsure"
+
+        # A permissive threshold makes the same pair "different" once rescored.
+        settings.DEDUP_AUTO_DIFFERENT = 0.99
+        assert run_dedup().cached == 0  # unsure is never cached
+        assert _pair_row(a, b).decision == "different"
+        settings.DEDUP_AUTO_DIFFERENT = 0.5
+        assert run_dedup().cached == 1
+        assert run_dedup(rescore=True).cached == 0
+        assert _pair_row(a, b).decision == "unsure"
+
+
+# --- Manual verdicts ---
+
+
+@pytest.mark.django_db
+class TestManualVerdicts:
+    def test_manual_different_keeps_a_clear_duplicate_apart(self, no_ai):
+        a, b = _duplicate()
+        record_manual_verdict(a, b, "different")
+
+        report = run_dedup()
+
+        assert ListingCluster.objects.count() == 0
+        assert report.manual == 1
+        row = _pair_row(a, b)
+        assert (row.decision, row.decided_by) == ("different", "manual")
+
+    def test_manual_different_unlinks_from_the_shared_cluster(self, no_ai):
+        a, b = _duplicate()
+        run_dedup()
+        cluster = ListingCluster.objects.get()
+
+        _, returned = record_manual_verdict(a, b, "different")
+
+        assert returned == cluster
+        assert list(cluster.listings.all()) == [a]
+        assert ListingCluster.objects.filter(pk=cluster.pk).exists()  # never deleted
+        run_dedup()
+        assert list(ListingCluster.objects.get(pk=cluster.pk).listings.all()) == [a]
+
+    def test_manual_same_clusters_even_a_vetoed_pair(self, no_ai):
+        a = _listing("domoplius", address_raw="Vilniaus g. 12")
+        b = _listing("skelbiu", address_raw="Vilniaus g. 12A")
+
+        _, cluster = record_manual_verdict(a, b, "same")
+        run_dedup()
+
+        assert cluster.method == ListingCluster.Method.MANUAL
+        assert cluster.confidence == 1.0
+        assert set(ListingCluster.objects.get().listings.all()) == {a, b}
+        assert _pair_row(a, b).decided_by == "manual"
+
+    def test_manual_same_overrides_an_earlier_manual_different(self, no_ai):
+        a, b = _grey()
+        record_manual_verdict(a, b, "different")
+
+        row, cluster = record_manual_verdict(b, a, "same")
+
+        assert row.decision == "same"
+        assert DedupPair.objects.count() == 1
+        assert set(cluster.listings.all()) == {a, b}
+
+    def test_manual_separation_is_transitive(self, no_ai):
+        # The owner says a and b differ. c is the same as a, and the scorer finds b the same
+        # as c: b must still not join the cluster of a and c.
+        a = _listing("domoplius", address_raw="Vilniaus g. 12")
+        c = _listing("aruodas", address_raw="Vilniaus g. 12")
+        b = _listing("skelbiu", address_raw="Vilniaus g. 12")
+        record_manual_verdict(a, b, "different")
+
+        report = run_dedup()
+
+        cluster = ListingCluster.objects.get()
+        assert set(cluster.listings.all()) == {a, c}
+        assert report.blocked == 1
+        assert _pair_row(b, c).decision == "same"  # the verdict stands, the merge does not
+
+    def test_manual_same_that_would_join_a_separated_pair_is_refused(self, no_ai):
+        a, b, c = _listing("domoplius"), _listing("skelbiu"), _listing("aruodas")
+        record_manual_verdict(a, b, "different")
+        record_manual_verdict(a, c, "same")
+
+        with pytest.raises(ManualConflict) as caught:
+            record_manual_verdict(c, b, "same")
+
+        assert caught.value.conflict.reason == "manual"
+        assert not DedupPair.objects.filter(
+            listing_a=min(b, c, key=lambda x: x.pk), listing_b=max(b, c, key=lambda x: x.pk)
+        ).exists()  # rolled back
+        assert set(ListingCluster.objects.get().listings.all()) == {a, c}
+
+    def test_a_listing_cannot_be_compared_with_itself(self):
+        a = _listing()
+        with pytest.raises(ValueError):
+            record_manual_verdict(a, a, "same")
+
+    def test_removing_a_member_keeps_it_out(self, no_ai):
+        a = _listing("domoplius", address_raw="Vilniaus g. 12")
+        b = _listing("skelbiu", address_raw="Vilniaus g. 12")
+        c = _listing("aruodas", address_raw="Vilniaus g. 12")
+        run_dedup()
+        cluster = ListingCluster.objects.get()
+        assert cluster.listings.count() == 3
+
+        remove_from_cluster(cluster, c)
+        run_dedup()
+
+        assert set(ListingCluster.objects.get().listings.all()) == {a, b}
+        assert _pair_row(a, c).decided_by == "manual"
+        assert _pair_row(b, c).decision == "different"
+
+    def test_removing_a_listing_that_is_not_a_member(self):
+        a, b = _grey()
+        cluster = _cluster(a)
+        with pytest.raises(ValueError):
+            remove_from_cluster(cluster, b)
+
+    def test_a_run_never_overwrites_a_manual_row(self, no_ai):
+        a, b = _duplicate()
+        row, _ = record_manual_verdict(a, b, "different")
+        Listing.objects.filter(pk=a.pk).update(content_hash="changed")
+
+        run_dedup(rescore=True)
+
+        assert DedupPair.objects.get(pk=row.pk).decided_by == "manual"
+
+
+# --- Clusters ---
+
+
+@pytest.mark.django_db
+class TestClusters:
+    def test_two_clusters_merge_into_the_older_one(self, no_ai):
+        a, b = _duplicate()
+        x = _listing("aruodas", city="Palanga")
+        y = _listing("alio", city="Klaipeda")
+        older = _cluster(a, x)
+        newer = _cluster(b, y)
+
+        report = run_dedup()
+
+        assert list(ListingCluster.objects.values_list("pk", flat=True)) == [older.pk]
+        assert set(ListingCluster.objects.get().listings.all()) == {a, b, x, y}
+        assert report.clusters_merged == 1
+        assert not ListingCluster.objects.filter(pk=newer.pk).exists()  # emptied first
+
+    def test_a_listing_joins_its_partners_cluster(self, no_ai):
+        a, b = _duplicate()
+        cluster = _cluster(a, confidence=0.5, method=ListingCluster.Method.AI)
+
+        report = run_dedup()
+
+        assert set(ListingCluster.objects.get(pk=cluster.pk).listings.all()) == {a, b}
+        assert report.clusters_joined == 1
+        cluster.refresh_from_db()
+        assert cluster.method == ListingCluster.Method.FUZZY  # the stronger match describes it
+
+    def test_an_ad_without_a_number_cannot_chain_12_and_14(self, no_ai):
+        twelve = _listing("domoplius", address_raw="Vilniaus g. 12")
+        bare = _listing("skelbiu", address_raw="Vilniaus g.")
+        fourteen = _listing("aruodas", address_raw="Vilniaus g. 14")
+        _photos(twelve, P1, P2)
+        _photos(bare, P1, P2, P3, P4)
+        _photos(fourteen, P3, P4)
+
+        report = run_dedup()
+
+        cluster = ListingCluster.objects.get()
+        assert set(cluster.listings.all()) == {twelve, bare}
+        assert report.blocked == 1
+        assert _pair_row(twelve, fourteen).decision == "different"
+
+    def test_canonical_prefers_active_then_photos_then_completeness_then_source(self, settings):
+        settings.DEDUP_SOURCE_PRIORITY = ["aruodas", "domoplius", "skelbiu"]
+        inactive = _listing("aruodas", is_active=False, photo_urls=["u"] * 9)
+        few = _listing("skelbiu", photo_urls=["u"])
+        many = _listing("skelbiu", photo_urls=["u", "u"], description="")
+        cluster = _cluster(inactive, few, many)
+        assert repick_canonical(cluster) == many
+
+        complete = _listing("skelbiu", photo_urls=["u", "u"], description="Namas", year_built=2024)
+        cluster.listings.add(complete)
+        assert repick_canonical(cluster) == complete
+
+        preferred = _listing("aruodas", photo_urls=["u", "u"], description="Namas", year_built=2024)
+        cluster.listings.add(preferred)
+        assert repick_canonical(cluster) == preferred
+        cluster.refresh_from_db()
+        assert cluster.canonical == preferred
+
+    def test_an_empty_cluster_has_no_canonical(self):
+        cluster = _cluster()
+        assert repick_canonical(cluster) is None
+
+    def test_each_run_repicks_when_the_canonical_goes_inactive(self, no_ai):
+        a, b = _duplicate()
+        cluster = _cluster(a, b)
+        cluster.canonical = a
+        cluster.save()
+        Listing.objects.filter(pk=a.pk).update(is_active=False)
+
+        run_dedup()
+
+        cluster.refresh_from_db()
+        assert cluster.canonical == b
+
+
+# --- The judge: Jev and Claude in the grey band ---
 
 
 class FakeJev:
@@ -76,7 +670,6 @@ class FakeJev:
 
 @pytest.fixture
 def jev_on(settings, monkeypatch):
-    """JEV_MODE=on with the default grey band 0.2-0.8 and a fake Jev client factory."""
     settings.JEV_MODE = "on"
     settings.JEV_MODEL = "jev-1.14.0"
     settings.JEV_DEFAULT_THRESHOLD = {"yes": 0.90, "no": 0.10, "min_probability": 0.90}
@@ -90,8 +683,67 @@ def jev_on(settings, monkeypatch):
     return install
 
 
-def _claude(payload=COMPARE_PAYLOAD):
-    return make_client(make_response(payload))
+@pytest.mark.django_db
+class TestJevInTheGreyBand:
+    def test_confident_jev_yes_decides_without_claude(self, claude, jev_on):
+        fake = jev_on(0.95)
+        client = claude(NOT_SAME_PAYLOAD)
+        a, b = _grey()
+
+        run_dedup()
+
+        assert client.messages.create.call_count == 0
+        assert len(fake.calls) == 1
+        assert ListingCluster.objects.get().confidence == pytest.approx(0.95)
+        assert _pair_row(a, b).signals["ai"]["decided_by"] == "jev"
+
+    def test_confident_jev_no_decides_without_claude(self, claude, jev_on):
+        jev_on(0.05)
+        client = claude(COMPARE_PAYLOAD)
+        _grey()
+
+        run_dedup()
+
+        assert client.messages.create.call_count == 0
+        assert ListingCluster.objects.count() == 0
+
+    @pytest.mark.parametrize("probability", [0.21, 0.5, 0.79])
+    def test_inside_the_jev_band_claude_decides(self, claude, jev_on, probability):
+        jev_on(probability)
+        client = claude(NOT_SAME_PAYLOAD)
+        _grey()
+
+        run_dedup()
+
+        assert client.messages.create.call_count == 1
+        assert client.messages.create.call_args.kwargs["model"] == django_settings.CLAUDE_FAST_MODEL
+
+    def test_jev_sees_both_listings_and_no_contact_data(self, claude, jev_on):
+        fake = jev_on(0.95)
+        claude(COMPARE_PAYLOAD)
+        _listing("domoplius", title="Namas A", description="Skambinti +37061234567")
+        _listing("skelbiu", title="Namas B")
+
+        run_dedup()
+
+        state = fake.calls[0]["state"]
+        assert {state["a"]["title"], state["b"]["title"]} == {"Namas A", "Namas B"}
+        assert "61234567" not in str(state)
+
+    def test_jev_failure_falls_back_to_claude(self, claude, settings, monkeypatch):
+        settings.JEV_MODE = "on"
+
+        class Broken:
+            def system_one(self, **_):
+                raise ConnectionError("down")
+
+        monkeypatch.setattr(judge, "get_default_client", lambda: Broken())
+        claude(COMPARE_PAYLOAD)
+        _grey()
+
+        run_dedup()
+
+        assert ListingCluster.objects.count() == 1
 
 
 @pytest.mark.django_db
@@ -101,15 +753,11 @@ class TestComparePair:
         settings.CLAUDE_FAST_MODEL = "claude-test-fast"
         client = make_client(make_response(COMPARE_PAYLOAD))
         mock_get_client.return_value = client
-        a, b = _pair()
+        a, b = _grey()
 
-        result = compare_pair(a, b)
-
-        assert result["is_same"] is True
+        assert compare_pair(a, b)["is_same"] is True
         kwargs = client.messages.create.call_args.kwargs
         assert kwargs["model"] == "claude-test-fast"
-        assert "tool_choice" not in kwargs
-        assert "tools" not in kwargs
         assert kwargs["output_config"]["format"]["schema"]["additionalProperties"] is False
 
     @patch("apps.classifier.dedup.get_client")
@@ -117,7 +765,7 @@ class TestComparePair:
         mock_get_client.return_value = make_client(
             make_response(COMPARE_PAYLOAD, stop_reason="max_tokens")
         )
-        a, b = _pair()
+        a, b = _grey()
         with pytest.raises(llm.TruncatedOutputError):
             compare_pair(a, b)
 
@@ -126,51 +774,15 @@ class TestComparePair:
         mock_get_client.return_value = make_client(
             make_response({**COMPARE_PAYLOAD, "confidence": 4})
         )
-        a, b = _pair()
+        a, b = _grey()
         with pytest.raises(llm.InvalidOutputError):
             compare_pair(a, b)
 
     def test_missing_api_key_fails_loudly(self, settings):
         settings.ANTHROPIC_API_KEY = ""
-        a, b = _pair()
+        a, b = _grey()
         with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
             compare_pair(a, b)
-
-
-@pytest.mark.django_db
-class TestRunDedup:
-    @patch("apps.classifier.dedup.get_client")
-    def test_creates_cluster_for_confirmed_match(self, mock_get_client):
-        mock_get_client.return_value = make_client(make_response(COMPARE_PAYLOAD))
-        _pair()
-        clusters = run_dedup()
-        assert len(clusters) == 1
-        assert ListingCluster.objects.count() == 1
-
-    @patch("apps.classifier.dedup.get_client")
-    def test_comparison_failures_are_logged_as_error(self, mock_get_client, caplog):
-        client = MagicMock()
-        client.messages.create.side_effect = RuntimeError("model not found")
-        mock_get_client.return_value = client
-        _pair()
-
-        with caplog.at_level("ERROR"):
-            clusters = run_dedup()
-
-        assert clusters == []
-        assert any(
-            r.levelname == "ERROR"
-            and "RuntimeError" in r.getMessage()
-            and "dedup" in r.getMessage()
-            for r in caplog.records
-        )
-
-    @patch("apps.classifier.dedup.get_client")
-    def test_low_confidence_claude_match_is_not_clustered(self, mock_get_client):
-        mock_get_client.return_value = _claude({**COMPARE_PAYLOAD, "confidence": 0.5})
-        _pair()
-        assert run_dedup() == []
-        assert ListingCluster.objects.count() == 0
 
 
 class TestSettingsDefaults:
@@ -181,387 +793,8 @@ class TestSettingsDefaults:
         threshold = judge.threshold_for("same_property")
         assert (threshold.no, threshold.yes) == (0.2, 0.8)
 
-
-@pytest.mark.django_db
-class TestPairKey:
-    def test_is_independent_of_order(self):
-        a, b = _pair()
-        assert pair_key(a, b) == pair_key(b, a)
-
-    def test_fits_the_judgment_log_subject_column(self):
-        a, b = _pair()
-        a.content_hash = "x" * 64
-        b.content_hash = "y" * 64
-        assert len(pair_key(a, b)) <= judge.MAX_SUBJECT_LENGTH
-
-    def test_changes_when_either_content_hash_changes(self):
-        a, b = _pair()
-        before = pair_key(a, b)
-        b.content_hash = "hash-b-edited"
-        assert pair_key(a, b) != before
-
-
-@pytest.mark.django_db
-class TestPairCache:
-    def test_pair_with_a_logged_judgment_is_skipped(self):
-        a, b = _pair()
-        assert len(find_candidates()) == 1
-        _log_judgment(a, b)
-        assert find_candidates() == []
-
-    def test_a_judgment_logged_in_the_other_order_still_counts(self):
-        a, b = _pair()
-        _log_judgment(b, a)
-        assert find_candidates() == []
-
-    def test_judgment_from_shadow_and_jev_decisions_count_too(self):
-        a, b = _pair()
-        _log_judgment(a, b, decided_by="jev", mode="on")
-        assert find_candidates() == []
-
-    def test_a_row_where_nobody_decided_does_not_count(self):
-        a, b = _pair()
-        _log_judgment(a, b, decided_by="none")
-        assert len(find_candidates()) == 1
-
-    def test_other_kinds_and_questions_do_not_count(self):
-        a, b = _pair()
-        _log_judgment(a, b, kind="evaluation")
-        _log_judgment(a, b, question="something_else")
-        assert len(find_candidates()) == 1
-
-    def test_changed_content_makes_the_pair_fair_game_again(self):
-        a, b = _pair()
-        _log_judgment(a, b)
-        assert find_candidates() == []
-
-        Listing.objects.filter(pk=b.pk).update(content_hash="hash-b-edited")
-
-        assert len(find_candidates()) == 1
-
-    @patch("apps.classifier.dedup.get_client")
-    def test_second_run_does_not_pay_for_the_same_not_same_pair(self, mock_get_client):
-        client = _claude(NOT_SAME_PAYLOAD)
-        mock_get_client.return_value = client
-        _pair()
-
-        run_dedup()
-        assert client.messages.create.call_count == 1
-        run_dedup()
-        assert client.messages.create.call_count == 1
-
-    @patch("apps.classifier.dedup.get_client")
-    def test_off_mode_records_the_judgment_that_the_cache_reads(self, mock_get_client):
-        mock_get_client.return_value = _claude(NOT_SAME_PAYLOAD)
-        a, b = _pair()
-
-        run_dedup()
-
-        row = JudgmentLog.objects.get()
-        assert (row.kind, row.question, row.mode) == ("dedup", "same_property", "off")
-        assert row.subject_id == pair_key(a, b)
-        assert row.decided_by == "fallback"
-        assert row.fallback_answer is False
-
-    @patch("apps.classifier.dedup.get_client")
-    def test_a_failed_comparison_is_retried_next_run(self, mock_get_client):
-        client = MagicMock()
-        client.messages.create.side_effect = RuntimeError("overloaded")
-        mock_get_client.return_value = client
-        _pair()
-
-        run_dedup()
-        run_dedup()
-
-        assert client.messages.create.call_count == 2
-        assert JudgmentLog.objects.count() == 0
-
-
-@pytest.mark.django_db
-class TestPairCap:
-    @patch("apps.classifier.dedup.get_client")
-    def test_at_most_the_capped_number_of_pairs_is_judged(self, mock_get_client, settings):
-        settings.DEDUP_MAX_PAIRS_PER_RUN = 2
-        client = _claude(NOT_SAME_PAYLOAD)
-        mock_get_client.return_value = client
-        for i in range(4):
-            a = _listing("domoplius", content_hash=f"d{i}", location=Point(21.0 + i, 55.0))
-            b = _listing("skelbiu", content_hash=f"s{i}", location=Point(21.0 + i, 55.0))
-            assert a.pk and b.pk
-
-        run_dedup()
-        assert client.messages.create.call_count == 2
-
-        # The pairs that were not reached last time are picked up next run.
-        run_dedup()
-        assert client.messages.create.call_count == 4
-
-    @patch("apps.classifier.dedup.get_client")
-    def test_cached_pairs_do_not_use_up_the_cap(self, mock_get_client, settings):
-        settings.DEDUP_MAX_PAIRS_PER_RUN = 1
-        client = _claude(NOT_SAME_PAYLOAD)
-        mock_get_client.return_value = client
-        a1 = _listing("domoplius", content_hash="d1", location=Point(21.0, 55.0))
-        b1 = _listing("skelbiu", content_hash="s1", location=Point(21.0, 55.0))
-        _listing("domoplius", content_hash="d2", location=Point(22.0, 55.0))
-        _listing("skelbiu", content_hash="s2", location=Point(22.0, 55.0))
-        _log_judgment(a1, b1)
-
-        run_dedup()
-
-        assert client.messages.create.call_count == 1
-
-
-@pytest.mark.django_db
-class TestCityPrecision:
-    def _city_pair(self, **b_kwargs):
-        a = _listing("domoplius", content_hash="a", location_precision=CITY)
-        b_fields = {"location_precision": CITY, "content_hash": "b"}
-        b_fields.update(b_kwargs)
-        b = _listing("skelbiu", **b_fields)
-        return a, b
-
-    def test_same_city_price_and_area_within_5_percent_match(self):
-        self._city_pair(price=Decimal("208000"), area_sqm=Decimal("104"))
-        assert len(find_candidates()) == 1
-
-    def test_the_50m_rule_alone_is_not_enough_for_city_centre_coordinates(self):
-        # Both sit on the same city-centre point, but the price is 10% apart.
-        self._city_pair(price=Decimal("220000"))
-        assert find_candidates() == []
-
-    def test_area_more_than_5_percent_apart_does_not_match(self):
-        self._city_pair(area_sqm=Decimal("110"))
-        assert find_candidates() == []
-
-    def test_different_city_does_not_match_even_on_the_same_point(self):
-        self._city_pair(city="Klaipeda")
-        assert find_candidates() == []
-
-    def test_city_match_does_not_need_close_coordinates(self):
-        self._city_pair(location=FAR_POINT)
-        assert len(find_candidates()) == 1
-
-    def test_missing_price_or_area_does_not_match(self):
-        self._city_pair(price=None)
-        assert find_candidates() == []
-
-    def test_a_city_listing_never_matches_on_the_50m_rule_with_an_exact_one(self):
-        a = _listing("domoplius", content_hash="a", location_precision=CITY)
-        _listing("skelbiu", content_hash="b", location_precision=EXACT, price=Decimal("300000"))
-        assert a.pk
-        assert find_candidates() == []
-
-    def test_city_listing_matches_an_exact_one_in_the_same_city_by_price_and_area(self):
-        _listing("domoplius", content_hash="a", location_precision=CITY)
-        _listing("skelbiu", content_hash="b", location_precision=EXACT, location=FAR_POINT)
-        assert len(find_candidates()) == 1
-
-    def test_exact_listings_still_use_the_50m_rule(self):
-        _pair(price=Decimal("200000"))
-        _listing("aruodas", content_hash="far", location=FAR_POINT)
-        assert len(find_candidates()) == 1
-
-
-@pytest.mark.django_db
-class TestClusterMerge:
-    def _cluster(self, *listings, confidence=0.8):
-        cluster = baker.make(ListingCluster, confidence=confidence, reasoning="r")
-        cluster.listings.add(*listings)
-        return cluster
-
-    @patch("apps.classifier.dedup.get_client")
-    def test_two_existing_clusters_merge_into_the_older_one(self, mock_get_client):
-        mock_get_client.return_value = _claude(
-            {"is_same": True, "confidence": 0.95, "reasoning": "same"}
+    def test_fuzzy_thresholds(self):
+        assert (django_settings.DEDUP_AUTO_SAME, django_settings.DEDUP_AUTO_DIFFERENT) == (
+            0.8,
+            0.5,
         )
-        a, b = _pair()
-        a2 = _listing("aruodas", content_hash="a2", location=FAR_POINT, address_raw="elsewhere")
-        b2 = _listing("aruodas", content_hash="b2", location=FAR_POINT, address_raw="x")
-        older = self._cluster(a, a2, confidence=0.8)
-        newer = self._cluster(b, b2, confidence=0.7)
-        assert older.pk < newer.pk
-
-        run_dedup()
-
-        assert list(ListingCluster.objects.values_list("pk", flat=True)) == [older.pk]
-        merged = ListingCluster.objects.get(pk=older.pk)
-        assert set(merged.listings.values_list("pk", flat=True)) == {a.pk, a2.pk, b.pk, b2.pk}
-        assert merged.confidence == pytest.approx(0.95)
-
-    @patch("apps.classifier.dedup.get_client")
-    def test_the_older_cluster_survives_whichever_side_it_is_on(self, mock_get_client):
-        mock_get_client.return_value = _claude()
-        a, b = _pair()
-        first = self._cluster(b)
-        second = self._cluster(a)
-        assert first.pk < second.pk
-
-        run_dedup()
-
-        assert list(ListingCluster.objects.values_list("pk", flat=True)) == [first.pk]
-        assert set(ListingCluster.objects.get().listings.all()) == {a, b}
-
-    @patch("apps.classifier.dedup.get_client")
-    def test_merge_keeps_the_survivors_canonical(self, mock_get_client):
-        mock_get_client.return_value = _claude()
-        a, b = _pair()
-        older = self._cluster(a)
-        older.canonical = a
-        older.save()
-        self._cluster(b)
-
-        run_dedup()
-
-        assert ListingCluster.objects.get().canonical == a
-
-    @patch("apps.classifier.dedup.get_client")
-    def test_a_listing_joins_the_existing_cluster_of_its_partner(self, mock_get_client):
-        mock_get_client.return_value = _claude()
-        a, b = _pair()
-        cluster = self._cluster(a)
-
-        created = run_dedup()
-
-        assert created == []
-        assert set(ListingCluster.objects.get(pk=cluster.pk).listings.all()) == {a, b}
-
-    @patch("apps.classifier.dedup.get_client")
-    def test_pair_already_in_one_cluster_is_left_alone(self, mock_get_client):
-        client = _claude()
-        mock_get_client.return_value = client
-        a, b = _pair()
-        self._cluster(a, b)
-
-        run_dedup()
-
-        assert client.messages.create.call_count == 0
-        assert ListingCluster.objects.count() == 1
-
-
-@pytest.mark.django_db
-class TestJevAndTheGreyBand:
-    @patch("apps.classifier.dedup.get_client")
-    def test_jev_confident_yes_decides_without_asking_claude(self, mock_get_client, jev_on):
-        fake = jev_on(0.95)
-        client = _claude(NOT_SAME_PAYLOAD)  # Claude would disagree; it must not be asked
-        mock_get_client.return_value = client
-        _pair()
-
-        clusters = run_dedup()
-
-        assert len(clusters) == 1
-        assert client.messages.create.call_count == 0
-        assert len(fake.calls) == 1
-        assert clusters[0].confidence == pytest.approx(0.95)
-
-    @patch("apps.classifier.dedup.get_client")
-    def test_jev_confident_no_decides_without_asking_claude(self, mock_get_client, jev_on):
-        jev_on(0.05)
-        client = _claude()  # Claude would say same; it must not be asked
-        mock_get_client.return_value = client
-        _pair()
-
-        assert run_dedup() == []
-
-        assert client.messages.create.call_count == 0
-        assert ListingCluster.objects.count() == 0
-
-    @pytest.mark.parametrize("probability", [0.21, 0.5, 0.79])
-    @patch("apps.classifier.dedup.get_client")
-    def test_inside_the_grey_band_claude_decides(self, mock_get_client, jev_on, probability):
-        jev_on(probability)
-        client = _claude(NOT_SAME_PAYLOAD)
-        mock_get_client.return_value = client
-        _pair()
-
-        clusters = run_dedup()
-
-        assert client.messages.create.call_count == 1
-        assert clusters == []
-        assert client.messages.create.call_args.kwargs["model"] == django_settings.CLAUDE_FAST_MODEL
-
-    @patch("apps.classifier.dedup.get_client")
-    def test_inside_the_grey_band_claude_can_confirm_a_match(self, mock_get_client, jev_on):
-        jev_on(0.5)
-        mock_get_client.return_value = _claude()
-        _pair()
-
-        assert len(run_dedup()) == 1
-
-    @patch("apps.classifier.dedup.get_client")
-    def test_band_bounds_come_from_settings(self, mock_get_client, jev_on, settings):
-        jev_on(0.9)
-        settings.JEV_THRESHOLDS = {"same_property": {"yes": 0.95, "no": 0.05}}
-        client = _claude(NOT_SAME_PAYLOAD)
-        mock_get_client.return_value = client
-        _pair()
-
-        run_dedup()
-
-        assert client.messages.create.call_count == 1  # 0.9 is now inside the band
-
-    @patch("apps.classifier.dedup.get_client")
-    def test_shadow_mode_claude_decides_and_jev_is_only_logged(
-        self, mock_get_client, jev_on, settings
-    ):
-        jev_on(0.95)
-        settings.JEV_MODE = "shadow"
-        client = _claude(NOT_SAME_PAYLOAD)
-        mock_get_client.return_value = client
-        a, b = _pair()
-
-        clusters = run_dedup()
-
-        assert clusters == []
-        assert client.messages.create.call_count == 1
-        row = JudgmentLog.objects.get()
-        assert row.mode == "shadow"
-        assert row.subject_id == pair_key(a, b)
-        assert row.jev_answer is True
-        assert row.fallback_answer is False
-        assert row.decided_by == "fallback"
-
-    @patch("apps.classifier.dedup.get_client")
-    def test_jev_decision_is_logged_and_cached_for_the_next_run(self, mock_get_client, jev_on):
-        fake = jev_on(0.05)
-        mock_get_client.return_value = _claude()
-        _pair()
-
-        run_dedup()
-        run_dedup()
-
-        assert len(fake.calls) == 1
-        row = JudgmentLog.objects.get()
-        assert (row.kind, row.question, row.decided_by) == ("dedup", "same_property", "jev")
-
-    @patch("apps.classifier.dedup.get_client")
-    def test_jev_sees_both_listings_and_no_contact_data(self, mock_get_client, jev_on):
-        fake = jev_on(0.95)
-        mock_get_client.return_value = _claude()
-        a = _listing(
-            "domoplius", content_hash="a", title="Namas A", description="Skambinti +37061234567"
-        )
-        _listing("skelbiu", content_hash="b", title="Namas B")
-        assert a.pk
-
-        run_dedup()
-
-        state = fake.calls[0]["state"]
-        assert state["a"]["title"] == "Namas A"
-        assert state["b"]["title"] == "Namas B"
-        assert "61234567" not in str(state)
-
-    @patch("apps.classifier.dedup.get_client")
-    def test_jev_failure_falls_back_to_claude(self, mock_get_client, settings, monkeypatch):
-        settings.JEV_MODE = "on"
-
-        class Broken:
-            def system_one(self, **_):
-                raise ConnectionError("down")
-
-        monkeypatch.setattr(judge, "get_default_client", lambda: Broken())
-        mock_get_client.return_value = _claude()
-        _pair()
-
-        assert len(run_dedup()) == 1

@@ -1,49 +1,65 @@
-"""AI-powered cross-portal duplicate detection.
+"""Cross-source duplicate detection: the same property advertised on several portals.
 
-Strategy:
-1. Find candidate pairs using cheap spatial + attribute filters
-   - exact/street/unknown coordinates: within 50 m, similar area, same room count
-   - ``location_precision="city"`` (coordinates are the city centre, so every same-city
-     listing is "within 50 m"): same city, price within 5% and area within 5%
-   - pairs already judged are skipped (pair cache, below)
-2. Judge each pair, at most ``DEDUP_MAX_PAIRS_PER_RUN`` per run: Jev answers the "same
-   property?" yes/no question; its P(same) between ``DEDUP_GREY_BAND_LOW`` and
-   ``DEDUP_GREY_BAND_HIGH`` is the grey band where Claude (``CLAUDE_FAST_MODEL``) decides.
-   JEV_MODE=on: Jev decides outside the band. shadow: Claude decides every pair and Jev is
-   only logged. off: Claude decides every pair.
-3. Group confirmed matches into ListingCluster records. When the two listings already sit in
-   different clusters, the clusters merge into the older one.
+1. Candidates (cheap, mostly in the database): pairs of active listings from different
+   sources with the same property and listing type, where any of these holds: an equal
+   address key with a street part; both pins precise (exact or street) and within
+   DEDUP_CANDIDATE_RADIUS_M; the same city with price and area (plots: plot size) within
+   DEDUP_CANDIDATE_TOLERANCE; a near-identical photo hash. Pairs already in one cluster are
+   left out.
+2. Score (fuzzy.py, pure): address, distance, photos, price, area, plot, rooms, year. Hard
+   vetoes make a pair "different". At or above DEDUP_AUTO_SAME (with two kinds of evidence,
+   one of them a full address or a photo match) it is "same"; at or below
+   DEDUP_AUTO_DIFFERENT "different"; in between, the grey band.
+3. Grey band: the existing judge (Jev and Claude through judge.ask), at most
+   DEDUP_MAX_PAIRS_PER_RUN pairs a run. With no ANTHROPIC_API_KEY nothing is asked: the pair
+   is recorded "unsure" and not clustered; the owner can decide it by hand.
+4. Every decision is a DedupPair row: the pair cache and the audit trail. A fuzzy or AI
+   verdict is reused while the pair's content key is unchanged. A manual verdict is final:
+   "different" keeps two ads apart for good, also transitively (two clusters are never
+   merged when that would put a manually separated pair together).
+5. "Same" pairs merge transitively into one ListingCluster (the older cluster survives). An
+   automatic merge is also refused when it would join two listings the scorer vetoes
+   (different house numbers, say: an ad without a number cannot chain number 12 and number
+   14 together) or two active ads of one portal. A "same" pair whose ad matches two or more
+   ads of one other portal is ambiguous (a project of identical houses) and goes to the
+   grey band. At the end of a run every cluster's canonical ad is picked again.
 
-Pair cache: every judged pair leaves a ``JudgmentLog`` row (kind="dedup", question
-"same_property") whose subject_id is a digest of the two listings' content hashes, so the
-pair is judged again only after one of the listings changes. judge.ask() logs in shadow and
-on mode only; in off mode this module writes the same row itself, because off is the default
-and is where the nightly re-payment happened.
+The content key is a digest of both listings' content hashes plus the fields the scorer reads
+that the content hash does not cover: the address key (backfilled later), the pin and its
+precision (geocoded again later) and the photo hashes (fetched later). Any of them changing
+makes the pair worth scoring again.
 """
 
 from __future__ import annotations
 
 import hashlib
 import logging
-import uuid
+import math
+from collections import defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import partial
+from typing import Any
 
 from django.conf import settings
 from django.contrib.gis.measure import D
 from django.db import transaction
 from django.db.models import Q
 
-from apps.classifier import judge, llm
+from apps.classifier import fuzzy, judge, llm
 from apps.classifier.llm import get_client
-from apps.classifier.models import JudgmentLog, ListingCluster
-from apps.listings.models import Listing
+from apps.classifier.models import DedupPair, JudgmentLog, ListingCluster
+from apps.listings.models import Listing, ListingPhotoHash
+from apps.listings.textnorm import fold
 
 logger = logging.getLogger(__name__)
 
 JUDGMENT_KIND = "dedup"
 QUESTION_NAME = "same_property"
-# A city-centre match needs price and area this close (fraction of the larger value).
-CITY_TOLERANCE = Decimal("0.05")
+PRECISE = (Listing.LocationPrecision.EXACT, Listing.LocationPrecision.STREET)
+Decision = DedupPair.Decision
+DecidedBy = DedupPair.DecidedBy
 
 SAME_PROPERTY = judge.Question.yes_no(
     QUESTION_NAME,
@@ -105,6 +121,9 @@ Key signals they're different:
 """
 
 
+# --- The AI judge (grey band only) ---
+
+
 def _listing_summary(listing: Listing) -> str:
     parts = [
         f"Title: {listing.title}",
@@ -125,130 +144,10 @@ def _listing_summary(listing: Listing) -> str:
 
 
 def pair_key(a: Listing, b: Listing) -> str:
-    """Order-independent key of a listing pair, built from the two content hashes.
-
-    A digest, so it fits ``JudgmentLog.subject_id`` (64 characters). It changes when either
-    listing's content changes, which is what makes the pair worth judging again.
-    """
+    """Order-independent digest of the two content hashes: the judge's subject id (it fits
+    JudgmentLog.subject_id) and the key of the old JudgmentLog pair cache."""
     first, second = sorted([a.content_hash, b.content_hash])
     return hashlib.sha256(f"{first}\n{second}".encode()).hexdigest()
-
-
-def _judged_pair_keys() -> set[str]:
-    """Pair keys that already have a logged judgment where somebody decided."""
-    return set(
-        JudgmentLog.objects.filter(
-            kind=JUDGMENT_KIND,
-            question=QUESTION_NAME,
-            decided_by__in=[JudgmentLog.DecidedBy.JEV, JudgmentLog.DecidedBy.FALLBACK],
-        )
-        .values_list("subject_id", flat=True)
-        .distinct()
-    )
-
-
-def _within_tolerance(x: Decimal, y: Decimal) -> bool:
-    return abs(x - y) <= CITY_TOLERANCE * max(x, y)
-
-
-def _active_others(listing: Listing):
-    return (
-        Listing.objects.filter(is_active=True).exclude(source=listing.source).exclude(pk=listing.pk)
-    )
-
-
-def _city_matches(listing: Listing) -> list[Listing]:
-    """Other-source listings in the same city with price and area within 5%.
-
-    Used when ``listing``'s coordinates are only the city centre. Price and area are required
-    on both sides: without them nothing separates one house from the next in a town.
-    """
-    if not (listing.city and listing.price and listing.area_sqm):
-        return []
-    floor = Decimal(1) - CITY_TOLERANCE
-    nearby = _active_others(listing).filter(
-        city__iexact=listing.city,
-        price__gte=listing.price * floor,
-        price__lte=listing.price / floor,
-        area_sqm__gte=listing.area_sqm * floor,
-        area_sqm__lte=listing.area_sqm / floor,
-    )
-    if listing.rooms:
-        nearby = nearby.filter(rooms=listing.rooms)
-    return [
-        other
-        for other in nearby
-        if _within_tolerance(listing.price, other.price)
-        and _within_tolerance(listing.area_sqm, other.area_sqm)
-    ]
-
-
-def _near_matches(listing: Listing, radius_m: int) -> list[Listing]:
-    """Other-source listings within ``radius_m`` with a similar area and the same rooms.
-
-    City-centre listings are left out: their coordinates say nothing about the property, and
-    they are matched from their own side by ``_city_matches``.
-    """
-    nearby = (
-        _active_others(listing)
-        .exclude(location_precision=Listing.LocationPrecision.CITY)
-        .filter(location__dwithin=(listing.location, D(m=radius_m)))
-    )
-    if listing.rooms:
-        nearby = nearby.filter(rooms=listing.rooms)
-
-    matches = []
-    for other in nearby:
-        if listing.area_sqm and other.area_sqm:
-            ratio = float(listing.area_sqm) / float(other.area_sqm)
-            if ratio < 0.9 or ratio > 1.1:
-                continue
-        matches.append(other)
-    return matches
-
-
-def find_candidates(radius_m: int = 50) -> list[tuple[Listing, Listing]]:
-    """Find listing pairs from different sources that might be the same property.
-
-    Pairs already in one cluster, and pairs with a logged judgment for the listings' current
-    content, are left out.
-    """
-    active = Listing.objects.filter(is_active=True).order_by("id")
-    candidates = []
-    seen = set()
-    judged = _judged_pair_keys()
-    skipped_judged = 0
-
-    for listing in active.iterator():
-        if listing.location_precision == Listing.LocationPrecision.CITY:
-            nearby = _city_matches(listing)
-        else:
-            nearby = _near_matches(listing, radius_m)
-
-        for other in nearby:
-            ids = tuple(sorted([listing.pk, other.pk]))
-            if ids in seen:
-                continue
-            seen.add(ids)
-
-            if pair_key(listing, other) in judged:
-                skipped_judged += 1
-                continue
-
-            already_clustered = (
-                ListingCluster.objects.filter(listings=listing).filter(listings=other).exists()
-            )
-            if already_clustered:
-                continue
-
-            candidates.append((listing, other))
-
-    logger.info(
-        "Found %d candidate pairs for dedup (%d skipped, already judged)",
-        len(candidates),
-        skipped_judged,
-    )
-    return candidates
 
 
 def compare_pair(listing_a: Listing, listing_b: Listing) -> dict:
@@ -284,12 +183,12 @@ def _compare_pair(client, listing_a: Listing, listing_b: Listing) -> dict:
 
 
 def _judge_pair(client, listing_a: Listing, listing_b: Listing, min_confidence: float) -> dict:
-    """Decide whether two listings are the same property.
+    """Decide a grey-band pair with Jev and Claude (judge.ask applies JEV_MODE).
 
-    Returns ``is_same``, ``confidence``, ``reasoning`` and ``decided_by`` (``"jev"`` or
-    ``"fallback"``, i.e. Claude). Claude errors propagate.
+    Returns ``decision`` ("same", "different" or "unsure": Claude said same, but below
+    ``min_confidence``), ``confidence``, ``reasoning`` and ``decided_by`` ("jev" or
+    "fallback", i.e. Claude). Claude errors propagate.
     """
-    key = pair_key(listing_a, listing_b)
     claude: dict = {}
 
     def claude_decides(pending):
@@ -299,7 +198,7 @@ def _judge_pair(client, listing_a: Listing, listing_b: Listing, min_confidence: 
     state = {"a": judge.listing_state(listing_a), "b": judge.listing_state(listing_b)}
     result = judge.ask(
         JUDGMENT_KIND,
-        key,
+        pair_key(listing_a, listing_b),
         state,
         [SAME_PROPERTY],
         claude_decides,
@@ -307,153 +206,773 @@ def _judge_pair(client, listing_a: Listing, listing_b: Listing, min_confidence: 
     )
     judgment = result[QUESTION_NAME]
 
-    if result.mode == "off":
-        _record_off_mode_judgment(key, judgment)
-
     if judgment.decided_by == "jev":
         p_same = judgment.jev.probability
         return {
-            "is_same": bool(judgment.value),
+            "decision": Decision.SAME if judgment.value else Decision.DIFFERENT,
             "confidence": p_same if judgment.value else 1 - p_same,
             "reasoning": f"Jev: P(same property) = {p_same:.2f}",
             "decided_by": "jev",
         }
+    if judgment.value is True:
+        decision = Decision.SAME
+    elif judgment.value is False and not claude.get("is_same"):
+        decision = Decision.DIFFERENT
+    else:  # Claude leaned "same" without enough confidence, or nobody decided
+        decision = Decision.UNSURE
     return {
-        "is_same": bool(judgment.value),
-        "confidence": claude["confidence"],
-        "reasoning": claude["reasoning"],
+        "decision": decision,
+        "confidence": claude.get("confidence", 0.0),
+        "reasoning": claude.get("reasoning", ""),
         "decided_by": "fallback",
     }
 
 
-def _record_off_mode_judgment(key: str, judgment: judge.Judgment) -> None:
-    """Write the JudgmentLog row judge.ask() does not write in off mode (the pair cache)."""
-    JudgmentLog.objects.create(
-        request_id=uuid.uuid4(),
-        kind=JUDGMENT_KIND,
-        subject_id=key,
-        question=QUESTION_NAME,
-        question_type=SAME_PROPERTY.type,
-        mode="off",
-        decided_by=judgment.decided_by,
-        fallback_answer=judgment.fallback_value,
-        jev_model=str(settings.JEV_MODEL).strip()[:64],
-        fallback_model=str(settings.CLAUDE_FAST_MODEL)[:64],
+def ai_available() -> bool:
+    """Whether grey-band pairs can be sent to the AI judge (Claude is its fallback)."""
+    return bool(str(settings.ANTHROPIC_API_KEY or "").strip())
+
+
+def _legacy_verdict(a: Listing, b: Listing) -> bool | None:
+    """The answer the old JudgmentLog pair cache holds for this exact content, if any: a pair
+    already paid for is not paid for again. Its rows are read, never changed."""
+    row = (
+        JudgmentLog.objects.filter(
+            kind=JUDGMENT_KIND,
+            question=QUESTION_NAME,
+            subject_id=pair_key(a, b),
+            decided_by__in=[JudgmentLog.DecidedBy.JEV, JudgmentLog.DecidedBy.FALLBACK],
+        )
+        .order_by("-created_at")
+        .first()
+    )
+    if row is None:
+        return None
+    answer = row.jev_answer if row.decided_by == JudgmentLog.DecidedBy.JEV else row.fallback_answer
+    return answer if isinstance(answer, bool) else None
+
+
+# --- Snapshot: listings, facts and photo hashes for one run ---
+
+
+def thresholds() -> fuzzy.Thresholds:
+    return fuzzy.Thresholds(
+        auto_same=settings.DEDUP_AUTO_SAME,
+        auto_different=settings.DEDUP_AUTO_DIFFERENT,
+        veto_area_diff=settings.DEDUP_VETO_AREA_DIFF,
+        veto_distance_m=settings.DEDUP_VETO_DISTANCE_M,
+        photo_max_hamming=settings.DEDUP_PHOTO_MAX_HAMMING,
     )
 
 
-def _merge_clusters(clusters: list[ListingCluster]) -> ListingCluster:
-    """Fold every cluster into the oldest one and delete the rest."""
-    keep, *others = clusters
-    with transaction.atomic():
-        for other in others:
-            keep.listings.add(*other.listings.all())
-            keep.confidence = max(keep.confidence, other.confidence)
-            if keep.canonical_id is None:
-                keep.canonical_id = other.canonical_id
-            other.delete()
-        keep.save(update_fields=["confidence", "canonical", "updated_at"])
-    return keep
+def _bands(photo_hash: int, max_hamming: int) -> list[tuple[int, int]]:
+    """Split 64 bits into max_hamming + 1 bands. Two hashes at most max_hamming bits apart
+    agree on at least one whole band (pigeonhole), so bucketing by band finds every
+    near-identical pair without comparing all pairs."""
+    count = max_hamming + 1
+    width = math.ceil(64 / count)
+    mask = (1 << width) - 1
+    return [(i, (photo_hash >> (i * width)) & mask) for i in range(count)]
 
 
-def _file_match(
-    listing_a: Listing, listing_b: Listing, verdict: dict
-) -> tuple[ListingCluster, bool]:
-    """Put a confirmed pair into one cluster. Returns the cluster and whether it is new."""
-    clusters = list(
-        ListingCluster.objects.filter(Q(listings=listing_a) | Q(listings=listing_b))
-        .distinct()
-        .order_by("created_at", "pk")
+@dataclass
+class PhotoIndex:
+    """Photo hashes of the run's listings: raw (for the content key) and usable (for scoring,
+    without placeholders and agency logos), plus listing pairs that share a photo."""
+
+    raw: dict[int, list[str]] = field(default_factory=dict)
+    usable: dict[int, list[int]] = field(default_factory=dict)
+    pairs: set[tuple[int, int]] = field(default_factory=set)
+    common: int = 0
+
+
+def build_photo_index(listing_ids: Iterable[int], max_hamming: int, common_max: int) -> PhotoIndex:
+    index = PhotoIndex()
+    entries: list[tuple[int, int]] = []  # (listing id, hash)
+    rows = (
+        ListingPhotoHash.objects.filter(listing_id__in=list(listing_ids), error="")
+        .exclude(dhash="")
+        .values_list("listing_id", "dhash")
     )
+    for listing_id, hex_hash in rows:
+        index.raw.setdefault(listing_id, []).append(hex_hash)
+        value = fuzzy.hash_from_hex(hex_hash)
+        if value is not None and fuzzy.informative(value):
+            entries.append((listing_id, value))
 
-    if not clusters:
-        cluster = ListingCluster.objects.create(
-            confidence=verdict["confidence"],
-            reasoning=verdict["reasoning"],
-            canonical=_pick_canonical(listing_a, listing_b),
-        )
-        cluster.listings.add(listing_a, listing_b)
-        return cluster, True
+    buckets: dict[tuple[int, int], list[int]] = defaultdict(list)
+    for i, (_, value) in enumerate(entries):
+        for band in _bands(value, max_hamming):
+            buckets[band].append(i)
+    near: dict[int, set[int]] = defaultdict(set)  # entry -> near-identical entries
+    for members in buckets.values():
+        for x in range(len(members)):
+            for y in range(x + 1, len(members)):
+                i, j = members[x], members[y]
+                if j in near[i]:
+                    continue
+                if fuzzy.hamming(entries[i][1], entries[j][1]) <= max_hamming:
+                    near[i].add(j)
+                    near[j].add(i)
 
-    cluster = _merge_clusters(clusters) if len(clusters) > 1 else clusters[0]
-    cluster.listings.add(listing_a, listing_b)
-    cluster.confidence = max(cluster.confidence, verdict["confidence"])
-    cluster.save(update_fields=["confidence", "updated_at"])
-    return cluster, False
+    common = set()
+    for i, (listing_id, _) in enumerate(entries):
+        listings = {listing_id} | {entries[j][0] for j in near[i]}
+        if len(listings) > common_max:
+            common.add(i)
+    index.common = len(common)
 
-
-def run_dedup(radius_m: int = 50, min_confidence: float = 0.7) -> list[ListingCluster]:
-    """Full dedup run: find candidates, judge up to the per-run cap, create or merge clusters.
-
-    Comparison failures do not stop the run; they are counted and logged at the end. Pairs
-    over ``DEDUP_MAX_PAIRS_PER_RUN`` wait for the next run.
-    """
-    candidates = find_candidates(radius_m=radius_m)
-    cap = settings.DEDUP_MAX_PAIRS_PER_RUN
-    if len(candidates) > cap:
-        logger.info(
-            "Dedup cap: judging %d of %d candidate pairs, the rest wait for the next run",
-            cap,
-            len(candidates),
-        )
-        candidates = candidates[:cap]
-
-    created_clusters = []
-    outcome = llm.BatchResult()
-    client = get_client() if candidates else None
-
-    for listing_a, listing_b in candidates:
-        try:
-            verdict = _judge_pair(client, listing_a, listing_b, min_confidence)
-        except Exception as exc:
-            outcome.add_failure(exc, context=f"Compare listings {listing_a.pk}/{listing_b.pk}")
+    for i, (listing_id, value) in enumerate(entries):
+        if i in common:
             continue
-        outcome.items.append((listing_a.pk, listing_b.pk))
+        index.usable.setdefault(listing_id, []).append(value)
+        for j in near[i]:
+            other = entries[j][0]
+            if j not in common and other != listing_id:
+                index.pairs.add((min(listing_id, other), max(listing_id, other)))
+    return index
 
-        if not verdict["is_same"]:
-            logger.debug(
-                "Not a match: %s vs %s (%s, confidence=%.2f)",
-                listing_a.pk,
-                listing_b.pk,
-                verdict["decided_by"],
-                verdict["confidence"],
+
+def _number(value: Any) -> float | None:
+    return float(value) if isinstance(value, Decimal | int | float) and value > 0 else None
+
+
+def _eligible(a: Listing, b: Listing) -> bool:
+    return (
+        a.pk != b.pk
+        and a.source != b.source
+        and a.property_type == b.property_type
+        and a.listing_type == b.listing_type
+    )
+
+
+def _size(listing: Listing) -> float | None:
+    if listing.property_type == Listing.PropertyType.PLOT:
+        return _number(listing.plot_area_ares)
+    return _number(listing.area_sqm)
+
+
+def _close(x: float, y: float, tolerance: float) -> bool:
+    return abs(x - y) <= tolerance * max(x, y)
+
+
+def _candidate_pairs(
+    listings: list[Listing], photos: PhotoIndex, radius_m: float, tolerance: float
+) -> dict[tuple[int, int], set[str]]:
+    """Every candidate pair (lower pk first) with the rules that proposed it."""
+    by_pk = {listing.pk: listing for listing in listings}
+    pairs: dict[tuple[int, int], set[str]] = defaultdict(set)
+
+    def add(x: Listing, y: Listing, reason: str) -> None:
+        if _eligible(x, y):
+            pairs[(min(x.pk, y.pk), max(x.pk, y.pk))].add(reason)
+
+    def add_group(group: list[Listing], reason: str) -> None:
+        for i in range(len(group)):
+            for j in range(i + 1, len(group)):
+                add(group[i], group[j], reason)
+
+    # Equal address key with a street part.
+    by_key: dict[tuple[str, str, str], list[Listing]] = defaultdict(list)
+    for listing in listings:
+        parts = (listing.address_key or "").split("|")
+        if len(parts) == 3 and parts[1].strip():
+            by_key[(listing.property_type, listing.listing_type, listing.address_key)].append(
+                listing
             )
+    for group in by_key.values():
+        add_group(group, "address_key")
+
+    # Both precise and close: one spatial query per precise listing.
+    for listing in listings:
+        if listing.location_precision not in PRECISE:
             continue
+        near = (
+            Listing.objects.filter(
+                is_active=True,
+                pk__gt=listing.pk,
+                location_precision__in=PRECISE,
+                property_type=listing.property_type,
+                listing_type=listing.listing_type,
+                location__dwithin=(listing.location, D(m=radius_m)),
+            )
+            .exclude(source=listing.source)
+            .values_list("pk", flat=True)
+        )
+        for pk in near:
+            if pk in by_pk:
+                add(listing, by_pk[pk], "distance")
 
-        cluster, is_new = _file_match(listing_a, listing_b, verdict)
-        if is_new:
-            created_clusters.append(cluster)
+    # Same city, price and size within the tolerance: a sweep over each city sorted by price.
+    by_city: dict[tuple[str, str, str], list[tuple[float, float, Listing]]] = defaultdict(list)
+    for listing in listings:
+        city, price, size = fold(listing.city), _number(listing.price), _size(listing)
+        if city and price and size:
+            by_city[(listing.property_type, listing.listing_type, city)].append(
+                (price, size, listing)
+            )
+    for group in by_city.values():
+        group.sort(key=lambda row: row[0])
+        for i, (price, size, listing) in enumerate(group):
+            for other_price, other_size, other in group[i + 1 :]:
+                if not _close(price, other_price, tolerance):
+                    break
+                if _close(size, other_size, tolerance):
+                    add(listing, other, "city_price_area")
 
-        logger.info(
-            "Matched: %s (%s) ↔ %s (%s) — %.0f%% by %s — %s",
-            listing_a.pk,
-            listing_a.source,
-            listing_b.pk,
-            listing_b.source,
-            verdict["confidence"] * 100,
-            verdict["decided_by"],
-            verdict["reasoning"][:80],
+    # A shared or near-identical photo.
+    for a_pk, b_pk in photos.pairs:
+        if a_pk in by_pk and b_pk in by_pk:
+            add(by_pk[a_pk], by_pk[b_pk], "photo")
+    return pairs
+
+
+def _cluster_of() -> dict[int, int]:
+    """Listing id -> id of the (oldest) cluster it belongs to."""
+    membership: dict[int, int] = {}
+    rows = ListingCluster.listings.through.objects.order_by(
+        "listingcluster__created_at", "listingcluster_id"
+    ).values_list("listing_id", "listingcluster_id")
+    for listing_id, cluster_id in rows:
+        membership.setdefault(listing_id, cluster_id)
+    return membership
+
+
+def content_key(a: Listing, b: Listing, photo_hex: dict[int, list[str]]) -> str:
+    """Order-independent digest of what the scorer reads about both listings."""
+
+    def part(listing: Listing) -> str:
+        point = listing.location
+        pin = f"{point.y:.5f},{point.x:.5f}" if point is not None else ""
+        photos = ",".join(sorted(photo_hex.get(listing.pk, [])))
+        return "|".join(
+            [
+                listing.content_hash,
+                listing.address_key or "",
+                listing.cadastral_number or "",
+                listing.location_precision or "",
+                pin,
+                photos,
+            ]
         )
 
-    outcome.log_summary("dedup comparisons")
-    logger.info("Dedup complete: %d new clusters created", len(created_clusters))
-    return created_clusters
+    first, second = sorted([part(a), part(b)])
+    return hashlib.sha256(f"{first}\n{second}".encode()).hexdigest()
 
 
-def _pick_canonical(a: Listing, b: Listing) -> Listing:
-    """Pick the best listing as canonical (most info, best source)."""
-    source_priority = {"aruodas": 3, "domoplius": 2, "skelbiu": 1}
-    score_a = source_priority.get(a.source, 0)
-    score_b = source_priority.get(b.source, 0)
+def facts(listing: Listing, photos: PhotoIndex | None = None) -> fuzzy.ListingFacts:
+    hashes = photos.usable.get(listing.pk, []) if photos else []
+    return fuzzy.ListingFacts.from_listing(listing, hashes)
 
-    if a.description and not b.description:
-        score_a += 1
-    elif b.description and not a.description:
-        score_b += 1
 
-    if len(a.photo_urls or []) > len(b.photo_urls or []):
-        score_a += 1
-    elif len(b.photo_urls or []) > len(a.photo_urls or []):
-        score_b += 1
+def find_candidates(radius_m: float | None = None) -> list[tuple[Listing, Listing]]:
+    """Candidate pairs (lower pk first) that are not already in one cluster."""
+    listings = list(Listing.objects.filter(is_active=True).order_by("pk"))
+    photos = build_photo_index(
+        [x.pk for x in listings], settings.DEDUP_PHOTO_MAX_HAMMING, settings.DEDUP_PHOTO_COMMON_MAX
+    )
+    pairs = _candidate_pairs(
+        listings,
+        photos,
+        radius_m if radius_m is not None else settings.DEDUP_CANDIDATE_RADIUS_M,
+        settings.DEDUP_CANDIDATE_TOLERANCE,
+    )
+    cluster_of = _cluster_of()
+    by_pk = {x.pk: x for x in listings}
+    return [
+        (by_pk[a], by_pk[b])
+        for a, b in sorted(pairs)
+        if cluster_of.get(a) is None or cluster_of.get(a) != cluster_of.get(b)
+    ]
 
-    return a if score_a >= score_b else b
+
+# --- Clusters ---
+
+
+@dataclass(frozen=True)
+class Match:
+    """Why two listings were put together, for the cluster's method, confidence and signals."""
+
+    method: str
+    confidence: float
+    reasoning: str
+    signals: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Conflict:
+    """Two listings a merge would put together although they must stay apart."""
+
+    listing_a: int
+    listing_b: int
+    reason: str  # "manual" (the owner separated them) or a fuzzy veto code
+
+    def message_lt(self) -> str:
+        if self.reason == "manual":
+            why = "pažymėti kaip skirtingi objektai"
+        else:
+            why = "aiškiai skirtingi objektai"
+        return f"Skelbimai {self.listing_a} ir {self.listing_b} {why}, todėl grupės nejungiamos."
+
+
+def _clusters_with(*listings: Listing) -> list[ListingCluster]:
+    q = Q()
+    for listing in listings:
+        q |= Q(listings=listing)
+    return list(ListingCluster.objects.filter(q).distinct().order_by("created_at", "pk"))
+
+
+def _members(clusters: Iterable[ListingCluster]) -> set[int]:
+    ids = [c.pk for c in clusters]
+    if not ids:
+        return set()
+    return set(
+        ListingCluster.listings.through.objects.filter(listingcluster_id__in=ids).values_list(
+            "listing_id", flat=True
+        )
+    )
+
+
+def _find_conflict(
+    side_a: set[int], side_b: set[int], check_vetoes: bool, skip: tuple[int, int]
+) -> Conflict | None:
+    """A pair across the two sides that must not end up in one cluster: one the owner
+    separated, and for automatic merges also one the scorer vetoes, or two active ads of one
+    portal (a portal lists a property once: two of its ads in one cluster are two houses of a
+    project matched to the same ad elsewhere)."""
+    everyone = side_a | side_b
+    manual = DedupPair.objects.filter(
+        decided_by=DecidedBy.MANUAL,
+        decision=Decision.DIFFERENT,
+        listing_a_id__in=everyone,
+        listing_b_id__in=everyone,
+    ).values_list("listing_a_id", "listing_b_id")
+    for x, y in manual:
+        if (x in side_a and y in side_b) or (x in side_b and y in side_a):
+            return Conflict(x, y, "manual")
+    if not check_vetoes:
+        return None
+    listings = {x.pk: x for x in Listing.objects.filter(pk__in=everyone)}
+    t = thresholds()
+    for x in sorted(side_a):
+        for y in sorted(side_b):
+            if {x, y} == set(skip) or x not in listings or y not in listings:
+                continue
+            first, second = listings[x], listings[y]
+            if first.source == second.source and first.is_active and second.is_active:
+                return Conflict(min(x, y), max(x, y), "same_source")
+            score = fuzzy.score_pair(facts(first), facts(second), t)
+            if score.vetoes:
+                return Conflict(min(x, y), max(x, y), score.vetoes[0].code)
+    return None
+
+
+def file_same(
+    a: Listing, b: Listing, match: Match, *, check_vetoes: bool = True
+) -> tuple[str, ListingCluster | None, Conflict | None]:
+    """Put a "same" pair into one cluster, merging clusters transitively.
+
+    Returns (outcome, cluster, conflict). Outcome: "created", "joined", "merged", "already"
+    (both already in one cluster) or "blocked" (the merge would join a pair that must stay
+    apart; nothing changes)."""
+    clusters = _clusters_with(a, b)
+    members = {c.pk: _members([c]) for c in clusters}
+    side_a = {a.pk}.union(*(m for m in members.values() if a.pk in m))
+    side_b = {b.pk}.union(*(m for m in members.values() if b.pk in m))
+    if a.pk in side_b:
+        cluster = next(c for c in clusters if {a.pk, b.pk} <= members[c.pk])
+        if match.method == ListingCluster.Method.MANUAL or match.confidence > cluster.confidence:
+            _take_match(cluster, match)
+            cluster.save()
+        return "already", cluster, None
+
+    conflict = _find_conflict(side_a - side_b, side_b - side_a, check_vetoes, (a.pk, b.pk))
+    if conflict is not None:
+        logger.info("Dedup: not merging %s and %s: %s", a.pk, b.pk, conflict)
+        return "blocked", None, conflict
+
+    with transaction.atomic():
+        if not clusters:
+            cluster = ListingCluster.objects.create(
+                confidence=match.confidence,
+                reasoning=match.reasoning,
+                method=match.method,
+                signals=match.signals,
+            )
+            cluster.listings.add(a, b)
+            return "created", cluster, None
+
+        keep, *others = clusters
+        for other in others:
+            moved = list(other.listings.all())
+            keep.listings.add(*moved)
+            if other.confidence > keep.confidence:
+                _take_match(keep, _match_of(other))
+            other.listings.clear()  # empty now: only an empty cluster is ever deleted
+            other.delete()
+        keep.listings.add(a, b)
+        if match.method == ListingCluster.Method.MANUAL or match.confidence > keep.confidence:
+            _take_match(keep, match)
+        keep.save()
+    return ("merged" if others else "joined"), keep, None
+
+
+def _match_of(cluster: ListingCluster) -> Match:
+    return Match(cluster.method, cluster.confidence, cluster.reasoning, cluster.signals)
+
+
+def _take_match(cluster: ListingCluster, match: Match) -> None:
+    """The cluster's method, confidence and signals describe its strongest match."""
+    cluster.method = match.method
+    cluster.confidence = max(cluster.confidence, match.confidence)
+    cluster.reasoning = match.reasoning
+    cluster.signals = match.signals
+
+
+def _completeness(listing: Listing) -> int:
+    fields = (
+        listing.price,
+        listing.area_sqm,
+        listing.plot_area_ares,
+        listing.rooms,
+        listing.year_built,
+        listing.description,
+        listing.address_raw,
+        listing.heating_type,
+        listing.building_type,
+        listing.energy_class,
+    )
+    filled = sum(1 for value in fields if value)
+    return filled + (1 if listing.location_precision == Listing.LocationPrecision.EXACT else 0)
+
+
+def canonical_rank(listing: Listing) -> tuple:
+    """Higher is better: active, more photos, more complete, earlier source, older row."""
+    priority = list(settings.DEDUP_SOURCE_PRIORITY)
+    source_rank = -priority.index(listing.source) if listing.source in priority else -len(priority)
+    photos = len(listing.photo_urls) if isinstance(listing.photo_urls, list) else 0
+    return (listing.is_active, photos, _completeness(listing), source_rank, -listing.pk)
+
+
+def repick_canonical(cluster: ListingCluster) -> Listing | None:
+    """Set the cluster's canonical ad to its best member (an active one when there is one)."""
+    members = list(cluster.listings.all())
+    best = max(members, key=canonical_rank) if members else None
+    best_id = best.pk if best else None
+    if cluster.canonical_id != best_id:
+        cluster.canonical = best
+        cluster.save(update_fields=["canonical", "updated_at"])
+    return best
+
+
+# --- Manual verdicts ---
+
+
+class ManualConflict(Exception):
+    """A manual "same" would put a manually separated pair into one cluster."""
+
+    def __init__(self, conflict: Conflict) -> None:
+        super().__init__(conflict.message_lt())
+        self.conflict = conflict
+
+
+def _ordered(a: Listing, b: Listing) -> tuple[Listing, Listing]:
+    return (a, b) if a.pk < b.pk else (b, a)
+
+
+def _record_manual(a: Listing, b: Listing, decision: str) -> DedupPair:
+    low, high = _ordered(a, b)
+    photos = build_photo_index([low.pk, high.pk], settings.DEDUP_PHOTO_MAX_HAMMING, 10**9)
+    row, _ = DedupPair.objects.update_or_create(
+        listing_a=low,
+        listing_b=high,
+        defaults={
+            "content_key": content_key(low, high, photos.raw),
+            "score": None,
+            "signals": {},
+            "decision": decision,
+            "decided_by": DecidedBy.MANUAL,
+        },
+    )
+    return row
+
+
+def record_manual_verdict(
+    listing: Listing, other: Listing, decision: str
+) -> tuple[DedupPair, ListingCluster | None]:
+    """The owner's verdict on two ads. "same" merges their clusters (ManualConflict when that
+    would join a manually separated pair). "different" unlinks `other` from the cluster they
+    share. Nothing is deleted. Returns the pair row and the affected cluster."""
+    if listing.pk == other.pk:
+        raise ValueError("A listing cannot be compared with itself")
+    if decision not in (Decision.SAME, Decision.DIFFERENT):
+        raise ValueError(f"Unknown decision {decision!r}")
+
+    with transaction.atomic():
+        row = _record_manual(listing, other, decision)
+        if decision == Decision.SAME:
+            _, cluster, conflict = file_same(listing, other, _manual_match(), check_vetoes=False)
+            if conflict is not None:
+                raise ManualConflict(conflict)
+            if cluster is not None:
+                repick_canonical(cluster)
+            return row, cluster
+
+        shared = [c for c in _clusters_with(listing) if c.listings.filter(pk=other.pk).exists()]
+        for cluster in shared:
+            cluster.listings.remove(other)
+            repick_canonical(cluster)
+        return row, (shared[0] if shared else None)
+
+
+def remove_from_cluster(cluster: ListingCluster, listing: Listing) -> ListingCluster:
+    """Take `listing` out of `cluster`: it is recorded as a different property from every
+    other member, so no later run puts it back. The cluster itself stays."""
+    members = list(cluster.listings.all())
+    if listing not in members:
+        raise ValueError(f"Listing {listing.pk} is not in cluster {cluster.pk}")
+    with transaction.atomic():
+        for member in members:
+            if member.pk != listing.pk:
+                _record_manual(listing, member, Decision.DIFFERENT)
+        cluster.listings.remove(listing)
+        repick_canonical(cluster)
+    return cluster
+
+
+# --- The run ---
+
+
+@dataclass
+class DedupReport:
+    candidates: int = 0
+    already_clustered: int = 0
+    manual: int = 0
+    cached: int = 0
+    same: int = 0
+    different: int = 0
+    unsure: int = 0
+    ai_judged: int = 0
+    ai_failed: int = 0
+    waiting_for_ai: int = 0
+    clusters_created: int = 0
+    clusters_joined: int = 0
+    clusters_merged: int = 0
+    blocked: int = 0
+    ambiguous: int = 0
+    common_photos: int = 0
+    ai_available: bool = False
+    created_cluster_ids: list[int] = field(default_factory=list)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {name: getattr(self, name) for name in self.__dataclass_fields__}
+
+    def filed(self, outcome: str, cluster: ListingCluster | None) -> None:
+        if outcome == "created" and cluster is not None:
+            self.clusters_created += 1
+            self.created_cluster_ids.append(cluster.pk)
+        elif outcome == "joined":
+            self.clusters_joined += 1
+        elif outcome == "merged":
+            self.clusters_merged += 1
+        elif outcome == "blocked":
+            self.blocked += 1
+
+
+def _save_pair(
+    a: Listing,
+    b: Listing,
+    key: str,
+    decision: str,
+    decided_by: str = DecidedBy.FUZZY,
+    *,
+    score: float | None,
+    signals: dict[str, Any],
+) -> DedupPair:
+    row, _ = DedupPair.objects.update_or_create(
+        listing_a=a,
+        listing_b=b,
+        defaults={
+            "content_key": key,
+            "decision": decision,
+            "decided_by": decided_by,
+            "score": score,
+            "signals": signals,
+        },
+    )
+    return row
+
+
+def _ambiguous(same_pairs: list[tuple[Listing, Listing]]) -> set[tuple[int, int]]:
+    """The "same" pairs where one ad matches two or more ads of one other portal. A portal lists
+    a property once, so this is a project of identical houses (same design, price and
+    renders), not a duplicate: those pairs go to the grey band instead."""
+    partners: dict[tuple[int, str], list[tuple[int, int]]] = defaultdict(list)
+    for a, b in same_pairs:
+        partners[(a.pk, b.source)].append((a.pk, b.pk))
+        partners[(b.pk, a.source)].append((a.pk, b.pk))
+    return {pair for group in partners.values() if len(group) > 1 for pair in group}
+
+
+def _manual_match() -> Match:
+    return Match(
+        ListingCluster.Method.MANUAL,
+        1.0,
+        "Savininkas pažymėjo kaip tą patį objektą",
+        {"manual": True},
+    )
+
+
+def _cached_match(row: DedupPair) -> Match:
+    """The match behind a cached "same" verdict, to file it again."""
+    signals = row.signals if isinstance(row.signals, dict) else {}
+    if row.decided_by == DecidedBy.AI:
+        ai = signals.get("ai") if isinstance(signals.get("ai"), dict) else {}
+        method, confidence = ListingCluster.Method.AI, float(ai.get("confidence", 0.0))
+    else:
+        method, confidence = ListingCluster.Method.FUZZY, float(row.score or 0.0)
+    return Match(method, confidence, str(signals.get("reasoning", "")), signals)
+
+
+def _is_final(row: DedupPair) -> bool:
+    """A cached verdict to reuse. A fuzzy "unsure" is a pair waiting for the judge."""
+    return row.decided_by == DecidedBy.AI or (
+        row.decided_by == DecidedBy.FUZZY and row.decision != Decision.UNSURE
+    )
+
+
+def run_dedup(radius_m: float | None = None, *, rescore: bool = False) -> DedupReport:
+    """Find candidates, decide each pair (cache, fuzzy, then the judge for the grey band),
+    cluster the "same" ones and repick every cluster's canonical ad.
+
+    `rescore=True` ignores cached fuzzy verdicts (after changing thresholds); cached AI and
+    manual verdicts are always kept."""
+    report = DedupReport(ai_available=ai_available())
+    t = thresholds()
+    listings = list(Listing.objects.filter(is_active=True).order_by("pk"))
+    by_pk = {x.pk: x for x in listings}
+    photos = build_photo_index(
+        by_pk, settings.DEDUP_PHOTO_MAX_HAMMING, settings.DEDUP_PHOTO_COMMON_MAX
+    )
+    report.common_photos = photos.common
+    pairs = _candidate_pairs(
+        listings,
+        photos,
+        radius_m if radius_m is not None else settings.DEDUP_CANDIDATE_RADIUS_M,
+        settings.DEDUP_CANDIDATE_TOLERANCE,
+    )
+    report.candidates = len(pairs)
+    existing = {
+        (row.listing_a_id, row.listing_b_id): row
+        for row in DedupPair.objects.filter(listing_a_id__in=by_pk, listing_b_id__in=by_pk)
+    }
+    cap = settings.DEDUP_MAX_PAIRS_PER_RUN
+    min_confidence = settings.DEDUP_AI_MIN_CONFIDENCE
+    client = None
+    failures = llm.BatchResult()
+
+    cluster_of = _cluster_of()
+
+    def file(a: Listing, b: Listing, match: Match, check_vetoes: bool = True) -> None:
+        nonlocal cluster_of
+        outcome, cluster, _ = file_same(a, b, match, check_vetoes=check_vetoes)
+        report.filed(outcome, cluster)
+        if outcome in ("created", "joined", "merged"):
+            cluster_of = _cluster_of()
+
+    # Pass 1: settle what needs no scoring, score the rest.
+    scored: list[tuple[Listing, Listing, str, list[str], fuzzy.PairScore]] = []
+    for (a_pk, b_pk), reasons in sorted(pairs.items()):
+        a, b = by_pk[a_pk], by_pk[b_pk]
+        if cluster_of.get(a_pk) is not None and cluster_of.get(a_pk) == cluster_of.get(b_pk):
+            report.already_clustered += 1
+            continue
+        row = existing.get((a_pk, b_pk))
+        if row is not None and row.decided_by == DecidedBy.MANUAL:
+            report.manual += 1
+            if row.decision == Decision.SAME:
+                file(a, b, _manual_match(), check_vetoes=False)
+            continue
+
+        key = content_key(a, b, photos.raw)
+        if row is not None and row.content_key == key and _is_final(row) and not rescore:
+            report.cached += 1
+            if row.decision == Decision.SAME:
+                file(a, b, _cached_match(row))
+            continue
+        score = fuzzy.score_pair(facts(a, photos), facts(b, photos), t)
+        scored.append((a, b, key, sorted(reasons), score))
+
+    ambiguous = _ambiguous([(a, b) for a, b, _, _, score in scored if score.verdict == "same"])
+    report.ambiguous = len(ambiguous)
+
+    # Pass 2: decide, ask the judge for the grey band, cluster.
+    for a, b, key, reasons, score in scored:
+        signals = {**score.as_dict(), "candidate": reasons}
+        verdict_kind = score.verdict
+        if verdict_kind == "same" and (a.pk, b.pk) in ambiguous:
+            verdict_kind = "grey"
+            signals["ambiguous"] = True  # several ads of one portal match the same ad
+        # The row always carries the fuzzy score; an AI confidence goes into signals["ai"].
+        save = partial(_save_pair, a, b, key, score=score.score, signals=signals)
+
+        if verdict_kind == "same":
+            signals["reasoning"] = score.summary_lt()
+            save(Decision.SAME)
+            report.same += 1
+            reasoning = signals["reasoning"]
+            file(a, b, Match(ListingCluster.Method.FUZZY, score.score, reasoning, signals))
+            continue
+        if verdict_kind == "different":
+            save(Decision.DIFFERENT)
+            report.different += 1
+            continue
+
+        # The grey band: the judge, unless there is no AI, the cap is reached or it fails.
+        if not report.ai_available:
+            save(Decision.UNSURE)
+            report.unsure += 1
+            continue
+        legacy = _legacy_verdict(a, b)
+        if legacy is not None:
+            verdict = {
+                "decision": Decision.SAME if legacy else Decision.DIFFERENT,
+                "confidence": score.score,
+                "reasoning": "Ankstesnis AI sprendimas",
+                "decided_by": "legacy",
+            }
+        elif report.ai_judged >= cap:
+            save(Decision.UNSURE)
+            report.waiting_for_ai += 1
+            continue
+        else:
+            report.ai_judged += 1
+            try:
+                client = client or get_client()
+                verdict = _judge_pair(client, a, b, min_confidence)
+            except Exception as exc:
+                failures.add_failure(exc, context=f"dedup: compare listings {a.pk}/{b.pk}")
+                report.ai_failed += 1
+                save(Decision.UNSURE)  # a fuzzy "unsure" is judged again next run
+                continue
+
+        confidence = float(verdict["confidence"])
+        signals["ai"] = {"decided_by": verdict["decided_by"], "confidence": round(confidence, 4)}
+        signals["reasoning"] = verdict["reasoning"]
+        decision = verdict["decision"]
+        save(decision, DecidedBy.AI)
+        if decision == Decision.SAME:
+            report.same += 1
+            file(a, b, Match(ListingCluster.Method.AI, confidence, verdict["reasoning"], signals))
+        elif decision == Decision.DIFFERENT:
+            report.different += 1
+        else:
+            report.unsure += 1
+
+    for cluster in ListingCluster.objects.all():
+        repick_canonical(cluster)
+
+    if failures.failed:
+        failures.log_summary("dedup comparisons")
+    logger.info("Dedup complete: %s", report.as_dict())
+    return report

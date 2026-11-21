@@ -51,13 +51,22 @@ def reclassify_all():
 
 
 @shared_task
-def cluster_listings():
-    """Nightly task: find cross-portal duplicates using AI comparison."""
+def cluster_listings(rescore: bool = False):
+    """Nightly task: cluster cross-portal duplicates. Fuzzy matching decides the clear pairs;
+    only the grey band goes to the AI judge (apps/classifier/dedup.py)."""
     from apps.classifier.dedup import run_dedup
 
-    clusters = run_dedup()
-    logger.info("Dedup created %d new clusters", len(clusters))
-    return {"new_clusters": len(clusters)}
+    report = run_dedup(rescore=rescore)
+    return report.as_dict()
+
+
+@shared_task
+def hash_listing_photos(limit: int = 15):
+    """Perceptual hashes of the first photos of listings that have none yet, so dedup can
+    match photos across portals. Small batches, polite fetches (apps/classifier/photo_hash.py)."""
+    from apps.classifier.photo_hash import hash_listing_photos as run
+
+    return run(limit).as_dict()
 
 
 @shared_task
