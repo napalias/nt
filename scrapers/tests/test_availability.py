@@ -108,7 +108,7 @@ class UnmarkedTest(unittest.TestCase):
         item = make_item(_status_marks=[])
         before = {k: v for k, v in dict(item).items() if k != "_status_marks"}
         out, drop, _ = through_availability(item)
-        self.assertEqual(dict(out), before)
+        self.assertEqual(dict(out), {**before, "is_reserved": False})  # the decision, only
         self.assertIsNone(drop)
 
     def test_an_item_without_the_field_passes(self) -> None:
