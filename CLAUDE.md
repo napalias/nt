@@ -15,7 +15,7 @@ A property research / due diligence web app for Lithuania. Given a location (add
 
 The differentiator vs. existing Lithuanian sites: nobody combines listings with permits + planning + restrictions on one map. Aruodas only shows listings; gov sites are siloed and have bad UX.
 
-It is a single-owner tool with a personal layer on top (`apps/personal`): one card per property across portals (`/listings`), favourites, notes, disliked places, a home point, saved filters, keyword scores, a daily digest, and a health page for the scans (`/scans`). Houses are scanned by default; land plots are switched on with `SCAN_PROPERTY_TYPES=house,plot`. `README.md` is the owner's guide to the pages and commands.
+It is a single-owner tool with a personal layer on top (`apps/personal`): one card per property across portals (`/listings`), favourites, notes, disliked places, a home point, saved filters, keyword scores, a daily digest, and a health page for the scans (`/scans`). On top of that: a triage page for new ads (`/triage`), a stage, viewing date and reminder per property with a board (`/progress`), side-by-side comparison (`/compare`), market context and similar ads on the ad page, instant alerts from a saved filter, a CSV export and a print sheet. Houses are scanned by default; land plots are switched on with `SCAN_PROPERTY_TYPES=house,plot`. `README.md` is the owner's guide to the pages and commands.
 
 **See `GOV_DATA_SOURCES.md` for the full breakdown of Lithuanian data sources** and how each feeds into the app.
 
@@ -59,16 +59,21 @@ nt/
 ├── backend/                    # Django project
 │   ├── config/                 # settings (base/dev/prod), celery (beat schedule), urls, wsgi
 │   ├── apps/
-│   │   ├── listings/           # Listing, ScrapeRun, PriceChange, SourceState, AttentionItem;
+│   │   ├── listings/           # Listing, ScrapeRun, PriceChange, ListingChange (what else the
+│   │   │                       #   seller changed), SourceState, AttentionItem;
 │   │   │                       #   sources.py (the source registry: targets, schedules, enabled),
 │   │   │                       #   store.py (save one scraped ad), normalize.py, textnorm.py,
 │   │   │                       #   scrub.py, lifecycle.py (removed ads), health.py (retries,
 │   │   │                       #   source health), attention.py + attention_api.py (needs-attention
 │   │   │                       #   queue), channels.py (e-mail/Telegram), blocks.py, notify.py
-│   │   ├── personal/           # the owner's layer: marks, notes, disliked places, home point,
-│   │   │                       #   keyword rules + scoring; feed.py = GET /api/listings
+│   │   ├── personal/           # the owner's layer: marks (favourite, note, stage, viewing date,
+│   │   │                       #   reminder; marks.py folds a property's marks), disliked places,
+│   │   │                       #   home point, keyword rules + scoring; feed.py = GET /api/listings,
+│   │   │                       #   facts.py (days on market, price cuts), market.py + market_api.py
+│   │   │                       #   (market context, similar ads), export_api.py (CSV of the list)
 │   │   ├── geo/                # geocoder.py (Nominatim + cache), lt_address.py, regeocode job
-│   │   ├── search/             # radius search, saved filters (filters.py), daily digest (digest.py)
+│   │   ├── search/             # radius search, saved filters (filters.py), daily digest (digest.py),
+│   │   │                       #   instant alerts (alerts.py), reminders in the digest (reminders.py)
 │   │   ├── classifier/         # AI evaluation, feedback, description cleanup, dedup (fuzzy.py,
 │   │   │                       #   dedup.py, photo_hash.py), judge.py (Jev layer), ingest.py
 │   │   ├── developers/         # Companies, NACE filter, projects link (Phase 7)
@@ -98,17 +103,19 @@ nt/
 │   └── scrapy.cfg
 └── frontend/                   # SvelteKit
     ├── src/
-    │   ├── routes/             # listings, map, filters, keywords, locations, settings,
-    │   │                       #   duplicates, scans; older: /, finder, search, searches,
+    │   ├── routes/             # listings (+ [id], [id]/print), triage, progress, compare, map,
+    │   │                       #   filters, keywords, locations, settings, duplicates, scans;
+    │   │                       #   older: /, finder, search, searches,
     │   │                       #   preferences, property; ui = design-system page
     │   ├── lib/
     │   │   ├── api/            # typed clients: app.ts, dedup.ts, digest.ts, keywords.ts,
-    │   │   │                   #   scrapes.ts, http.ts (fetch helpers), older client.ts;
+    │   │   │                   #   market.ts, scrapes.ts, http.ts (fetch helpers), older client.ts;
     │   │   │                   #   schema.d.ts is generated from OpenAPI
     │   │   ├── ui/             # shared primitives (Button, Card, Dialog, Field, Badge, Toaster,
     │   │   │                   #   ...), imported as `from '$lib/ui'`
     │   │   ├── geo.ts          # the one geometry module (distance, circle polygon, bounds)
-    │   │   └── listings/, map/, locations/, filters/, duplicates/, scans/, settings/
+    │   │   └── listings/, map/, locations/, filters/, duplicates/, scans/, settings/,
+    │   │       triage/, progress/, compare/, market/, export/
     │   │                       # per-page components and helpers
     │   └── app.html
     ├── package.json
@@ -201,8 +208,11 @@ docker compose down -v
 |---------|-----|
 | Frontend | http://localhost:5173 |
 | Listings (main list) | http://localhost:5173/listings (ad page: `/listings/<id>`) |
+| Triage of new ads (keyboard) | http://localhost:5173/triage |
+| Progress board (stages, viewings, reminders) | http://localhost:5173/progress |
+| Compare 2 to 4 ads | http://localhost:5173/compare?ids=1,2 |
 | Map | http://localhost:5173/map |
-| Saved filters | http://localhost:5173/filters |
+| Saved filters (with the instant-alert switch) | http://localhost:5173/filters |
 | Keyword rules | http://localhost:5173/keywords |
 | Disliked places | http://localhost:5173/locations |
 | Settings (radius, home point, digest card) | http://localhost:5173/settings |
@@ -230,7 +240,7 @@ The `.env` file (copied from `.env.example`) must define:
 | `SECRET_KEY` | (any random string) | Django secret key; with `DATABASE_URL`, one of the two settings with no default |
 | `DEBUG` | `True` | Listed in `.env.example` but not read: `dev.py` sets `DEBUG = True`, `prod.py` sets `False` |
 
-Everything else is optional and documented, with its default, in `.env.example`: `SCAN_PROPERTY_TYPES` (`house`; add `plot` to scan land plots), `INACTIVE_AFTER_MISSED_SCANS`, the scan retry variables, the e-mail (`EMAIL_*`, `NOTIFY_EMAIL`) and Telegram variables, the daily digest (`DIGEST_*`, `APP_BASE_URL`), browser sessions (`BROWSER_SESSION_*`, `CAPTCHA_HANDLER`), the AI keys (`ANTHROPIC_API_KEY`, `TYPESAFE_API_KEY`, `JEV_*`), the dedup thresholds (`DEDUP_*`) and production settings. Every setting is read in `backend/config/settings/base.py` (scrapers: `scrapers/realestate_spiders/settings.py`); a new tunable goes into `base.py` in its feature's block, with its variable added to `.env.example`. Never read or print the real `.env`.
+Everything else is optional and documented, with its default, in `.env.example`: `SCAN_PROPERTY_TYPES` (`house`; add `plot` to scan land plots), `INACTIVE_AFTER_MISSED_SCANS`, the scan retry variables, the e-mail (`EMAIL_*`, `NOTIFY_EMAIL`) and Telegram variables, the daily digest (`DIGEST_*`, `APP_BASE_URL`), instant alerts and reminders (`INSTANT_ALERT_*`, `REMINDER_*`), browser sessions (`BROWSER_SESSION_*`, `CAPTCHA_HANDLER`), the AI keys (`ANTHROPIC_API_KEY`, `TYPESAFE_API_KEY`, `JEV_*`), the dedup thresholds (`DEDUP_*`) and production settings. Every setting is read in `backend/config/settings/base.py` (scrapers: `scrapers/realestate_spiders/settings.py`); a new tunable goes into `base.py` in its feature's block, with its variable added to `.env.example`. Never read or print the real `.env`.
 
 ## Testing
 
@@ -319,6 +329,9 @@ bash scripts/wt.sh up && bash scripts/wt.sh e2e && bash scripts/wt.sh down   # b
 - **There is no command that restores over the live database, on purpose.** `pnpm restore-check <dump>` proves a dump restores (into `realestate_restorecheck_<time>`, dropped afterwards) and prints the manual steps: create a new database from the dump and change the database name in `DATABASE_URL`, so the old database survives.
 - **A sold badge switches ads off only when a scan finishes, and never most of a source at once.** Spiders pass badge texts, `AvailabilityPipeline` drops a sold ad, and `store.settle_sold` applies the switch-offs at close unless the ads at risk are at least `SOLD_GUARD_MIN_COUNT` and more than `SOLD_GUARD_MAX_SHARE` of the source's active ads (a broken marker); then nothing is switched off and the run is partial.
 - **A scan cut at `max_pages` never counts removed ads.** `/scans` warns after `SCAN_CAP_WARN_AFTER` such scheduled scans in a row; the fix is a higher `max_pages` for that source in `apps/listings/sources.py`.
+- **Stage, viewing date and reminder belong to the property, not to one portal's ad.** They live on `ListingMark`; read them folded over the property's listings (`apps/personal/marks.fold_marks`), write them with `PUT /api/me/listings/{id}/mark` (a partial body; `null` or `""` clears). "Rejected" is a stage, never a delete.
+- **The change log is not the price history.** `ListingChange` (written in `store._record_changes`) holds what else the seller changed; prices stay in `PriceChange`. For reserved, land purpose and utilities the old value is re-read from the stored `raw_data`, so a column that was never filled is not logged as a change.
+- **An instant alert row is written only after a channel delivered the message.** `InstantAlert` rows with empty `channels` were only counted in a flood message (`INSTANT_ALERT_FLOOD_AFTER`), not listed; the digest tags only listed ones. A new beat entry or interval needs a restart of `celery_beat` (`pnpm restart`).
 - **Django settings split**: `config/settings/base.py`, `dev.py`, `prod.py`. Use `DJANGO_SETTINGS_MODULE=config.settings.dev` in `.env`.
 
 ## Data principles

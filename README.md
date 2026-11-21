@@ -12,6 +12,9 @@ Open http://localhost:5173. The header shows the three pages used most; the rest
 |------|----------------|----------------|
 | `/listings` | Skelbimai | The main list. One card per property, with a link to every portal that has it. Views: all, new, favourites, hidden, inactive. Sort by newest, keyword score, price, biggest price drop, distance from home. Favourite, note, "Nepatinka ši vieta" (hide ads near a place). Filters in the address bar, or a saved filter. |
 | `/listings/<id>` | (ad page) | One property: all its portals, price history, photos, your note. |
+| `/triage` | Peržiūra | The new, unseen ads one at a time, with keys: F like, S skip, X reject, N note, V dislike the place, O open the original, Z back (undoes the decision). It uses the list's filters. Reject sets the stage "Atmesta"; nothing is deleted. |
+| `/progress` | Mano eiga | Where each property stands: Skambinti, Suplanuota apžiūra, Apžiūrėta, Derybos, Atmesta. A viewing date and a reminder per property, and a strip with the next viewings and due reminders. |
+| `/compare` | Palyginimas | Two to four ads side by side, one row per fact, the best price and size marked, "Tik skirtumai" hides equal rows. You get there from the "Lyginti" buttons and the bar they open. |
 | `/map` | Žemėlapis | The same ads as pins. Disliked areas are shaded and the home point is shown. |
 | `/filters` | Filtrai | Saved filters: price, property type, plot size, keywords. A filter is switched off, never deleted. The digest uses them. |
 | `/keywords` | Raktažodžiai | Word-stem rules with weights. An ad's score is the sum of the weights of the rules it matches. Changing a rule re-scores every ad. |
@@ -121,6 +124,13 @@ Once a day the app sends the new matching ads and price drops by e-mail and/or T
 - Tuning: `DIGEST_CHANNELS`, `DIGEST_HOUR`, `DIGEST_MAX_ADS`, `DIGEST_FIRST_RUN_HOURS`, `APP_BASE_URL`.
 
 Check the result without sending anything: the card on `/settings`, or `docker compose exec backend python manage.py send_digest --dry-run`. The needs-attention messages go through the same e-mail and Telegram settings. The hourly scan-problem e-mail uses `NOTIFY_EMAIL` as one address, so give it one address.
+
+### Instant alerts and reminders
+
+- **Instant alert.** On `/filters`, switch on "Pranešti iškart" for a filter (and, if you want, a minimum keyword score). A new ad that matches is sent a few minutes after the scan that found it, through the same e-mail and Telegram settings, once per filter. Only ads first seen in the last `INSTANT_ALERT_WINDOW_HOURS` (6) are sent, at most `INSTANT_ALERT_MAX_ADS` (5) per message. When more than `INSTANT_ALERT_FLOOD_AFTER` (15) wait at once, for example after the first scan of a new source, you get one message with the best ones and a count; the rest are in the list. The digest still lists such an ad, marked "jau pranešta iškart".
+- **Reminders.** A reminder date or a viewing date set on a property (on `/progress` or the ad page) appears at the top of the daily digest: viewings for today and tomorrow, reminders from their day until `REMINDER_REPEAT_DAYS` (7) later. A rejected property gets no reminder.
+- Two copies of a brand-new property on two portals are announced separately until the nightly duplicate check links them.
+- After changing `INSTANT_ALERT_EVERY_MINUTES`, restart the stack so the scheduler picks it up.
 
 ## Manual browser session (CAPTCHA, login)
 
