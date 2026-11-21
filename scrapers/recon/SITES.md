@@ -187,5 +187,6 @@ stays unverified until a real scan shows it.
 What a plot item carries (`spiders/listings/plots.py`): `property_type="plot"`, `listing_type="sale"`,
 `plot_area_ares` (a, ha and m² converted), no living area, rooms or building fields. In `raw_data`:
 `land_purpose` as the page states it, and `features` and `utilities` when the page has a structured
-feature field (alginosnt, meguvosbustas, domoplius). pamario-nt plots marked sold ("Parduotas") are
-skipped; its house target does not check that badge.
+feature field (alginosnt, meguvosbustas, domoplius). Sold and reserved badges (pamario-nt
+"Parduotas", capital, realu, skelbiu, domoplius) are handled for houses and plots alike, in
+`realestate_spiders/availability.py` and `AvailabilityPipeline` (2026-11-21).

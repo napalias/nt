@@ -407,11 +407,14 @@ class PamarioNtPlotTest(PlotItemChecks):
         self.assertNotIn("Pamario NT", item["description"])  # the agency's signature is cut
         self.assert_passes_pipelines(sp, item)
 
-    def test_a_plot_marked_sold_is_skipped(self) -> None:
+    def test_a_plot_marked_sold_carries_the_badge_for_the_pipeline(self) -> None:
+        # The spider extracts; AvailabilityPipeline drops it and switches off a stored row
+        # (tests/test_availability.py).
         sp = self.spider()
         markup = read_fixture("pamario_nt_detail_plot_gargzdai.html")
-        self.assertEqual(list(sp.parse_detail(make_response(PAMARIO_PLOT, markup))), [])
-        self.assertEqual(sp.crawler.stats.get_value("nt/details_skipped"), 1)
+        (item,) = list(sp.parse_detail(make_response(PAMARIO_PLOT, markup)))
+        self.assertEqual(item["_status_marks"], ["Parduotas"])
+        self.assertIsNone(sp.crawler.stats.get_value("nt/details_skipped"))
 
 
 # --- alginosnt ---------------------------------------------------------------------------

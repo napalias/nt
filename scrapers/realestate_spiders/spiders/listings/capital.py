@@ -11,6 +11,13 @@ rooms, heating), the description, and a `gallery = [...]` JSON with the photos. 
 broker block (name, phone, email) and the description may end with a phone number; this spider
 never reads the broker block, and the scrub pipeline removes phones from text.
 
+Sold and reserved: each card carries the site's status labels, and the one that applies is
+`.realty-label.active` ("Rezervuota" on a reserved card; "Parduota" and "Išnuomota" share the
+`label-sold` class). No saved house page shows a badge (none of them is reserved; capital is
+not fetched by agents, decision D6), so the card's labels are kept for the page
+(`availability.CardMarks`) and go into `_status_marks` with the page's "Statusas" fact; the
+pipeline decides what they mean.
+
 Terms: capital.lt declares `Content-Signal: ai-train=no, use=reference` in robots.txt. The text
 here is input to judging (Jev), never training or fine-tuning data.
 
@@ -36,6 +43,7 @@ from datetime import UTC, datetime
 from scrapy.http import Response
 from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 
+from realestate_spiders.availability import CardMarks, mark_texts
 from realestate_spiders.items import ListingItem
 from realestate_spiders.lt_address import STREET_SUFFIXES
 from realestate_spiders.spiders.listings import plots
@@ -60,6 +68,11 @@ ENERGY_CLASS = re.compile(r"^[A-G]\+{0,2}$")
 HOUSE_PATH = "/lt/parduodamas-namas-"
 # "Tipas: Sklypas" on a plot page.
 PLOT_KIND = "sklyp"
+# A card's status labels: every card carries all of them ("Naujas", "Karštas", "Parduota",
+# "Išnuomota", "Rezervuota") and the ones that apply have `active` (a reserved house and two
+# reserved plots on the saved index pages, with `realty-status-reserved` on the card). No sold
+# card was saved: that "Parduota" turns active the same way is read from the template, not seen.
+CARD_STATUS = ".realty-label.active"
 # The page's map script: `var point = {lat: 55.8885, lng: 21.2405};`.
 MAP_POINT = re.compile(r"\bvar\s+point\s*=\s*\{\s*lat:\s*(?P<lat>[\d.]+),\s*lng:\s*(?P<lng>[\d.]+)")
 
@@ -99,9 +112,14 @@ class CapitalSpider(ListingSpider):
         },
     }
 
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self._card_marks = CardMarks()
+
     def index_links(self, response: Response) -> Iterator[IndexLink]:
-        for href in response.css("a.realty-item::attr(href)").getall():
-            url = response.urljoin(href)
+        for card in response.css("a.realty-item[href]"):
+            url = response.urljoin(card.attrib["href"])
+            self._card_marks.remember(url, mark_texts(card.css(CARD_STATUS)))
             if self.target == plots.PROPERTY_TYPE:
                 # Plot slugs vary ("parduodamas-1223-aru-sklypas-...", one even says "namai"):
                 # follow every listing on the plots page and let the page's "Tipas" decide.
@@ -166,6 +184,7 @@ class CapitalSpider(ListingSpider):
                 ),
             },
             scraped_at=datetime.now(UTC).isoformat(),
+            _status_marks=self._status_marks(response, facts),
         )
         for label, value in facts.items():
             if "energ" in label.lower() and ENERGY_CLASS.match(value):
@@ -205,6 +224,7 @@ class CapitalSpider(ListingSpider):
                 **plots.land_facts(facts.get("Paskirtis"), None),
             },
             scraped_at=datetime.now(UTC).isoformat(),
+            _status_marks=self._status_marks(response, facts),
         )
         pin = MAP_POINT.search(response.text)
         point = lt_point(pin["lat"], pin["lng"]) if pin else None
@@ -217,6 +237,12 @@ class CapitalSpider(ListingSpider):
             )
             item["location_precision"] = "street" if has_street else "city"
         yield item
+
+    def _status_marks(self, response: Response, facts: dict) -> list[str]:
+        """The card's active status labels, and the page's own "Statusas" fact ("Aktyvus" on
+        every saved page; what it says for a sold or reserved object was not seen)."""
+        status = facts.get("Statusas", "")
+        return [*self._card_marks.marks_for(response), *([status] if status else [])]
 
     @staticmethod
     def _description(response: Response) -> str:
