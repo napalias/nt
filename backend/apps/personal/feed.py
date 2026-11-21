@@ -9,9 +9,13 @@ always agree (they all go through `feed_queryset` and `view_q`):
   its members, whatever the filters say, and the filters then judge the property by that
   representative's price, size, place and dates. Exception: `sources` matches a property
   when any of its listings comes from one of the named portals.
-- Marks belong to the property: a favourite or a seen mark on any of its listings counts
-  (`is_favourite`, `seen_at`, "new" when there is no previous visit), and PUT mark writes to
-  all of them (apps/personal/services.apply_mark_to_property).
+- Marks belong to the property: a favourite, a seen mark or a stage on any of its listings
+  counts (`is_favourite`, `seen_at`, "new" when there is no previous visit, the `stage`
+  filter), PUT mark writes to all of them (apps/personal/services.apply_mark_to_property),
+  and a row shows them folded into one (apps/personal/marks.fold_marks).
+- The land filters (`hide_reserved`, `land_purpose`, `utilities`) judge the property by its
+  representative, like price and size. Days on market count from the first sighting on any
+  of its portals; the price cuts are the representative's own history (apps/personal/facts).
 - Hidden means "inside an active disliked area" (the representative's point). `all`, `new`
   and `inactive` leave hidden ads out unless `show_hidden`; `hidden` shows only them.
   `favourites` shows every favourite, hidden or inactive, flagged, because a favourite is a
@@ -50,8 +54,20 @@ from django.utils import timezone
 from ninja import Query, Router
 from ninja.errors import HttpError
 
-from apps.listings.models import Listing, PriceChange
+from apps.listings.models import Listing, ListingChange, PriceChange
 from apps.listings.sources import get_source
+from apps.personal.facts import (
+    PriceFacts,
+    annotate_price_facts,
+    days_on_market,
+    land_purpose_label,
+    price_facts_for,
+    stage_label,
+    total_drop_pct,
+    utility_codes,
+    utility_labels,
+)
+from apps.personal.marks import PropertyMark, fold_marks
 from apps.personal.models import ListingMark, UserSettings
 from apps.personal.queries import (
     annotate_hidden,
@@ -73,6 +89,7 @@ from apps.personal.schemas import (
     FeedSort,
     FeedSourceOut,
     FeedView,
+    ListingChangeOut,
     MapOut,
     MapPointOut,
     PriceDropOut,
@@ -84,6 +101,8 @@ from apps.search.models import SavedSearch
 router = Router(tags=["listings"])
 
 LIST_PHOTOS = 5
+# The `stage` filter value meaning "has any stage".
+STAGE_ANY = "any"
 # Big text columns the list and the map never show.
 _HEAVY_FIELDS = ("raw_data", "description", "description_raw", "description_clean", "search_text")
 _TRUE = Q(pk__isnull=False)
@@ -132,12 +151,17 @@ def _csv(raw: str | None) -> list[str]:
     return [part.strip() for part in (raw or "").split(",") if part.strip()]
 
 
-def _property_types(raw: str | None) -> list[str]:
+def _known(raw: str | None, allowed: list[str], name: str) -> list[str]:
+    """A comma-separated parameter as a list; any value outside `allowed` is a 422."""
     values = _csv(raw)
-    unknown = [v for v in values if v not in Listing.PropertyType.values]
+    unknown = [v for v in values if v not in allowed]
     if unknown:
-        raise HttpError(422, f"Unknown property_types {unknown}")
+        raise HttpError(422, f"Unknown {name} {unknown}")
     return values
+
+
+def _property_types(raw: str | None) -> list[str]:
+    return _known(raw, Listing.PropertyType.values, "property_types")
 
 
 def _bbox(raw: str | None) -> Polygon | None:
@@ -163,11 +187,19 @@ def _price_drop_q(now: datetime) -> Q:
     )
 
 
-def _property_mark_q(**mark_filter) -> Q:
-    """A mark matching `mark_filter` on the listing or on any listing clustered with it."""
-    own = ListingMark.objects.filter(listing_id=OuterRef("pk"), **mark_filter)
-    siblings = ListingMark.objects.filter(listing__clusters__listings=OuterRef("pk"), **mark_filter)
+def _property_mark_q(*conditions: Q, **mark_filter) -> Q:
+    """A mark matching the conditions on the listing or on any listing clustered with it."""
+    own = ListingMark.objects.filter(*conditions, listing_id=OuterRef("pk"), **mark_filter)
+    siblings = ListingMark.objects.filter(
+        *conditions, listing__clusters__listings=OuterRef("pk"), **mark_filter
+    )
     return Q(Exists(own)) | Q(Exists(siblings))
+
+
+def _stage_q(stages: list[str]) -> Q:
+    if STAGE_ANY in stages:
+        return _property_mark_q(~Q(stage=""))
+    return _property_mark_q(stage__in=stages)
 
 
 def _sources_q(names: list[str]) -> Q:
@@ -203,6 +235,17 @@ def _apply_filters(qs: QuerySet[Listing], filters: FeedFilters, ctx: FeedContext
         qs = with_keywords(qs, filters.q.split())
     if filters.price_dropped:
         qs = qs.filter(_price_drop_q(ctx.now))
+    if filters.hide_reserved:
+        qs = qs.filter(is_reserved=False)
+    purposes = _known(filters.land_purpose, Listing.LandPurpose.values, "land_purpose")
+    if purposes:
+        qs = qs.filter(land_purpose__in=purposes)
+    utilities = _known(filters.utilities, Listing.Utility.values, "utilities")
+    if utilities:
+        qs = qs.filter(utilities__contains=utilities)  # jsonb @>: every code present
+    stages = _known(filters.stage, [*ListingMark.Stage.values, STAGE_ANY], "stage")
+    if stages:
+        qs = qs.filter(_stage_q(stages))
     if (filters.lat is None) != (filters.lng is None):
         raise HttpError(422, "lat and lng go together")
     if filters.lat is not None:
@@ -283,6 +326,9 @@ def _ordered(qs: QuerySet[Listing], sort: FeedSort, ctx: FeedContext) -> QuerySe
         keys = (F("home_distance_m").asc(nulls_last=True),)
     elif sort == FeedSort.PLOT_DESC:
         keys = (F("plot_area_ares").desc(nulls_last=True),)
+    elif sort == FeedSort.OLDEST:
+        # The mirror of newest, ties included: the longest on the list first.
+        return qs.order_by(F("first_seen_at").asc(), F("pk").asc())
     else:  # newest, and distance without a home point
         keys = newest
     return qs.order_by(*keys, F("pk").desc())
@@ -317,32 +363,14 @@ def _price_drop(listing: Listing, now: datetime) -> PriceDropOut | None:
     )
 
 
-@dataclass(frozen=True)
-class PropertyMark:
-    is_favourite: bool
-    seen_at: datetime | None
-    note: str
-
-
 def _property_marks(members_of: dict[int, list[Listing]]) -> dict[int, PropertyMark]:
-    """Fold the marks of each property's listings into one (one query): favourite if any is,
-    seen at the earliest seen mark, the note most recently edited."""
+    """Fold the marks of each property's listings into one (one query); see fold_marks."""
     member_ids = {m.pk for members in members_of.values() for m in members}
     marks = {m.listing_id: m for m in ListingMark.objects.filter(listing_id__in=member_ids)}
-    folded = {}
-    for listing_id, members in members_of.items():
-        own = [marks[m.pk] for m in members if m.pk in marks]
-        seen = [m.seen_at for m in own if m.seen_at is not None]
-        noted = [m for m in own if m.note_updated_at is not None]
-        note = max(noted, key=lambda m: m.note_updated_at).note if noted else ""
-        if not noted:
-            note = next((m.note for m in own if m.note), "")
-        folded[listing_id] = PropertyMark(
-            is_favourite=any(m.is_favourite for m in own),
-            seen_at=min(seen) if seen else None,
-            note=note,
-        )
-    return folded
+    return {
+        listing_id: fold_marks(marks[m.pk] for m in members if m.pk in marks)
+        for listing_id, members in members_of.items()
+    }
 
 
 def _source_out(listing: Listing) -> FeedSourceOut:
@@ -363,10 +391,12 @@ def _row_fields(
     members: list[Listing],
     mark: PropertyMark,
     hidden_by: list[int],
+    price_facts: PriceFacts,
     now: datetime,
     photos: int | None,
 ) -> dict:
     photo_urls = list(listing.photo_urls or [])
+    utilities = utility_codes(listing.utilities)
     return {
         "id": listing.pk,
         "title": listing.title,
@@ -404,19 +434,40 @@ def _row_fields(
         "is_hidden": bool(hidden_by),
         "hidden_by": hidden_by,
         "home_distance_m": listing.home_distance_m,
+        "is_reserved": listing.is_reserved,
+        "land_purpose": listing.land_purpose,
+        "land_purpose_label": land_purpose_label(listing.land_purpose),
+        "utilities": utilities,
+        "utility_labels": utility_labels(utilities),
+        "stage": mark.stage,
+        "stage_label": stage_label(mark.stage),
+        "viewing_at": mark.viewing_at,
+        "remind_at": mark.remind_at,
+        "stage_changed_at": mark.stage_changed_at,
+        "days_on_market": days_on_market(members, now),
+        "price_drop_count": price_facts.drop_count,
+        "price_drop_total_pct": total_drop_pct(price_facts.first_known_price, listing.price),
     }
 
 
 def _rows(page: list[Listing], ctx: FeedContext, photos: int | None) -> list[dict]:
-    """The page's rows in a fixed number of queries: sources (2), hiders (1), marks (1)."""
+    """The page's rows in a fixed number of queries: sources (2), hiders (1), marks (1). The
+    price facts ride on the page query (annotate_price_facts); without them, one more."""
     if not page:
         return []
     members_of = sources_for(page)
     hiders = hiding_locations(page)
     marks = _property_marks(members_of)
+    facts = price_facts_for(page)
     return [
         _row_fields(
-            listing, members_of[listing.pk], marks[listing.pk], hiders[listing.pk], ctx.now, photos
+            listing,
+            members_of[listing.pk],
+            marks[listing.pk],
+            hiders[listing.pk],
+            facts[listing.pk],
+            ctx.now,
+            photos,
         )
         for listing in page
     ]
@@ -442,10 +493,9 @@ def list_feed(request, params: Query[FeedPageParams]):
     counts = view_counts(qs, ctx)
     count = counts[params.view.value]
     start = (params.page - 1) * params.page_size
+    ordered = _ordered(qs.filter(view_q(params.view, ctx)), params.sort, ctx)
     page = list(
-        _ordered(qs.filter(view_q(params.view, ctx)), params.sort, ctx).defer(*_HEAVY_FIELDS)[
-            start : start + params.page_size
-        ]
+        annotate_price_facts(ordered).defer(*_HEAVY_FIELDS)[start : start + params.page_size]
     )
     return FeedPageOut(
         count=count,
@@ -502,10 +552,12 @@ def feed_map(request, params: Query[FeedFilters]):
 
 @router.get("/{listing_id}", response={200: FeedListingDetailOut, 404: ErrorOut})
 def feed_detail(request, listing_id: int):
-    """One ad in full: all photos, the description, price history and every source. Any
-    listing id works, also one that is not its property's representative."""
+    """One ad in full: all photos, the description, price history, the other recorded
+    changes and every source. Any listing id works, also one that is not its property's
+    representative."""
     ctx = resolve_context(FeedFilters())
-    listing = get_object_or_404(_annotate(Listing.objects.all(), ctx), pk=listing_id)
+    qs = annotate_price_facts(_annotate(Listing.objects.all(), ctx))
+    listing = get_object_or_404(qs, pk=listing_id)
     row = _rows([listing], ctx, photos=None)[0]
     history = [
         PriceHistoryOut(
@@ -515,4 +567,15 @@ def feed_detail(request, listing_id: int):
         )
         for change in PriceChange.objects.filter(listing=listing).order_by("-changed_at", "-pk")
     ]
-    return FeedListingDetailOut(**row, description=listing.description, price_history=history)
+    changes = [
+        ListingChangeOut(
+            field=change.field,
+            old_value=change.old_value,
+            new_value=change.new_value,
+            changed_at=change.changed_at,
+        )
+        for change in ListingChange.objects.filter(listing=listing).order_by("-changed_at", "-pk")
+    ]
+    return FeedListingDetailOut(
+        **row, description=listing.description, price_history=history, change_history=changes
+    )

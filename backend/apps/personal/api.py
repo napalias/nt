@@ -1,5 +1,5 @@
 """The owner's personal API, mounted at /api/me/: settings (default radius, home point, the
-visit clock), disliked locations and marks on ads (seen, favourite, note).
+visit clock), disliked locations and marks on ads (seen, favourite, note, search stage).
 
 Nothing here deletes: undoing a disliked location is `is_active=false`, clearing a mark is
 a value change. Unknown ids in the path are 404; bad bodies are 422, both with `detail`."""
@@ -14,6 +14,7 @@ from ninja.errors import HttpError
 
 from apps.listings.models import Listing
 from apps.personal import services
+from apps.personal.facts import stage_label
 from apps.personal.models import DislikedLocation, ListingMark, UserSettings
 from apps.personal.schemas import (
     DislikedLocationIn,
@@ -168,6 +169,11 @@ def _mark_out(mark: ListingMark) -> MarkOut:
         note=mark.note,
         note_updated_at=mark.note_updated_at,
         seen_at=mark.seen_at,
+        stage=mark.stage,
+        stage_label=stage_label(mark.stage),
+        viewing_at=mark.viewing_at,
+        remind_at=mark.remind_at,
+        stage_changed_at=mark.stage_changed_at,
     )
 
 
@@ -175,14 +181,21 @@ def _mark_out(mark: ListingMark) -> MarkOut:
 def put_mark(request, listing_id: int, payload: MarkIn):
     """Partial: only the fields sent change. The mark row is made on first use. The change
     goes to every listing of the same property (cross-source duplicates), because the feed
-    shows them as one row."""
+    shows them as one row. `stage`, `viewing_at` and `remind_at` are cleared by null or "";
+    `stage_changed_at` moves only when the property's stage really changes."""
     listing = get_object_or_404(Listing, pk=listing_id)
     sent = payload.model_fields_set
+    stage = None
+    if "stage" in sent:
+        stage = payload.stage.value if payload.stage is not None else ""
     mark = services.apply_mark_to_property(
         listing,
         is_favourite=payload.is_favourite if "is_favourite" in sent else None,
         note=payload.note if "note" in sent else None,
         seen=payload.seen if "seen" in sent else None,
+        stage=stage,
+        viewing_at=payload.viewing_at if "viewing_at" in sent else services.KEEP,
+        remind_at=payload.remind_at if "remind_at" in sent else services.KEEP,
     )
     return _mark_out(mark)
 
