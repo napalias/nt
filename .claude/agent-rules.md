@@ -22,26 +22,19 @@ The long-running containers mount the main checkout, not your worktree. So never
 `docker compose exec|up|down|build|run`, never rebuild an image, never start or stop the shared
 containers, and never touch the real `realestate` database.
 
-**CPU budget (the owner's order: the machine must stay cool and quiet, about 20% CPU).**
-`scripts/wt.sh` lets only one checkout run containers at a time and caps every container, so
-your command may wait for the slot. This is how you work inside it:
-
-- Give every `scripts/wt.sh` call a long tool timeout (600000 ms). If it prints "The CPU slot
-  is busy" (exit 75), nothing ran: call it again.
-- Think before you run. Batch: one run with several test files, not five runs. Always pass
-  `--reuse-db` to pytest (no schema rebuild). Run lint and the wider suite once, near the end.
-- Never run tests, builds, installs or servers any other way (no host `pnpm`, `node`,
-  `python`, `pytest`, no extra `docker run`). Reading and editing files costs nothing.
-- `up` holds the slot for everyone until `down`: take all screenshots in one batch, then
-  `down` at once. Do not edit code while it is up. A slot held 15 minutes is taken away.
+The owner lifted the earlier CPU cap (21 Nov): `scripts/wt.sh` no longer queues or limits.
+Several agents share one small Docker VM (2 cores), so still be reasonable: always pass
+`--reuse-db` to pytest, batch test files into one run, and bring a private app `down` when
+your screenshot round is done. If your worktree's `scripts/wt.sh` still talks about a "CPU
+slot", refresh it first: `git checkout main -- scripts/wt.sh .claude/agent-rules.md`.
 
 ```bash
 bash scripts/wt.sh backend pytest -q --reuse-db apps/<app>/tests/test_x.py   # focused, fast
 bash scripts/wt.sh backend pytest -q --reuse-db --deselect apps/listings/tests/test_scrub_migration.py \
      -k "not ScrubRawData and not huge_line"                         # whole suite minus the slow tests
-# The full suite (bash scripts/wt.sh backend pytest -q) takes 6+ min of CPU, almost all of it in
-# the scrub tests skipped above. The laptop is on battery: run the full suite only if you
-# changed apps/listings/scrub.py or its migration. The orchestrator runs it after merging.
+# Since the scrub fix (T13) the full suite takes about 10 s: `bash scripts/wt.sh backend pytest -q
+# --reuse-db` with no deselects is fine, once near the end. (A branch cut before that fix still
+# has the slow tests: use the deselect line above there.)
 bash scripts/wt.sh backend ruff check . && bash scripts/wt.sh backend ruff format .
 bash scripts/wt.sh backend python manage.py makemigrations --check --dry-run
 bash scripts/wt.sh scrapers                                          # scraper unit tests (stdlib unittest)
