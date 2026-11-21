@@ -17,6 +17,9 @@ is judged on its own page and skipped (counted in `nt/details_skipped`) unless i
 Index links are only `a.standard-list-item` cards of the shape `/skelbimai/<slug>-<id>.html`;
 there is no fallback that accepts other links.
 
+A card may carry a "Rezervuota" badge (`.reserved-icon`); it is kept for the listing's page and
+passed on in `_status_marks` (the pipeline keeps a reserved ad active and records it).
+
 Listing page: h1, `.price-container`, the `.details-row` label/value pairs, the description,
 the location line, photos in JSON-LD. The seller card and contact buttons are never read, so
 no contact data reaches an item; phone numbers typed into a description are removed by
@@ -41,6 +44,7 @@ from urllib.parse import urlsplit, urlunsplit
 from apps.listings.sources import SCAN_AREA
 from scrapy.http import Response
 
+from realestate_spiders.availability import CardMarks, mark_texts
 from realestate_spiders.items import ListingItem
 from realestate_spiders.lt_address import STREET_SUFFIXES
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
@@ -54,6 +58,10 @@ from realestate_spiders.spiders.listings.fields import (
     year,
 )
 
+# A card's reservation badge (`div.item.reserved-icon`, "Rezervuota": a flat on the saved index
+# page, 2026-11-16). The saved listing pages are trimmed and show none, so the card's is kept
+# for the page. How skelbiu marks a sold ad was not seen (no live check: decision D3).
+CARD_STATUS = ".reserved-icon"
 # `/skelbimai/<slug>-87188154.html`: the one shape of a listing link.
 LISTING_PATH = re.compile(r"^/skelbimai/[^/]+-(?P<id>\d+)\.html$")
 HOUSE_CATEGORY = "/skelbimai/nekilnojamasis-turtas/namai/"
@@ -114,11 +122,17 @@ class SkelbiuSpider(ListingSpider):
         base = re.sub(r"/\d+/?$", "", parts.path).rstrip("/")
         return urlunsplit(parts._replace(path=f"{base}/" if page == 1 else f"{base}/{page}"))
 
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self._card_marks = CardMarks()
+
     def index_links(self, response: Response) -> Iterator[IndexLink]:
-        for href in response.css("a.standard-list-item::attr(href)").getall():
-            parts = urlsplit(response.urljoin(href))
+        for card in response.css("a.standard-list-item[href]"):
+            parts = urlsplit(response.urljoin(card.attrib["href"]))
             if LISTING_PATH.match(parts.path):
-                yield IndexLink(urlunsplit(parts._replace(query="", fragment="")))
+                url = urlunsplit(parts._replace(query="", fragment=""))
+                self._card_marks.remember(url, mark_texts(card.css(CARD_STATUS)))
+                yield IndexLink(url)
 
     def parse_detail(self, response: Response):
         source_id = LISTING_PATH.match(urlsplit(response.url).path)
@@ -178,6 +192,7 @@ class SkelbiuSpider(ListingSpider):
             },
             scraped_at=datetime.now(UTC).isoformat(),
             _house_ad_heuristic=house_ad,
+            _status_marks=self._card_marks.marks_for(response),
         )
         if ENERGY_CLASS.match(by_field["energy"]):
             item["energy_class"] = by_field["energy"]

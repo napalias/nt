@@ -10,6 +10,10 @@ objects the page is a list of `a.paieska_nt_inline` cards (shape taken from the 
 Klaipeda houses page, which has five); the list shows "Rasti: N objektai" and no page links
 were seen, so a next page is requested only when N is more than the cards on the page.
 
+The agency keeps sold objects online under the same "pardavimui" heading, with a "Parduotas"
+badge over the photos (`div.btn_parduotas_vidus`). The spider passes the badge text on in
+`_status_marks`; the pipeline drops a sold object and switches off its stored row.
+
 The detail page holds the broker's name, email and phone in a contact box. This spider does not
 read it, and `clean_lines` drops the contact lines in the description.
 
@@ -34,6 +38,7 @@ from urllib.parse import urlsplit
 from scrapy.http import Response
 from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 
+from realestate_spiders.availability import mark_texts
 from realestate_spiders.items import ListingItem
 from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
@@ -41,6 +46,10 @@ from realestate_spiders.spiders.listings.text import clean_lines, to_number
 
 # "Sklypas pardavimui": the heading of a plot page.
 PLOT_KIND = "sklyp"
+# The sold badge over the photos of an object page ("Parduotas"; saved Gargzdai plot page,
+# 2026-11-21). House and plot pages are one template; the house page has no badge slot when
+# the object is on sale, so an empty selection means "for sale".
+STATUS_BADGE = "div.btn_parduotas_vidus"
 
 BUILDING_TYPE_MAP = {
     "mūrinis": "brick",
@@ -147,6 +156,7 @@ class PamarioNtSpider(ListingSpider):
             ],
             raw_data={"facts": facts, "condition": facts.get("Būklė", "")},
             scraped_at=datetime.now(UTC).isoformat(),
+            _status_marks=mark_texts(response.css(STATUS_BADGE)),
         )
         floors = to_number(facts.get("Aukštų"))
         if floors:
@@ -160,14 +170,9 @@ class PamarioNtSpider(ListingSpider):
     def _parse_plot(self, response: Response, kind: str):
         """A land plot ("Sklypas pardavimui"): "Sklypo plotas" ("13 a."), "Sklypo paskirtis"
         ("Namo statybai"), the address and the municipality. No structured utilities field and
-        no map pin. An object the agency has marked sold ("Parduotas" on the photo) is skipped:
-        the site keeps sold plots online with the same "pardavimui" heading."""
+        no map pin. The "Parduotas" badge goes into `_status_marks` like a house's."""
         if PLOT_KIND not in kind.lower():
             self.logger.info("Not a plot (%r), skipped: %s", kind, response.url)
-            self.crawler.stats.inc_value("nt/details_skipped")
-            return
-        if response.css("div.btn_parduotas_vidus"):
-            self.logger.info("Marked sold, skipped: %s", response.url)
             self.crawler.stats.inc_value("nt/details_skipped")
             return
         facts = self._facts(response)
@@ -198,6 +203,7 @@ class PamarioNtSpider(ListingSpider):
             ],
             raw_data={"facts": facts, **plots.land_facts(facts.get("Sklypo paskirtis"), None)},
             scraped_at=datetime.now(UTC).isoformat(),
+            _status_marks=mark_texts(response.css(STATUS_BADGE)),
         )
         if not item["source_id"]:
             match = re.search(r"/nta/(\d+)", response.url)
