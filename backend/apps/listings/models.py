@@ -464,6 +464,8 @@ class AttentionItem(models.Model):
         FORBIDDEN = "forbidden", "Draudžiama (403)"
         RATE_LIMITED = "rate_limited", "Per dažnai (429)"
         FAILING = "failing", "Nuolat nepavyksta"
+        # The removed-ad guard took a complete scan for a broken one (apps/listings/lifecycle.py).
+        MASS_MISS = "mass_miss", "Nuskaitymas nerado daugumos skelbimų"
         OTHER = "other", "Kita"
 
     class Status(models.TextChoices):
