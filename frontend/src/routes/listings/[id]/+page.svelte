@@ -110,7 +110,7 @@
 					['Sklypas', item.plot_area_ares ? formatPlot(item.plot_area_ares) : ''],
 					['Kambariai', item.rooms ? String(item.rooms) : ''],
 					['Statybos metai', item.year_built ? String(item.year_built) : ''],
-					['Vieta', [item.address_raw, placeLine(item.city, item.municipality)].filter(Boolean).join(', ')],
+					['Vieta', item.address_raw || placeLine(item.city, item.municipality)],
 					['Nuo namų', item.home_distance_m !== null ? formatDistance(item.home_distance_m) : ''],
 					['Rastas', `${formatDate(item.first_seen_at)} (${formatRelativeDate(item.first_seen_at)})`],
 					['Matytas paskutinį kartą', formatDate(item.last_seen_at)]
@@ -328,7 +328,7 @@
 							aria-pressed={item.is_favourite}
 							onclick={() => item && toggleFavourite(item, apply)}
 						>
-							{item.is_favourite ? 'Mėgstamas' : 'Į mėgstamus'}
+							{item.is_favourite ? 'Mėgstamas' : 'Pamėgti'}
 						</Button>
 						<Button variant="quiet" onclick={() => (noteOpen = true)}>{item.note ? 'Keisti pastabą' : 'Pastaba'}</Button>
 						<Button variant="quiet" icon="map-pin" loading={disliking} onclick={dislike}>Nepatinka ši vieta</Button>

@@ -133,7 +133,7 @@
 			<p class="mt-0.5 text-sm text-ink-muted">{facts.join(' · ')}</p>
 
 			<p class="mt-0.5 text-sm text-ink-muted">
-				{place}{#if item.location_precision === 'city'}<span class="text-ink-subtle"> (apytikslė vieta)</span>{/if}
+				{place}{#if item.location_precision === 'city'}{' '}<span class="text-ink-subtle">(apytikslė vieta)</span>{/if}
 				{#if item.home_distance_m !== null}
 					<span class="text-ink-subtle"> · {formatDistance(item.home_distance_m)} nuo namų</span>
 				{/if}
@@ -160,7 +160,7 @@
 			{/if}
 		</div>
 
-		<div class="col-span-2 px-3 pb-3 sm:col-span-1 sm:px-4 sm:pb-4">
+		<div class="col-span-2 px-3 pb-3 pt-2 sm:col-span-1 sm:px-4 sm:pb-4 sm:pt-0">
 			{#if others.length}
 				<p class="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-ink-muted">
 					<span>Taip pat:</span>
@@ -199,7 +199,7 @@
 					aria-pressed={item.is_favourite}
 					onclick={() => onfavourite(item)}
 				>
-					{item.is_favourite ? 'Mėgstamas' : 'Į mėgstamus'}
+					{item.is_favourite ? 'Mėgstamas' : 'Pamėgti'}
 				</Button>
 				<Button variant="quiet" onclick={() => onnote(item)}>
 					{item.note ? 'Keisti pastabą' : 'Pastaba'}

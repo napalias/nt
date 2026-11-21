@@ -205,7 +205,7 @@
 		},
 		favourites: {
 			title: 'Mėgstamų skelbimų dar nėra',
-			description: 'Spustelėkite „Į mėgstamus“ prie skelbimo, kad jis atsirastų čia.'
+			description: 'Spustelėkite „Pamėgti“ prie skelbimo, kad jis atsirastų čia.'
 		},
 		hidden: {
 			title: 'Paslėptų skelbimų nėra',

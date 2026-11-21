@@ -6,7 +6,6 @@
 		ActionBar,
 		Button,
 		Chip,
-		Field,
 		NumberInput,
 		SegmentedControl,
 		Select,
@@ -126,75 +125,55 @@
 	aria-label="Filtrai"
 	class={cx('border-b border-line bg-surface', panelOpen ? 'block' : 'hidden', 'lg:block')}
 >
-	<div class="page-container grid gap-x-4 gap-y-4 py-4 sm:grid-cols-2 lg:grid-cols-4">
-		<Field label="Išsaugotas filtras">
-			{#snippet children(a)}
-				<Select {...a} placeholder="Nepasirinktas" options={savedOptions} bind:value={form.saved} />
-			{/snippet}
-		</Field>
-
-		<Field label="Raktažodis">
-			{#snippet children(a)}
-				<TextInput {...a} type="search" placeholder="pvz. sodyba tvenkinys" bind:value={form.q} />
-			{/snippet}
-		</Field>
-
-		<div class="flex flex-col gap-1.5">
-			<span class="text-sm font-medium text-ink" id="type-label">Tipas</span>
-			<div role="group" aria-labelledby="type-label" class="flex h-10 flex-wrap items-center gap-2">
-				{#each PROPERTY_TYPES as type (type.value)}
-					<Chip pressed={form.types.includes(type.value)} onclick={() => toggleType(type.value)}>
-						{type.label}
-					</Chip>
-				{/each}
-			</div>
+	<!-- One compact block of controls; each has an accessible name instead of a visible label. -->
+	<div class="page-container flex flex-wrap items-center gap-2 py-3">
+		<Select
+			aria-label="Išsaugotas filtras"
+			class="w-full sm:w-52"
+			placeholder="Išsaugotas filtras"
+			options={savedOptions}
+			bind:value={form.saved}
+		/>
+		<TextInput
+			type="search"
+			aria-label="Raktažodis"
+			placeholder="Raktažodis"
+			class="w-full sm:w-44"
+			bind:value={form.q}
+		/>
+		<div role="group" aria-label="Turto tipas" class="flex items-center gap-2">
+			{#each PROPERTY_TYPES as type (type.value)}
+				<Chip pressed={form.types.includes(type.value)} onclick={() => toggleType(type.value)}>
+					{type.label}
+				</Chip>
+			{/each}
 		</div>
-
-		<div class="flex items-end sm:col-span-2 lg:col-span-1">
-			<Switch bind:checked={form.showHidden} label="Rodyti paslėptus" class="h-10 items-center" />
+		<div role="group" aria-label="Kaina" class="flex w-full gap-2 sm:w-auto">
+			<NumberInput unit="€" min={0} placeholder="Kaina nuo" aria-label="Kaina nuo" class="min-w-0 flex-1 sm:w-40 sm:flex-none" bind:value={form.minPrice} />
+			<NumberInput unit="€" min={0} placeholder="iki" aria-label="Kaina iki" class="min-w-0 flex-1 sm:w-32 sm:flex-none" bind:value={form.maxPrice} />
 		</div>
-
-		<Field label="Kaina">
-			{#snippet children(a)}
-				<div class="flex items-center gap-2">
-					<NumberInput {...a} unit="€" min={0} placeholder="Nuo" bind:value={form.minPrice} />
-					<NumberInput unit="€" min={0} placeholder="Iki" aria-label="Kaina iki" bind:value={form.maxPrice} />
-				</div>
-			{/snippet}
-		</Field>
-
-		<Field label="Sklypo dydis">
-			{#snippet children(a)}
-				<div class="flex items-center gap-2">
-					<NumberInput {...a} unit="a" min={0} placeholder="Nuo" bind:value={form.minPlot} />
-					<NumberInput unit="a" min={0} placeholder="Iki" aria-label="Sklypo dydis iki" bind:value={form.maxPlot} />
-				</div>
-			{/snippet}
-		</Field>
-
-		<Field label="Atstumas nuo namų">
-			{#snippet children(a)}
-				<NumberInput
-					{...a}
-					unit="km"
-					min={0}
-					placeholder="Iki"
-					disabled={homeSet === false}
-					bind:value={form.maxDistKm}
-				/>
-				{#if homeSet === false}
-					<p class="text-xs text-ink-subtle">
-						Namų taškas nenustatytas.
-						<a href="/settings" class="text-brand-700 underline underline-offset-2">Nustatyti nustatymuose</a>
-					</p>
-				{/if}
-			{/snippet}
-		</Field>
-
-		<div class="flex items-end">
-			{#if activeCount > 0}
-				<Button variant="quiet" icon="x" onclick={() => (form = emptyFilters())}>Išvalyti filtrus</Button>
-			{/if}
+		<div role="group" aria-label="Sklypo dydis" class="flex w-full gap-2 sm:w-auto">
+			<NumberInput unit="a" min={0} placeholder="Sklypas nuo" aria-label="Sklypo dydis nuo, arais" class="min-w-0 flex-1 sm:w-40 sm:flex-none" bind:value={form.minPlot} />
+			<NumberInput unit="a" min={0} placeholder="iki" aria-label="Sklypo dydis iki, arais" class="min-w-0 flex-1 sm:w-32 sm:flex-none" bind:value={form.maxPlot} />
 		</div>
+		<NumberInput
+			unit="km"
+			min={0}
+			placeholder="Atstumas iki"
+			aria-label="Didžiausias atstumas nuo namų, km"
+			disabled={homeSet === false}
+			class="w-full sm:w-40"
+			bind:value={form.maxDistKm}
+		/>
+		<Switch bind:checked={form.showHidden} label="Rodyti paslėptus" class="items-center sm:ml-2" />
+		{#if activeCount > 0}
+			<Button variant="quiet" icon="x" onclick={() => (form = emptyFilters())}>Išvalyti</Button>
+		{/if}
 	</div>
+	{#if homeSet === false}
+		<p class="page-container pb-3 text-xs text-ink-subtle">
+			Atstumo filtras išjungtas: namų taškas nenustatytas.
+			<a href="/settings" class="text-brand-700 underline underline-offset-2">Nustatyti nustatymuose</a>
+		</p>
+	{/if}
 </section>
