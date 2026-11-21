@@ -78,3 +78,59 @@ const PROPERTY_TYPE: Record<string, string> = {
 export const propertyTypeLabel = (key: string): string => PROPERTY_TYPE[key] ?? key;
 
 export const TRIGGER: Record<string, string> = { beat: 'pagal grafiką', manual: 'rankinis' };
+
+/** Fields a spider can fail to fill, as the pipelines name them. */
+const FIELD: Record<string, string> = {
+	url: 'nuoroda',
+	source: 'šaltinis',
+	title: 'pavadinimas',
+	address: 'adresas',
+	price: 'kaina',
+	property_type: 'objekto tipas',
+	listing_type: 'skelbimo tipas',
+	permit_number: 'leidimo numeris',
+	source_url: 'šaltinio nuoroda',
+	tpdris_id: 'TPDRIS numeris'
+};
+const fieldLabel = (key: string): string => FIELD[key] ?? key;
+const withDetail = (text: string, detail: string): string => (detail ? `${text}: ${detail}` : text);
+
+/**
+ * Known drop reasons. The pipelines record English text; `prefix` is its start and `label`
+ * gets what follows it (the detail after ": ", or the bracket of a screen verdict).
+ * Sources: `DropItem(` in scrapers/realestate_spiders/pipelines.py and the screen verdicts
+ * in backend/apps/classifier/ingest.py.
+ */
+const DROP_REASONS: { prefix: string; label: (detail: string) => string }[] = [
+	{
+		prefix: 'Cannot geocode and no fallback for',
+		label: () => 'Adreso nepavyko rasti žemėlapyje, o miesto rezervinės vietos nėra'
+	},
+	{ prefix: 'Permit missing required field', label: (d) => `Statybos leidimui trūksta lauko: ${fieldLabel(d)}` },
+	{ prefix: 'Missing required field', label: (d) => `Trūksta privalomo lauko: ${fieldLabel(d)}` },
+	{ prefix: 'Not an http(s) listing URL', label: () => 'Skelbimo nuoroda netinkama (ne http ar https)' },
+	{ prefix: 'Unknown property type', label: (d) => withDetail('Nežinomas objekto tipas', d) },
+	{ prefix: 'Unknown listing type', label: (d) => withDetail('Nežinomas skelbimo tipas', d) },
+	{ prefix: 'Missing tpdris_id', label: () => 'Trūksta TPDRIS numerio' },
+	{ prefix: 'Missing title', label: () => 'Trūksta pavadinimo' },
+	{
+		prefix: 'Not a house for sale',
+		label: (d) =>
+			/jev/i.test(d)
+				? 'Ne parduodamas namas (taip nusprendė AI)'
+				: /keyword/i.test(d)
+					? 'Ne parduodamas namas (pagal raktažodžius)'
+					: 'Ne parduodamas namas'
+	}
+];
+
+/**
+ * A drop reason in Lithuanian, matched by prefix. Anything the table does not know shows as
+ * the pipeline recorded it, so a new reason is never hidden.
+ */
+export function dropReasonLabel(reason: string): string {
+	const text = reason.trim();
+	const known = DROP_REASONS.find((r) => text.startsWith(r.prefix));
+	if (!known) return text || '—';
+	return known.label(text.slice(known.prefix.length).replace(/^:\s*/, '').trim());
+}
