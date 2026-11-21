@@ -205,6 +205,19 @@ D1. Each branch is reviewed, tested (`scripts/wt.sh`), then merged into `main` o
   guess at a format.
 - **D5. RaskNT sells an API that includes aruodas: EUR 484 a month.** Out of proportion for a
   personal search. Not built, not recommended.
+- **D6. capital.lt names Claude in its robots.txt.** It disallows `ClaudeBot` and
+  `anthropic-ai` by name and allows everyone else. The plot-recon agent (T14) fetched 3 pages
+  there with a generic user agent, which the file's `*` rule allows, so no rule was broken
+  on paper. But a site that singles out Anthropic's crawlers has said what it thinks about
+  AI agents reading it, and I would rather respect that than lean on the wording.
+  *Meanwhile:* no agent of mine fetches capital.lt again. Your own Scrapy spider for capital
+  is a different thing (it is your tool, not an AI crawler) and is unchanged. *You decide:*
+  whether to keep the capital source at all.
+- **D1, update.** Plot targets now exist on the T14 branch for six sources (not merged,
+  partly tested). Once merged, land is switched on with one line in `.env`:
+  `SCAN_PROPERTY_TYPES=house,plot`. Two things T14 found on the way: pamario-nt lists no
+  Kretinga plots today, and the existing house spiders still store ads carrying a "sold"
+  badge as if they were for sale (only the new plot branch skips them).
 
 ---
 
