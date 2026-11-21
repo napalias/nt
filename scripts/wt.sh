@@ -65,13 +65,13 @@ with_pip() {
 }
 
 run_backend() {
-  docker run --rm "${cpus[@]}" "${common[@]}" \
+  docker run --rm ${cpus[@]+"${cpus[@]}"} "${common[@]}" \
     -v "$root/backend:/app" -w /app nt-backend sh -c "$(with_pip)exec \"\$@\"" sh "$@"
 }
 
 run_frontend() {
   # node_modules lives in a per-checkout volume, so installs never collide.
-  docker run --rm "${cpus[@]}" -e CI=1 \
+  docker run --rm ${cpus[@]+"${cpus[@]}"} -e CI=1 \
     -v "$root/frontend:/app" -v "nt_wt_node_modules_${slug}:/app/node_modules" -w /app node:20-alpine \
     sh -c 'corepack enable >/dev/null 2>&1 && pnpm install --frozen-lockfile --silent && exec "$@"' sh "$@"
 }
@@ -83,7 +83,7 @@ case "$suite" in
     ;;
   scrapers)
     [ $# -gt 0 ] || set -- python -m unittest discover -s tests
-    docker run --rm "${cpus[@]}" "${common[@]}" -e PYTHONPATH=/backend \
+    docker run --rm ${cpus[@]+"${cpus[@]}"} "${common[@]}" -e PYTHONPATH=/backend \
       -v "$root/scrapers:/app" -v "$root/backend:/backend" -w /app nt-scraper_worker \
       sh -c "$(with_pip)exec \"\$@\"" sh "$@"
     ;;
@@ -107,11 +107,11 @@ print(json.dumps(api.get_openapi_schema()))
     docker exec re_postgres psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='${db}'" \
       | grep -q 1 || docker exec re_postgres psql -U postgres -qc "CREATE DATABASE ${db}"
     docker rm -f "nt-wt-${host}-backend" "nt-wt-${host}-frontend" >/dev/null 2>&1 || true
-    docker run -d --rm --name "nt-wt-${host}-backend" "${cpus[@]}" "${common[@]}" \
+    docker run -d --rm --name "nt-wt-${host}-backend" ${cpus[@]+"${cpus[@]}"} "${common[@]}" \
       -v "$root/backend:/app" -w /app nt-backend \
       sh -c "$(with_pip)python manage.py migrate --noinput && exec python manage.py runserver 0.0.0.0:8000" \
       >/dev/null
-    docker run -d --rm --name "nt-wt-${host}-frontend" "${cpus[@]}" --network "$network" \
+    docker run -d --rm --name "nt-wt-${host}-frontend" ${cpus[@]+"${cpus[@]}"} --network "$network" \
       -e "API_PROXY_TARGET=http://nt-wt-${host}-backend:8000" \
       -v "$root/frontend:/app" -v "nt_wt_node_modules_${slug}:/app/node_modules" -w /app node:20-alpine \
       sh -c 'corepack enable >/dev/null 2>&1 && pnpm install --frozen-lockfile --silent && exec pnpm dev --host 0.0.0.0' \
@@ -136,7 +136,7 @@ print(json.dumps(api.get_openapi_schema()))
     ;;
   shot)
     mkdir -p "$root/.shots"
-    docker run --rm "${cpus[@]}" --network "container:nt-wt-${host}-frontend" \
+    docker run --rm ${cpus[@]+"${cpus[@]}"} --network "container:nt-wt-${host}-frontend" \
       -v "$root:/work" -w /work nt-scraper_worker python scripts/wt_shot.py "$@"
     ;;
   logs)
