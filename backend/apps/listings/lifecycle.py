@@ -39,9 +39,24 @@ Cases considered:
   other args than the registry's (a different region) counts nothing either.
 - A run retried after a failure: the failed attempt is not ok and counts nothing; the retry is
   judged on its own. Sightings the failed attempt made are real sightings.
-- A registry edit that narrows the search area: ads outside the new area stop being seen. If
-  they are more than the guard's share, every scan trips the guard (a warning each time) until
-  the owner switches them off by hand; if fewer, they go inactive "not_seen" after N scans.
+- A registry edit that narrows the search area (or old rows from a wider early search): ads
+  outside the area are never seen again. If they are more than the guard's share, every scan
+  of that scope trips the guard until the owner switches them off; if fewer, they go inactive
+  "not_seen" after N scans.
+
+A tripped guard is never silent. It opens (or refreshes) the source's one open `mass_miss`
+item in the needs-attention queue (apps/listings/attention.py), which tells the owner once,
+with the numbers and the run, and whose steps say: check the scan still finds ads; if it does
+and the unseen ads are just old ones, switch them off with
+`python manage.py retire_listings --source <source> --not-seen-since <date>` (inactive
+"manual", never deleted; a later sighting switches an ad back on); then press resolve, which
+queues a new scan. The item closes by itself (resolved, with a note, no scan queued) after a
+normally applied scan, but only once every property type that could still be tripping has
+passed the guard since the item was last refreshed: each type the source scans on schedule
+(SCAN_PROPERTY_TYPES), the type of the scan that last tripped, and the closing run's own. A
+scan that reached the guard and closed after that refresh passed it, since a trip would have
+refreshed the item again. A type whose scans never qualify keeps the item open for the owner
+to resolve. The queue is told outside the counting transaction and never raises.
 
 Idempotent per run, without a marker column: a miss is counted only while the ad's
 `missed_scans` is below Q, the number of qualifying runs of its scope (ok, complete, saved
@@ -68,7 +83,8 @@ from django.db.models import Count, F, IntegerField, Max, OuterRef, QuerySet, Su
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from apps.listings.models import Listing, ScrapeRun
+from apps.listings import attention
+from apps.listings.models import AttentionItem, Listing, ScrapeRun
 from apps.listings.sources import Kind, Source, get_source
 
 logger = logging.getLogger(__name__)
@@ -99,6 +115,19 @@ def apply_scan_result(run: ScrapeRun, present_urls: Collection[str] = ()) -> dic
     dropped items): ads with one of these as `source_url` are not missed.
     """
     threshold, max_share, min_count = _config()
+    run, result = _count_misses(run, present_urls, threshold, max_share, min_count)
+    _report_to_attention(run, result, max_share)
+    return result
+
+
+def _count_misses(
+    run: ScrapeRun,
+    present_urls: Collection[str],
+    threshold: int,
+    max_share: float,
+    min_count: int,
+) -> tuple[ScrapeRun, dict]:
+    """The step itself, in one transaction. Returns the freshly read run and the result."""
     with transaction.atomic():
         # Locked, so one run is never applied twice at once; read fresh, so the checks below
         # judge the same row the qualifying-run count reads.
@@ -107,7 +136,7 @@ def apply_scan_result(run: ScrapeRun, present_urls: Collection[str] = ()) -> dic
         if skipped is not None:
             outcome, detail = skipped
             logger.info("Lifecycle: run %s counts no misses (%s: %s)", run.pk, outcome, detail)
-            return _result(run, outcome, detail)
+            return run, _result(run, outcome, detail)
 
         active = Listing.objects.filter(
             source=run.spider, property_type=run.property_type, is_active=True
@@ -125,7 +154,7 @@ def apply_scan_result(run: ScrapeRun, present_urls: Collection[str] = ()) -> dic
                 f"than {max_share:.0%}: taken for a broken scan, nothing counted"
             )
             logger.warning("Lifecycle: run %s of %s: %s", run.pk, run.spider, detail)
-            return _result(run, Outcome.MASS_MISS, detail, active_count, unseen_count)
+            return run, _result(run, Outcome.MASS_MISS, detail, active_count, unseen_count)
 
         counted = unseen.filter(missed_scans__lt=_qualifying_runs_since_sighting(run)).update(
             missed_scans=F("missed_scans") + 1
@@ -146,7 +175,86 @@ def apply_scan_result(run: ScrapeRun, present_urls: Collection[str] = ()) -> dic
         unseen_count,
         detail,
     )
-    return _result(run, Outcome.APPLIED, detail, active_count, unseen_count, counted, deactivated)
+    return run, _result(
+        run, Outcome.APPLIED, detail, active_count, unseen_count, counted, deactivated
+    )
+
+
+def _report_to_attention(run: ScrapeRun, result: dict, max_share: float) -> None:
+    """Tell the needs-attention queue: a tripped guard opens (or refreshes) the source's
+    mass_miss item, a normally applied scan may close it. Never raises: the queue is how the
+    owner hears about the guard, never a reason to fail the step or the crawl close. In a
+    savepoint, so a database error here cannot poison a caller's transaction either."""
+    try:
+        with transaction.atomic():
+            if result["reason"] == Outcome.MASS_MISS:
+                attention.open_for_mass_miss(run, result["active"], result["unseen"], max_share)
+            elif result["applied"]:
+                _clear_mass_miss_item(run)
+    except Exception:
+        logger.warning(
+            "Lifecycle: run %s: the needs-attention queue was not updated", run.pk, exc_info=True
+        )
+
+
+def _clear_mass_miss_item(run: ScrapeRun) -> None:
+    """Close the source's open mass_miss item by itself once no property type of the source
+    can still be tripping the guard (the rule in the module docstring). Queues no scan."""
+    item = (
+        AttentionItem.objects.select_related("scrape_run")
+        .filter(spider=run.spider, kind=AttentionItem.Kind.MASS_MISS)
+        .filter(status=AttentionItem.Status.OPEN)
+        .first()
+    )
+    if item is None:
+        return
+    waiting = [
+        property_type
+        for property_type in _types_to_clear(run, item)
+        if not _passed_guard_since(run.spider, property_type, item.last_seen_at)
+    ]
+    if waiting:
+        logger.info(
+            "Lifecycle: run %s: attention item %s stays open until a scan of %s passes the guard",
+            run.pk,
+            item.pk,
+            ", ".join(waiting),
+        )
+        return
+    attention.clear(
+        item,
+        f"Užsidarė savaime: nuskaitymas #{run.pk} vėl rado skelbimus įprastai. "
+        "Naujas nuskaitymas nepaleistas.",
+    )
+    logger.info("Lifecycle: run %s closed attention item %s by itself", run.pk, item.pk)
+
+
+def _types_to_clear(run: ScrapeRun, item: AttentionItem) -> list[str]:
+    """Property types that must each pass the guard after the item's last refresh: every
+    type the source scans on schedule, the type of the scan that last tripped, and this run's."""
+    types = {
+        target.property_type
+        for target in get_source(run.spider).active_targets(settings.SCAN_PROPERTY_TYPES)
+    }
+    types.add(run.property_type)
+    tripped = item.scrape_run
+    if tripped is not None and tripped.spider == run.spider:
+        types.add(tripped.property_type)
+    return sorted(t for t in types if t)
+
+
+def _passed_guard_since(spider: str, property_type: str, since: datetime) -> bool:
+    """Did a scan of this scope that reached the guard close after `since`? One that tripped
+    would have refreshed the item past its own close, so such a scan passed it."""
+    runs = ScrapeRun.objects.filter(
+        spider=spider,
+        property_type=property_type,
+        status=ScrapeRun.Status.OK,
+        walk_complete=True,
+        items_saved__gte=1,
+        finished_at__gt=since,
+    ).order_by("-finished_at")
+    return any(_skip_reason(candidate) is None for candidate in runs)
 
 
 def _config() -> tuple[int, float, int]:

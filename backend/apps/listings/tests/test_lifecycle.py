@@ -25,6 +25,15 @@ T0 = timezone.now() - timedelta(days=30)
 NOT_SEEN = Listing.InactiveReason.NOT_SEEN
 
 
+@pytest.fixture(autouse=True)
+def no_telegram(settings):
+    """A tripped guard tells the owner through apps.listings.channels: e-mail goes to Django's
+    locmem outbox in tests, and Telegram is never configured, so nothing reaches the real bot
+    even when the container's .env holds its token."""
+    settings.TELEGRAM_BOT_TOKEN = ""
+    settings.TELEGRAM_CHAT_ID = ""
+
+
 def _day(n: float) -> datetime:
     return T0 + timedelta(days=n)
 
