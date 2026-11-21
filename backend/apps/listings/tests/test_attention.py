@@ -362,3 +362,20 @@ class TestApi:
 
     def test_old_banner_feed_still_answers(self):
         assert self.client.get("/api/scrapes/attention").status_code == 200
+
+
+class TestOnlyRegistrySources:
+    """A crawl of a made-up spider (a test, a typo) must leave no trace in the queue."""
+
+    def test_an_unknown_source_opens_no_item_and_sends_nothing(self, mailoutbox) -> None:
+        with pytest.raises(ValueError, match="Unknown source"):
+            attention.open_for_block("default", "captcha", "https://example.test/", None)
+
+        assert AttentionItem.objects.count() == 0
+        assert mailoutbox == []
+
+    def test_an_unknown_source_gets_no_session_state(self) -> None:
+        with pytest.raises(ValueError, match="Unknown source"):
+            attention.record_session_status("session-probe", SourceState.Session.OK)
+
+        assert not SourceState.objects.filter(spider="session-probe").exists()

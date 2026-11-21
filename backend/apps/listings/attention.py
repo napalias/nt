@@ -158,6 +158,9 @@ def open_item(
     message, run). Returns (item, created). The owner is told once per item."""
     if kind not in AttentionItem.Kind.values:
         raise ValueError(f"Unknown attention kind {kind!r}; use {AttentionItem.Kind.values}")
+    # Only a registry source can need the owner: a test spider or a mistyped name must never
+    # put an item in the queue or send a message. Raises ValueError for an unknown name.
+    get_source(spider)
     now = timezone.now()
     fields = {"url": _clip(url), "message": message, "last_seen_at": now}
     if run is not None:
@@ -275,6 +278,7 @@ def record_session_status(spider: str, status: str) -> None:
     """Write SourceState.session_status (T9 owns this field; T7's health.py does not)."""
     if status not in SourceState.Session.values:
         raise ValueError(f"Unknown session status {status!r}; use {SourceState.Session.values}")
+    get_source(spider)  # ValueError for a name that is not in the registry: no stray state row
     SourceState.objects.update_or_create(
         spider=spider,
         defaults={"session_status": status, "session_checked_at": timezone.now()},

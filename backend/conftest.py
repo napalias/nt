@@ -30,3 +30,12 @@ def no_live_jev(monkeypatch, settings):
 def notify_recipient(settings):
     """Digest emails need a recipient. Tests use a placeholder, never a real address."""
     settings.NOTIFY_EMAIL = "digest@example.test"
+
+
+@pytest.fixture(autouse=True)
+def no_live_telegram(settings):
+    """Tests never message the owner: the containers' .env may carry a real bot token, and the
+    digest, the scan-problem notifier and the needs-attention queue all send through Telegram
+    when one is set. A test of the Telegram path sets fake values and mocks the request."""
+    settings.TELEGRAM_BOT_TOKEN = ""
+    settings.TELEGRAM_CHAT_ID = ""
