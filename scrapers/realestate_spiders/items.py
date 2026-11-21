@@ -28,6 +28,8 @@ class ListingItem(scrapy.Item):
     # exact / street / city, set by GeocodePipeline (city = a settlement or city-centre fallback)
     location_precision = scrapy.Field()
     cadastral_number = scrapy.Field()
+    # "settlement|street|number", set by NormalizePipeline (apps/listings/normalize.address_key)
+    address_key = scrapy.Field()
 
     # Classification
     property_type = scrapy.Field()

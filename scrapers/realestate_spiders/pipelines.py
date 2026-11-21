@@ -6,6 +6,7 @@ import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import django_setup
 
@@ -13,13 +14,13 @@ django_setup.setup()
 
 from apps.classifier import ingest  # noqa: E402
 from apps.geo.geocoder import GeocoderUnavailable, geocode, precision_from_nominatim  # noqa: E402, F401
-from apps.listings.scrape_runs import SCREENED_STAT  # noqa: E402
+from apps.listings import normalize, store  # noqa: E402
+from apps.listings.scrape_runs import RUN_ID_SETTING, SCREENED_STAT  # noqa: E402
 from apps.listings.scrub import scrub_raw_data, scrub_text  # noqa: E402
 from apps.listings.sources import get_source  # noqa: E402
 from django.conf import settings  # noqa: E402
 from django.contrib.gis.geos import Point  # noqa: E402
 from django.db import connections  # noqa: E402
-from django.utils import timezone  # noqa: E402
 from scrapy import Spider  # noqa: E402
 from scrapy.exceptions import DropItem  # noqa: E402
 
@@ -34,11 +35,6 @@ REQUIRED_FIELDS = ["url", "source", "title", "address", "property_type", "listin
 def _count_write(spider: Spider, created: bool) -> None:
     """New vs updated counts for the run record (ScrapeRunRecorder reads these stats)."""
     spider.crawler.stats.inc_value("nt/items_new" if created else "nt/items_updated")
-
-
-def _count_unchanged(spider: Spider) -> None:
-    """Items whose content hash matched the stored row, so nothing was rewritten."""
-    spider.crawler.stats.inc_value("nt/items_unchanged")
 
 
 class ScrubPipeline:
@@ -94,8 +90,35 @@ class JevScreenPipeline:
             return False
 
 
+def _rejected(spider: Spider, field: str, count: int = 1) -> None:
+    """Count a value normalize.py could not use (stat nt/normalize/<field>_rejected). The ad
+    is kept with the field blank; only an unknown property or listing type drops it."""
+    crawler = getattr(spider, "crawler", None)
+    if crawler is not None and count:
+        crawler.stats.inc_value(f"nt/normalize/{field}_rejected", count)
+
+
+def _present(value: object) -> bool:
+    """A value the spider actually gave (0 counts: it is a value, if a bad one)."""
+    return value is not None and value != "" and value != []
+
+
+def _as_float(value: Decimal | None) -> float | None:
+    """Numbers travel in the item as floats (the item contract the spiders' tests and the
+    later pipelines read); the store turns them back into 2-place Decimals."""
+    return float(value) if value is not None else None
+
+
+def _hash_value(value: object) -> str:
+    """One spelling per value for the content hash: 120000, 120000.0 and "120000.00" agree."""
+    if isinstance(value, float | int | Decimal) and not isinstance(value, bool):
+        return format(Decimal(str(value)).normalize(), "f")
+    return str(value if value is not None else "")
+
+
 class ValidatePipeline:
-    """Drop items missing required fields. Only processes ListingItem."""
+    """Drop items missing required fields or without a usable URL. Only processes
+    ListingItem."""
 
     def process_item(self, item: ListingItem, spider: Spider) -> ListingItem:
         if not isinstance(item, ListingItem):
@@ -103,93 +126,137 @@ class ValidatePipeline:
         for field in REQUIRED_FIELDS:
             if not item.get(field):
                 raise DropItem(f"Missing required field: {field}")
+        if not normalize.is_http_url(item["url"]):
+            raise DropItem("Not an http(s) listing URL")
         return item
 
 
 class NormalizePipeline:
-    """Clean and normalize field values, compute content_hash. Only processes ListingItem."""
+    """Put every ad into the one schema (apps/listings/normalize.py) and compute
+    `_content_hash`. Only processes ListingItem.
+
+    Prices, areas and plot sizes become numbers (plots in ares), rooms and years whole
+    numbers, the currency an ISO code, the property and listing type Listing choices, photos
+    absolute unique URLs, the URL canonical (no fragment, no tracking parameters), the source
+    id stable, and `address_key` is added. A value that cannot be used becomes None and is
+    counted in `nt/normalize/<field>_rejected`; an ad whose property or listing type is not
+    known is dropped. Coordinates outside Lithuania are removed so the geocoder runs.
+
+    The content hash covers what a reader sees and what the store compares: source, URL,
+    types, price, currency, area, plot, rooms, title, address, description. Not photos (CDN
+    URLs churn) and not coordinates (the geocoder's answer may vary)."""
+
+    # (item field, parser, rejected-stat name)
+    NUMBERS = (
+        ("price", normalize.parse_price, "price"),
+        ("area_sqm", normalize.parse_area_sqm, "area_sqm"),
+        ("plot_area_ares", normalize.parse_plot_ares, "plot_area_ares"),
+    )
+    WHOLE_NUMBERS = (
+        ("rooms", normalize.parse_rooms, "rooms"),
+        ("floor", normalize.parse_floor, "floor"),
+        ("total_floors", normalize.parse_floor, "total_floors"),
+        ("year_built", normalize.parse_year, "year_built"),
+    )
+    HASHED = (
+        "source",
+        "url",
+        "property_type",
+        "listing_type",
+        "price",
+        "currency",
+        "area_sqm",
+        "plot_area_ares",
+        "rooms",
+        "title",
+        "address",
+        "description",
+    )
 
     def process_item(self, item: ListingItem, spider: Spider) -> ListingItem:
         if not isinstance(item, ListingItem):
             return item
-        if item.get("title"):
-            item["title"] = item["title"].strip()
+        self._types(item, spider)
+        for field in ("title", "description", "address", "city", "municipality", "district"):
+            if isinstance(item.get(field), str):
+                item[field] = item[field].strip()
 
-        if item.get("description"):
-            item["description"] = item["description"].strip()
+        for field, parse, stat in self.NUMBERS:
+            if field in item:
+                raw = item[field]
+                value = parse(raw)
+                if value is None and _present(raw):
+                    _rejected(spider, stat)
+                item[field] = _as_float(value)
+        for field, parse, stat in self.WHOLE_NUMBERS:
+            if field in item:
+                raw = item[field]
+                value = parse(raw)
+                if value is None and _present(raw):
+                    _rejected(spider, stat)
+                item[field] = value
 
-        if item.get("price"):
-            item["price"] = self._parse_number(item["price"])
-        if item.get("area_sqm"):
-            item["area_sqm"] = self._parse_number(item["area_sqm"])
-        if item.get("plot_area_ares"):
-            item["plot_area_ares"] = self._parse_number(item["plot_area_ares"])
-        if item.get("rooms"):
-            item["rooms"] = self._parse_int(item["rooms"])
-        if item.get("floor"):
-            item["floor"] = self._parse_int(item["floor"])
-        if item.get("total_floors"):
-            item["total_floors"] = self._parse_int(item["total_floors"])
-        if item.get("year_built"):
-            item["year_built"] = self._parse_int(item["year_built"])
+        currency = normalize.normalize_currency(item.get("currency"))
+        if currency is None:
+            _rejected(spider, "currency")
+        item["currency"] = currency or normalize.DEFAULT_CURRENCY
 
-        if item.get("address"):
-            item["address"] = item["address"].strip()
-        if item.get("city"):
-            item["city"] = item["city"].strip()
-
-        if not item.get("currency"):
-            item["currency"] = "EUR"
+        item["url"] = normalize.canonical_url(item["url"])
+        item["source_id"] = normalize.stable_source_id(
+            item["source"], item["url"], item.get("source_id")
+        )
+        self._photos(item, spider)
+        self._coordinates(item, spider)
+        item["address_key"] = normalize.address_key(item.get("address"), item.get("city"))
 
         if not item.get("scraped_at"):
             item["scraped_at"] = datetime.now(UTC).isoformat()
-
-        if not item.get("source_id"):
-            item["source_id"] = self._extract_source_id(item["url"])
-
         item["_content_hash"] = self._compute_hash(item)
-
         return item
 
-    def _parse_number(self, value) -> float | None:
-        if isinstance(value, (int, float)):
-            return float(value)
-        if isinstance(value, str):
-            cleaned = re.sub(r"[^\d.,]", "", value)
-            cleaned = cleaned.replace(",", ".")
-            try:
-                return float(cleaned)
-            except ValueError:
-                return None
-        return None
+    @staticmethod
+    def _types(item: ListingItem, spider: Spider) -> None:
+        raw = item.get("property_type")
+        kind = normalize.normalize_property_type(raw)
+        if kind is None:
+            _rejected(spider, "property_type")
+            raise DropItem(f"Unknown property type: {raw}")
+        item["property_type"] = kind
+        raw = item.get("listing_type")
+        listing_type = normalize.normalize_listing_type(raw)
+        if listing_type is None:
+            _rejected(spider, "listing_type")
+            raise DropItem(f"Unknown listing type: {raw}")
+        item["listing_type"] = listing_type
 
-    def _parse_int(self, value) -> int | None:
-        if isinstance(value, int):
-            return value
-        if isinstance(value, (float, str)):
-            try:
-                return int(float(str(value).replace(",", ".")))
-            except (ValueError, TypeError):
-                return None
-        return None
+    @staticmethod
+    def _photos(item: ListingItem, spider: Spider) -> None:
+        raw = item.get("photo_urls")
+        if raw is None:
+            item["photo_urls"] = []
+            return
+        listed = [raw] if isinstance(raw, str) else list(raw)
+        bad = sum(1 for u in listed if _present(u) and normalize.photo_url(u, item["url"]) is None)
+        _rejected(spider, "photo_urls", bad)
+        item["photo_urls"] = normalize.clean_photos(listed, base_url=item["url"])
 
-    def _extract_source_id(self, url: str) -> str:
-        match = re.search(r"-(\d+)\.html", url)
-        if match:
-            return match.group(1)
-        return hashlib.md5(url.encode()).hexdigest()[:16]
+    @staticmethod
+    def _coordinates(item: ListingItem, spider: Spider) -> None:
+        lat, lon = item.get("latitude"), item.get("longitude")
+        if not _present(lat) and not _present(lon):
+            return
+        point = normalize.lt_coordinates(lat, lon)
+        if point is None:
+            # Not a place in Lithuania: forget it, and the precision the spider gave it, so
+            # GeocodePipeline looks the address up instead.
+            _rejected(spider, "coordinates")
+            for field in ("latitude", "longitude", "location_precision"):
+                item.pop(field, None)
+            return
+        item["latitude"], item["longitude"] = point
 
     def _compute_hash(self, item: ListingItem) -> str:
-        parts = [
-            str(item.get("source", "")),
-            str(item.get("url", "")),
-            str(item.get("price", "")),
-            str(item.get("area_sqm", "")),
-            str(item.get("rooms", "")),
-            str(item.get("title", "")),
-            str(item.get("address", "")),
-            str(item.get("description", "")),
-        ]
+        parts = [_hash_value(item.get(field)) for field in self.HASHED]
         return hashlib.sha256("|".join(parts).encode()).hexdigest()
 
 
@@ -345,107 +412,75 @@ class GeocodePipeline:
 
 
 class DjangoWritePipeline:
-    """Upsert scraped listings into the Django Listing model. Only processes ListingItem."""
+    """Save scraped listings through apps/listings/store.save_scraped (upsert, sighting,
+    price history). This class only turns the item into Listing field names and counts the
+    outcome for the run record. Only processes ListingItem."""
 
-    def _num(self, val, type_fn=float):
-        if val is None or val == "":
-            return None
-        try:
-            return type_fn(val)
-        except (ValueError, TypeError):
-            return None
+    OUTCOME_STATS = {
+        "created": "nt/items_new",
+        "updated": "nt/items_updated",
+        "unchanged": "nt/items_unchanged",
+    }
 
-    def _int(self, val):
-        return self._num(val, int)
+    def __init__(self, run_id: int | None = None) -> None:
+        self.run_id = run_id
+
+    @classmethod
+    def from_crawler(cls, crawler) -> DjangoWritePipeline:
+        """The ScrapeRun this crawl fills in (set by run_spider); hand-started crawls have
+        none, and their price changes are saved without a run."""
+        return cls(run_id=crawler.settings.getint(RUN_ID_SETTING, 0) or None)
 
     def process_item(self, item: ListingItem, spider: Spider) -> ListingItem:
         if not isinstance(item, ListingItem):
             return item
-        from apps.listings.models import Listing
+        listing, outcome = store.save_scraped(self.fields(item), run_id=self.run_id)
+        spider.crawler.stats.inc_value(self.OUTCOME_STATS[outcome])
+        log = logger.debug if outcome == "unchanged" else logger.info
+        log("%s listing %s: %s", outcome.capitalize(), listing.pk, listing.title[:60])
+        return item
+
+    @staticmethod
+    def fields(item: ListingItem) -> dict:
+        """The item as Listing column values, cut to their column sizes."""
 
         def s(val, maxlen=None):
             v = str(val or "").strip()
             return v[:maxlen] if maxlen else v
 
-        source = s(item["source"], 32)
-        source_id = s(item["source_id"], 64)
-        content_hash = s(item.get("_content_hash"), 64)
-        raw_description = item.get("description") or ""
-
-        existing = Listing.objects.filter(source=source, source_id=source_id).first()
-
-        # Same content hash as the stored, active row: nothing to rewrite. Only record that
-        # the listing is still on the portal.
-        if existing is not None and existing.is_active and existing.content_hash == content_hash:
-            Listing.objects.filter(pk=existing.pk).update(
-                scraped_at=datetime.fromisoformat(item["scraped_at"]),
-                last_seen_at=timezone.now(),
-                is_active=True,
-            )
-            _count_unchanged(spider)
-            logger.debug("Unchanged listing %s", existing.pk)
-            return item
-
-        defaults = {
+        return {
+            "source": s(item["source"], 32),
+            "source_id": s(item["source_id"], 64),
             "source_url": item["url"][:500],
-            "content_hash": content_hash,
+            "content_hash": s(item.get("_content_hash"), 64),
             "title": s(item.get("title"), 500),
-            "description_raw": raw_description,
-            "property_type": s(item.get("property_type", "house"), 16),
-            "listing_type": s(item.get("listing_type", "sale"), 8),
-            "price": self._num(item.get("price")),
-            "currency": s(item.get("currency", "EUR"), 3),
-            "area_sqm": self._num(item.get("area_sqm")),
-            "plot_area_ares": self._num(item.get("plot_area_ares")),
-            "rooms": self._int(item.get("rooms")),
-            "floor": self._int(item.get("floor")),
-            "total_floors": self._int(item.get("total_floors")),
-            "year_built": self._int(item.get("year_built")),
+            "description_raw": item.get("description") or "",
+            "property_type": s(item["property_type"], 16),
+            "listing_type": s(item["listing_type"], 8),
+            "price": item.get("price"),
+            "currency": s(item.get("currency") or "EUR", 3),
+            "area_sqm": item.get("area_sqm"),
+            "plot_area_ares": item.get("plot_area_ares"),
+            "rooms": item.get("rooms"),
+            "floor": item.get("floor"),
+            "total_floors": item.get("total_floors"),
+            "year_built": item.get("year_built"),
             "building_type": s(item.get("building_type"), 16),
             "heating_type": s(item.get("heating_type"), 64),
             "energy_class": s(item.get("energy_class"), 8),
-            "is_new_construction": item.get("is_new_construction", False),
-            "address_raw": item.get("address", ""),
-            "city": item.get("city", ""),
-            "municipality": item.get("municipality", ""),
-            "district": item.get("district", ""),
-            "location": Point(
-                float(item["longitude"]),
-                float(item["latitude"]),
-                srid=4326,
-            ),
+            "is_new_construction": bool(item.get("is_new_construction", False)),
+            "address_raw": s(item.get("address"), 500),
+            "address_key": s(item.get("address_key"), 200),
+            "city": s(item.get("city"), 100),
+            "municipality": s(item.get("municipality"), 100),
+            "district": s(item.get("district"), 100),
+            "location": Point(float(item["longitude"]), float(item["latitude"]), srid=4326),
             "location_precision": s(item.get("location_precision"), 8),
-            "cadastral_number": item.get("cadastral_number", ""),
-            "photo_urls": item.get("photo_urls", []),
+            "cadastral_number": s(item.get("cadastral_number"), 64),
+            "photo_urls": list(item.get("photo_urls") or []),
             "scraped_at": datetime.fromisoformat(item["scraped_at"]),
-            # Listing.last_seen_at is not auto_now: this pipeline is what records a sighting.
-            "last_seen_at": timezone.now(),
-            "is_active": True,
             "raw_data": scrub_raw_data(dict(item.get("raw_data") or {})),
         }
-
-        # `description` is what readers see. Keep the AI-cleaned text across re-scrapes as long
-        # as the portal's text is unchanged; otherwise show the new raw text and drop the
-        # stale clean version.
-        if existing is not None and existing.description_clean:
-            clean_is_current = existing.description_raw == raw_description
-        else:
-            clean_is_current = False
-        if not clean_is_current:
-            defaults["description"] = raw_description
-            defaults["description_clean"] = ""
-
-        obj, created = Listing.objects.update_or_create(
-            source=source,
-            source_id=source_id,
-            defaults=defaults,
-        )
-
-        _count_write(spider, created)
-        action = "Created" if created else "Updated"
-        logger.info("%s listing %s: %s", action, obj.pk, obj.title[:60])
-
-        return item
 
 
 class PlanningWritePipeline:
