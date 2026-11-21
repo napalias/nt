@@ -468,3 +468,15 @@ def check_listing_validity(batch_size: int = 50) -> dict:
         "errors": counts[Listing.CheckResult.ERROR],
         "skipped_sources": skipped,
     }
+
+
+# --- T9: resume a source after the owner solved its attention item ------------------------
+
+
+@shared_task
+def resume_after_attention(item_id: int) -> dict:
+    """Queue one more scan of the source whose AttentionItem the owner just resolved, so it
+    resumes through the browser profile he solved it in (apps/listings/attention.py)."""
+    from apps.listings import attention
+
+    return attention.resume(item_id)
