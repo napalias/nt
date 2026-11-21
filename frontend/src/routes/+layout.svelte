@@ -1,9 +1,32 @@
 <script lang="ts">
 	import '../app.css';
 	import { page } from '$app/stores';
-	import { AttentionIndicator, Icon, Toaster, cx } from '$lib/ui';
+	import { onMount } from 'svelte';
+	import { getAttentionCount } from '$lib/api/scrapes';
+	import { AttentionIndicator, Icon, Toaster, attention, cx } from '$lib/ui';
 
 	let { children } = $props();
+
+	// Keep the header's needs-attention count current on every page: when the app opens, on each
+	// navigation, and once a minute. A failed read leaves the last count (the /scans page itself
+	// shows the error and a retry).
+	async function refreshAttention() {
+		try {
+			attention.count = await getAttentionCount();
+		} catch {
+			/* keep the last count */
+		}
+	}
+
+	onMount(() => {
+		const timer = setInterval(refreshAttention, 60_000);
+		return () => clearInterval(timer);
+	});
+
+	$effect(() => {
+		$page.url.pathname;
+		refreshAttention();
+	});
 
 	// /search is a full-screen map with its own controls: no app header there.
 	const isSearchPage = $derived($page.url.pathname === '/search');
@@ -12,7 +35,8 @@
 	const primary = [
 		{ href: '/listings', label: 'Skelbimai' },
 		{ href: '/map', label: 'Žemėlapis' },
-		{ href: '/filters', label: 'Filtrai' }
+		{ href: '/filters', label: 'Filtrai' },
+		{ href: '/duplicates', label: 'Dublikatai' }
 	];
 
 	// Secondary: setup and upkeep, kept quiet behind "Daugiau".
@@ -85,13 +109,17 @@
 				NT<span class="hidden sm:inline">&nbsp;Paieška</span>
 			</a>
 
-			<nav aria-label="Pagrindinė" class="flex h-full min-w-0 flex-1 items-stretch gap-0.5 sm:gap-1">
+			<!-- Four links no longer fit beside the indicator and menu on a 390 px phone: the nav scrolls sideways there. -->
+			<nav
+				aria-label="Pagrindinė"
+				class="flex h-full min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto [scrollbar-width:none] sm:gap-1 [&::-webkit-scrollbar]:hidden"
+			>
 				{#each primary as link (link.href)}
 					<a
 						href={link.href}
 						aria-current={isActive(link.href) ? 'page' : undefined}
 						class={cx(
-							'relative inline-flex items-center px-2.5 text-sm font-medium transition-colors duration-150 sm:px-3',
+							'relative inline-flex shrink-0 items-center px-2.5 text-sm font-medium transition-colors duration-150 sm:px-3',
 							isActive(link.href) ? 'text-ink' : 'text-ink-muted hover:text-ink'
 						)}
 					>
