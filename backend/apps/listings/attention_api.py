@@ -28,7 +28,8 @@ class AttentionItemOut(Schema):
     id: int
     spider: str
     source_label: str  # from the source registry
-    kind: str  # captcha | challenge | login | robots | forbidden | rate_limited | failing | other
+    # captcha | challenge | login | robots | forbidden | rate_limited | failing | mass_miss | other
+    kind: str
     kind_label: str
     status: str  # open | resolved | dismissed
     status_label: str
@@ -64,7 +65,7 @@ def _out(item: AttentionItem) -> AttentionItemOut:
         status_label=item.get_status_display(),
         url=item.url,
         message=item.message,
-        what_to_do=attention.what_to_do(item.spider, item.kind, item.url),
+        what_to_do=attention.steps_for(item),
         session_source=session,
         session_command=attention.session_command(item.spider) if usable else None,
         session_url=settings.BROWSER_SESSION_VIEW_URL if usable else None,
@@ -83,7 +84,7 @@ def list_items(request, status: str = "all"):
     """Every item (or one status), open ones first, then the most recently seen."""
     if status not in STATUS_FILTERS:
         raise HttpError(422, f"status must be one of {', '.join(STATUS_FILTERS)}")
-    qs = AttentionItem.objects.all()
+    qs = AttentionItem.objects.select_related("scrape_run")
     if status != "all":
         qs = qs.filter(status=status)
     qs = qs.annotate(
