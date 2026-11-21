@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from decimal import Decimal
 
 import pytest
@@ -680,3 +681,18 @@ class TestImportability:
         monkeypatch.setitem(sys.modules, "typesafe_sdk", None)  # `import typesafe_sdk` fails
         with pytest.raises(judge.JevUnavailableError, match="typesafe-sdk"):
             judge.SdkJevClient(api_key="k", max_retries=0)
+
+
+class TestRedaction:
+    def test_contact_details_are_removed_and_prices_kept(self) -> None:
+        text = "Skambinti +370 600 12345 arba rašyti jonas.petraitis@example.lt, kaina 85 000 €"
+
+        assert judge._redact(text) == "Skambinti [removed] arba rašyti [removed], kaina 85 000 €"
+
+    def test_a_long_unbroken_token_is_redacted_in_linear_time(self) -> None:
+        # 200 000 characters with no "@": quadratic matching would take minutes here.
+        blob = "a" * 200_000
+        started = time.perf_counter()
+
+        assert judge._redact(blob) == blob
+        assert time.perf_counter() - started < 2

@@ -117,6 +117,27 @@ ITEM_PIPELINES: dict[str, int] = {
     "realestate_spiders.pipelines.PermitWritePipeline": 800,
 }
 
+# ---------------------------------------------------------------------------
+# Browser sessions and the CAPTCHA handler (T9, docs/BROWSER_SESSIONS.md)
+# ---------------------------------------------------------------------------
+# What a crawl does at a CAPTCHA, bot check or login wall (realestate_spiders/captcha.py):
+# "human" opens a needs-attention item and stops the crawl; "noop" only records it.
+CAPTCHA_HANDLER = os.environ.get("CAPTCHA_HANDLER", "human")
+# Sources that scan through their persistent browser profile (realestate_spiders/
+# browser_session.py). Empty: none. The spider must also mix in BrowserSessionSpider.
+BROWSER_SESSION_SOURCES = [
+    s.strip() for s in os.environ.get("BROWSER_SESSION_SOURCES", "").split(",") if s.strip()
+]
+BROWSER_PROFILES_DIR = os.environ.get("BROWSER_PROFILES_DIR", "/profiles")
+# Pacing on top of the source's delay (its floor), and hard page caps.
+BROWSER_SESSION_EXTRA_WAIT_MIN_S = float(os.environ.get("BROWSER_SESSION_EXTRA_WAIT_MIN_S", "2"))
+BROWSER_SESSION_EXTRA_WAIT_MAX_S = float(os.environ.get("BROWSER_SESSION_EXTRA_WAIT_MAX_S", "8"))
+BROWSER_SESSION_MAX_PAGES = int(os.environ.get("BROWSER_SESSION_MAX_PAGES", "30"))
+BROWSER_SESSION_MAX_PAGES_PER_DAY = int(os.environ.get("BROWSER_SESSION_MAX_PAGES_PER_DAY", "60"))
+# How long a scan may hold the profile lock before the session browser may take it over.
+BROWSER_SESSION_SCAN_HOLD_S = 7200
+BROWSER_SESSION_HEADLESS = True
+
 # Record each run (pages, found, new, updated, dropped) for the frontend /scans page.
 EXTENSIONS = {
     "realestate_spiders.extensions.ScrapeRunRecorder": 500,

@@ -211,6 +211,16 @@ SCAN_CATCH_UP_SPACING_MINUTES = 10
 SCAN_DUPLICATE_WINDOW_MINUTES = 120
 
 # --- Browser sessions and the needs-attention queue (apps/listings/attention.py) ---
+# Sources that scan through a persistent browser profile. The scrapers read the same env var
+# (scrapers/realestate_spiders/settings.py). Empty: no source uses a session.
+BROWSER_SESSION_SOURCES = env.list("BROWSER_SESSION_SOURCES", default=[])
+# Where the owner sees the session browser (`pnpm session <source>`, noVNC on 127.0.0.1).
+BROWSER_SESSION_VIEW_URL = env(
+    "BROWSER_SESSION_VIEW_URL",
+    default="http://localhost:6080/vnc.html?autoconnect=1&resize=scale",
+)
+# Most items GET /api/attention/ returns.
+ATTENTION_LIST_LIMIT = 200
 
 # --- Daily digest (apps/search/digest.py, apps/listings/channels.py) ---
 # Where mail goes. The defaults are the local Mailpit container, so with them nothing leaves

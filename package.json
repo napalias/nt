@@ -8,6 +8,9 @@
     "logs": "bash scripts/stack.sh logs",
     "status": "bash scripts/stack.sh status",
     "scrape": "bash scripts/stack.sh scrape",
-    "inspect": "bash scripts/stack.sh inspect"
+    "inspect": "bash scripts/stack.sh inspect",
+    "session": "bash scripts/stack.sh session",
+    "session-status": "bash scripts/stack.sh session-status",
+    "session-release": "bash scripts/stack.sh session-release"
   }
 }

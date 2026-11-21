@@ -92,6 +92,9 @@ def _crawl(base: str, paths: str, workdir: Path) -> dict:
         "DOWNLOAD_DELAY=0",
         "-s",
         "LOG_LEVEL=WARNING",
+        # Record the block only: the human handler would open an AttentionItem in the DB.
+        "-s",
+        "CAPTCHA_HANDLER=noop",
         "-s",
         json_setting("EXTENSIONS", {"realestate_spiders.extensions.ScrapeRunRecorder": None}),
         "-s",

@@ -6,6 +6,7 @@ Run inside the scraper container (stdlib only):
 """
 
 import unittest
+from unittest import mock
 
 from apps.listings.blocks import BlockKind, stat_key
 from scrapy import Request
@@ -13,6 +14,8 @@ from scrapy.exceptions import IgnoreRequest
 from scrapy.http import HtmlResponse, Response
 from scrapy.utils.test import get_crawler
 
+from realestate_spiders import captcha
+from realestate_spiders.captcha import Outcome
 from realestate_spiders.middlewares import BlockDetectionMiddleware, classify_response
 
 URL = "https://www.aruodas.lt/namai/kretingoje/"
@@ -95,8 +98,8 @@ class ClassifyResponseTest(unittest.TestCase):
         self.assertIsNone(classify_response(404, URL, "<h1>Not found</h1>"))
 
 
-def _middleware() -> tuple[BlockDetectionMiddleware, object]:
-    crawler = get_crawler()
+def _middleware(handler: str = "noop") -> tuple[BlockDetectionMiddleware, object]:
+    crawler = get_crawler(settings_dict={"CAPTCHA_HANDLER": handler})
     crawler.stats.open_spider()
     return BlockDetectionMiddleware.from_crawler(crawler), crawler.stats
 
@@ -157,6 +160,13 @@ class BlockDetectionMiddlewareTest(unittest.TestCase):
         mw.process_exception(request, TimeoutError("slow"))
         self.assertIsNone(stats.get_value(stat_key(BlockKind.ROBOTS)))
 
+    def test_noop_handler_records_and_carries_on(self) -> None:
+        mw, stats = _middleware("noop")
+        response = _html(URL, PERIMETERX_PAGE)
+        mw.process_response(response.request, response)
+        self.assertEqual(stats.get_value("nt/captcha/captcha"), "solved")
+        self.assertIsNone(mw.process_request(Request(URL + "2/")))
+
     def test_is_enabled_after_decompression(self) -> None:
         # process_response runs from high to low order: it must sit below
         # HttpCompressionMiddleware (590) to see decoded HTML, above MetaRefreshMiddleware
@@ -167,6 +177,81 @@ class BlockDetectionMiddlewareTest(unittest.TestCase):
         order = get_project_settings().getdict("DOWNLOADER_MIDDLEWARES")
         position = order["realestate_spiders.middlewares.BlockDetectionMiddleware"]
         self.assertTrue(580 < position < 590, position)
+
+
+class CaptchaHandlerHookTest(unittest.TestCase):
+    """T9: a CAPTCHA, check or login wall goes to the handler once per crawl and kind."""
+
+    def setUp(self) -> None:
+        self.handler = mock.Mock()
+        self.handler.name = "fake"
+        self.handler.handle.return_value = Outcome.WAITING_FOR_HUMAN
+        crawler = get_crawler(settings_dict={"NT_SCRAPE_RUN_ID": 42})
+        crawler.stats.open_spider()
+        with mock.patch(
+            "realestate_spiders.middlewares.captcha.handler_from_settings",
+            return_value=self.handler,
+        ):
+            self.mw = BlockDetectionMiddleware.from_crawler(crawler)
+        self.stats = crawler.stats
+
+    def respond(self, body: str, url: str = URL, status: int = 200) -> None:
+        response = _html(url, body, status=status)
+        self.mw.process_response(response.request, response)
+
+    def test_called_once_per_kind_not_once_per_page(self) -> None:
+        self.handler.handle.return_value = Outcome.SOLVED
+        self.respond(PERIMETERX_PAGE)
+        self.respond(PERIMETERX_PAGE, URL + "2/")
+        self.respond(CLOUDFLARE_PAGE, URL + "3/")
+        kinds = [c.args[0].kind for c in self.handler.handle.call_args_list]
+        self.assertEqual(kinds, [BlockKind.CAPTCHA, BlockKind.CHALLENGE])
+        self.assertEqual(self.stats.get_value(stat_key(BlockKind.CAPTCHA)), 2)
+
+    def test_challenge_carries_source_url_kind_and_run(self) -> None:
+        self.respond(LOGIN_PAGE)
+        challenge = self.handler.handle.call_args.args[0]
+        self.assertEqual(challenge.source, "default")  # get_crawler's DefaultSpider
+        self.assertEqual(challenge.url, URL)
+        self.assertEqual(challenge.kind, BlockKind.LOGIN)
+        self.assertEqual(challenge.run_id, 42)
+
+    def test_forbidden_rate_limited_and_robots_are_not_handed_over(self) -> None:
+        self.respond("<h1>Forbidden</h1>", status=403)
+        self.respond("Too Many Requests", URL + "2/", status=429)
+        self.mw.process_exception(
+            Request(URL, meta={"is_start_request": True}), IgnoreRequest("Forbidden by robots.txt")
+        )
+        self.handler.handle.assert_not_called()
+
+    def test_waiting_for_a_human_stops_further_requests_and_marks_the_run(self) -> None:
+        self.respond(PERIMETERX_PAGE)
+        self.assertEqual(self.stats.get_value("nt/needs_human"), 1)
+        with self.assertRaises(IgnoreRequest) as ctx:
+            self.mw.process_request(Request(URL + "2/"))
+        self.assertNotIn("robots.txt", str(ctx.exception))  # not mistaken for a robots block
+        self.assertEqual(self.stats.get_value("nt/captcha/requests_skipped"), 1)
+
+    def test_give_up_stops_without_marking_a_human(self) -> None:
+        self.handler.handle.return_value = Outcome.GIVE_UP
+        self.respond(PERIMETERX_PAGE)
+        self.assertIsNone(self.stats.get_value("nt/needs_human"))
+        with self.assertRaises(IgnoreRequest):
+            self.mw.process_request(Request(URL + "2/"))
+
+    def test_a_failing_handler_never_breaks_the_crawl(self) -> None:
+        self.handler.handle.side_effect = RuntimeError("boom")
+        with self.assertLogs("realestate_spiders.middlewares", "WARNING"):
+            self.respond(PERIMETERX_PAGE)
+        self.assertEqual(self.stats.get_value("nt/captcha/captcha"), "give_up")
+
+    def test_default_handler_from_project_settings_is_human(self) -> None:
+        from scrapy.utils.project import get_project_settings
+
+        with mock.patch.dict("os.environ", {}, clear=False) as env:
+            env.pop("CAPTCHA_HANDLER", None)
+            handler = captcha.handler_from_settings(get_project_settings())
+        self.assertIsInstance(handler, captcha.HumanHandler)
 
 
 if __name__ == "__main__":
