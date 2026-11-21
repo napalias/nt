@@ -230,11 +230,17 @@
 		el.className =
 			'flex size-10 items-center justify-center rounded-full border-[3px] border-ink-muted bg-surface text-sm font-semibold tabular-nums text-ink hover:bg-gray-50';
 		el.textContent = String(count);
-		el.setAttribute(
-			'aria-label',
-			`${count} ${plural(count, 'skelbimas', 'skelbimai', 'skelbimų')}, vieta tiksliai nežinoma`
-		);
 		return el;
+	}
+
+	/**
+	 * Put an HTML element on the map. The label is set after the marker is added: MapLibre
+	 * gives every marker element its own generic aria-label, which would hide ours.
+	 */
+	function addMarker(m: MapLibreMap, el: HTMLElement, lng: number, lat: number, label: string) {
+		const marker = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(m);
+		el.setAttribute('aria-label', label);
+		return marker;
 	}
 
 	/** Cluster bubbles for whatever is on screen now (map text would need a glyph server). */
@@ -250,12 +256,12 @@
 			const count = Number(feature.properties?.point_count);
 			const [lng, lat] = (feature.geometry as GeoJSON.Point).coordinates;
 			const el = clusterButton(count);
-			el.setAttribute(
-				'aria-label',
-				`${count} ${plural(count, 'skelbimas', 'skelbimai', 'skelbimų')}, priartinti`
-			);
-			el.addEventListener('click', () => void expandCluster(id, [lng, lat]));
-			clusterMarkers.set(id, new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(m));
+			el.addEventListener('click', (event) => {
+				event.stopPropagation(); // else the map sees an empty-map click and closes the card
+				void expandCluster(id, [lng, lat]);
+			});
+			const label = `${count} ${plural(count, 'skelbimas', 'skelbimai', 'skelbimų')}, priartinti`;
+			clusterMarkers.set(id, addMarker(m, el, lng, lat, label));
 		}
 		for (const [id, marker] of clusterMarkers) {
 			if (!seen.has(id)) {
@@ -323,8 +329,13 @@
 			.filter((g) => g.ids.length > 1)
 			.map((g) => {
 				const el = groupButton(g.ids.length);
-				el.addEventListener('click', () => onpick(g.ids));
-				return new maplibregl.Marker({ element: el }).setLngLat([g.lng, g.lat]).addTo(m);
+				el.addEventListener('click', (event) => {
+					event.stopPropagation();
+					onpick(g.ids);
+				});
+				const n = g.ids.length;
+				const label = `${n} ${plural(n, 'skelbimas', 'skelbimai', 'skelbimų')}, vieta tiksliai nežinoma`;
+				return addMarker(m, el, g.lng, g.lat, label);
 			});
 	});
 
@@ -361,12 +372,12 @@
 		el.className =
 			'flex size-9 items-center justify-center rounded-full border-2 border-white shadow-raised';
 		el.style.background = HOME_COLOUR;
+		const homeLabel = home.label ? `Namų taškas: ${home.label}` : 'Namų taškas';
 		el.setAttribute('role', 'img');
-		el.setAttribute('aria-label', home.label ? `Namai: ${home.label}` : 'Namų taškas');
-		el.title = home.label ? `Namai: ${home.label}` : 'Namų taškas';
+		el.title = homeLabel;
 		el.innerHTML =
 			'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#ffffff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>';
-		homeMarker = new maplibregl.Marker({ element: el }).setLngLat([home.lng, home.lat]).addTo(m);
+		homeMarker = addMarker(m, el, home.lng, home.lat, homeLabel);
 	});
 
 	// --- Popups and clicks ------------------------------------------------------------------

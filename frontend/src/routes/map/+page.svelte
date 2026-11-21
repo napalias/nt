@@ -320,7 +320,7 @@
 			class="order-3 flex min-w-0 basis-full items-center gap-2 overflow-x-auto sm:order-2 sm:basis-auto"
 		>
 			<Select
-				class="w-44 shrink-0"
+				class="w-36 shrink-0 sm:w-44"
 				aria-label="Išsaugotas filtras"
 				placeholder="Visi skelbimai"
 				options={savedOptions}
@@ -329,7 +329,7 @@
 					setParam('saved', (event.currentTarget as HTMLSelectElement).value || null)}
 			/>
 			<Select
-				class="w-40 shrink-0"
+				class="w-32 shrink-0 sm:w-40"
 				aria-label="Turto tipas"
 				placeholder="Visi tipai"
 				options={TYPE_OPTIONS}
@@ -441,7 +441,7 @@
 
 		{#if hasSelection}
 			<div
-				class="absolute inset-x-0 bottom-0 z-20 flex max-h-[55%] flex-col sm:inset-x-auto sm:bottom-auto sm:left-3 sm:top-3 sm:max-h-[calc(100%-1.5rem)] sm:w-[22rem]"
+				class="absolute inset-x-0 bottom-0 z-20 flex max-h-[55%] flex-col pb-[env(safe-area-inset-bottom)] sm:pb-0 sm:inset-x-auto sm:bottom-auto sm:left-3 sm:top-3 sm:max-h-[calc(100%-1.5rem)] sm:w-[22rem]"
 			>
 				<ListingSheet
 					ids={picked}

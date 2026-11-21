@@ -102,8 +102,22 @@
 				? [propertyTypeLabel(point.property_type)]
 				: []
 	);
-	const place = $derived(
-		detail ? [detail.address_raw, detail.city].filter(Boolean).join(', ') || detail.municipality : ''
+	// The raw address usually already names the town: add the city only when it does not.
+	const place = $derived.by(() => {
+		if (!detail) return '';
+		const { address_raw: address, city, municipality } = detail;
+		const parts = [address];
+		if (city && !address.toLowerCase().includes(city.toLowerCase())) parts.push(city);
+		return parts.filter(Boolean).join(', ') || city || municipality;
+	});
+
+	const placeLine = $derived(
+		[
+			place,
+			detail?.home_distance_m != null ? `${formatDistance(detail.home_distance_m)} nuo namų` : ''
+		]
+			.filter(Boolean)
+			.join(' · ')
 	);
 
 	// --- Actions ----------------------------------------------------------------------------
@@ -152,7 +166,13 @@
 					</p>
 				{/if}
 			</div>
-			<Button variant="quiet" icon="x" onclick={onclose} aria-label="Uždaryti"></Button>
+			<Button
+				variant="quiet"
+				icon="x"
+				class="-mr-2 -mt-2 shrink-0"
+				onclick={onclose}
+				aria-label="Uždaryti"
+			></Button>
 		</div>
 		<ul class="divide-y divide-line overflow-y-auto">
 			{#each ids as id (id)}
@@ -215,7 +235,13 @@
 							{point?.title ?? detail?.title ?? 'Skelbimas'}
 						</h2>
 						{#if !grouped}
-							<Button variant="quiet" icon="x" onclick={onclose} aria-label="Uždaryti"></Button>
+							<Button
+				variant="quiet"
+				icon="x"
+				class="-mr-2 -mt-2 shrink-0"
+				onclick={onclose}
+				aria-label="Uždaryti"
+			></Button>
 						{/if}
 					</div>
 					<p class="mt-1 text-lg font-semibold tabular-nums text-ink">
@@ -224,12 +250,8 @@
 					{#if facts.length}
 						<p class="mt-0.5 text-sm text-ink-muted">{facts.join(' · ')}</p>
 					{/if}
-					{#if place}
-						<p class="mt-0.5 text-sm text-ink-muted">
-							{place}{#if detail?.home_distance_m != null}
-								<span class="text-ink-subtle"> · {formatDistance(detail.home_distance_m)} nuo namų</span>
-							{/if}
-						</p>
+					{#if placeLine}
+						<p class="mt-0.5 text-sm text-ink-muted">{placeLine}</p>
 					{/if}
 				</div>
 			</div>

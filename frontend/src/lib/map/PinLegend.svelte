@@ -53,7 +53,7 @@
 					aria-hidden="true"
 					class="inline-block size-3.5 shrink-0 rounded-full border-[3px] border-ink-muted bg-surface"
 				></span>
-				Tiksli vieta nežinoma (miesto centras)
+				Tiksli vieta nežinoma
 			</li>
 			<li class="flex items-center gap-2.5">
 				<span
