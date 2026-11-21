@@ -8,6 +8,7 @@ from apps.classifier.api import router as classifier_router
 from apps.developers.api import router as developers_router
 from apps.listings.api import router as scrapes_router
 from apps.listings.attention_api import router as attention_router
+from apps.listings.system_api import router as system_router
 from apps.permits.api import router as permits_router
 from apps.personal.api import router as personal_router
 from apps.personal.feed import router as feed_router
@@ -29,6 +30,7 @@ api.add_router("/layers/", cadastre_router)
 api.add_router("/permits/", permits_router)
 api.add_router("/planning/", planning_router)
 api.add_router("/scrapes/", scrapes_router)
+api.add_router("/system/", system_router)
 
 
 def healthcheck(request) -> JsonResponse:

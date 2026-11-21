@@ -11,6 +11,9 @@
     "inspect": "bash scripts/stack.sh inspect",
     "session": "bash scripts/stack.sh session",
     "session-status": "bash scripts/stack.sh session-status",
-    "session-release": "bash scripts/stack.sh session-release"
+    "session-release": "bash scripts/stack.sh session-release",
+    "disk": "bash scripts/stack.sh disk",
+    "backup": "bash scripts/stack.sh backup",
+    "restore-check": "bash scripts/stack.sh restore-check"
   }
 }

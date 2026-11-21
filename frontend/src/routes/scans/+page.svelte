@@ -17,6 +17,7 @@
 	import { Badge, Button, Card, ErrorNotice, PageHeader, Skeleton, attention } from '$lib/ui';
 	import AttentionSection from '$lib/scans/AttentionSection.svelte';
 	import ClosedItems from '$lib/scans/ClosedItems.svelte';
+	import DiskNotice from '$lib/scans/DiskNotice.svelte';
 	import HealthSection from '$lib/scans/HealthSection.svelte';
 	import HistorySection from '$lib/scans/HistorySection.svelte';
 	import { Loader } from '$lib/scans/loader.svelte';
@@ -165,6 +166,9 @@
 </PageHeader>
 
 <div class="page-container flex flex-col gap-8 pb-12">
+	<!-- Shows only when Docker's disk is nearly full: a full disk stops the database. -->
+	<DiskNotice />
+
 	<!-- 1. Needs attention: only when there is something. -->
 	{#if items.error !== undefined || problems.error !== undefined || attentionRows > 0}
 		<section aria-labelledby="attention-title">
