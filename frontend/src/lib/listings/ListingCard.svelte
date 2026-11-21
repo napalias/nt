@@ -52,7 +52,8 @@
 		].filter(Boolean)
 	);
 
-	const place = $derived(placeLine(item.city, item.municipality));
+	// Some sources give no city: the address as the portal wrote it is the next best thing.
+	const place = $derived(placeLine(item.city, item.municipality) || item.address_raw);
 	// A city-level (or unknown) pin is the town centre: a zone drawn there would hide the whole
 	// town. The map card refuses it the same way (lib/map/ListingSheet.svelte).
 	const approximate = $derived(
@@ -139,7 +140,7 @@
 
 			<p class="mt-0.5 text-sm text-ink-muted">
 				{place}{#if approximate}{' '}<span class="text-ink-subtle">(apytikslė vieta)</span>{/if}
-				{#if item.home_distance_m !== null}
+				{#if item.home_distance_m !== null && !(approximate && item.home_distance_m < 1000)}
 					<span class="text-ink-subtle"> · {approximate ? 'apie ' : ''}{formatDistance(item.home_distance_m)} nuo namų</span>
 				{/if}
 			</p>
@@ -221,8 +222,7 @@
 			</div>
 			{#if approximate}
 				<p class="text-xs text-ink-subtle">
-					Vieta tik miesto lygio, todėl zonos čia žymėti negalima. Nemėgstamas vietas galima pridėti
-					skiltyje „Nemėgstamos vietos“.
+					Vieta apytikslė, todėl zonos čia žymėti negalima.
 				</p>
 			{/if}
 		</div>

@@ -114,7 +114,7 @@
 	const placeLine = $derived(
 		[
 			place,
-			detail?.home_distance_m != null
+			detail?.home_distance_m != null && !(approximate && detail.home_distance_m < 1000)
 				? `${approximate ? 'apie ' : ''}${formatDistance(detail.home_distance_m)} nuo namų`
 				: ''
 		]
