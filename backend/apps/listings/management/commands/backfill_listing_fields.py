@@ -1,6 +1,6 @@
-"""Fill in what rows scraped before the normalisation run lack: the address key, and the first
-entry of the price history. Safe to run any number of times; it never deletes and never
-rewrites a value that is already there.
+"""Fill in what rows scraped before the normalisation run lack: the address key, the city (from
+the address, when the source gave none), and the first entry of the price history. Safe to run
+any number of times; it never deletes and never rewrites a value that is already there.
 
     python manage.py backfill_listing_fields
     python manage.py backfill_listing_fields --dry-run
@@ -12,15 +12,16 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from apps.listings.models import Listing, PriceChange
-from apps.listings.normalize import address_key
+from apps.listings.normalize import address_key, settlement_name
 
 BATCH = 500
 
 
 class Command(BaseCommand):
     help = (
-        "Fill blank Listing.address_key and give every priced listing without price history "
-        "its first PriceChange. Idempotent, no deletes."
+        "Fill blank Listing.address_key, fill a blank city from the address when the "
+        "settlement is certain, and give every priced listing without price history its "
+        "first PriceChange. Idempotent, no deletes."
     )
 
     def add_arguments(self, parser) -> None:
@@ -30,12 +31,47 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options) -> None:
         dry_run: bool = options["dry_run"]
+        # Keys before cities: a key is computed from the source's own city, as the scrape
+        # pipeline does, never from a city this command filled in.
         keys = self._address_keys(dry_run)
+        cities = self._cities(dry_run)
         prices = self._first_prices(dry_run)
         verb = "Would fill" if dry_run else "Filled"
         self.stdout.write(f"{verb} address_key on {keys} listings.")
+        self.stdout.write(f"{verb} city on {cities} listings.")
         verb = "Would create" if dry_run else "Created"
         self.stdout.write(f"{verb} {prices} first price-history rows.")
+
+    def _cities(self, dry_run: bool) -> int:
+        """A blank city gets the settlement the address names, when that is certain
+        (normalize.settlement_name). A city already there is never rewritten; an address that
+        names no certain settlement leaves the city blank, so a second run changes nothing."""
+        found: dict[int, str] = {}
+        rows = Listing.objects.filter(city="").values_list("pk", "address_raw")
+        for pk, address in rows.iterator(chunk_size=BATCH):
+            name = settlement_name(address)
+            if name:
+                found[pk] = name
+        if dry_run:
+            return len(found)
+        filled = 0
+        pks = list(found)
+        for start in range(0, len(pks), BATCH):
+            filled += self._save_cities(found, pks[start : start + BATCH])
+        return filled
+
+    @staticmethod
+    def _save_cities(found: dict[int, str], pks: list[int]) -> int:
+        """Lock the rows and look again: a scrape may have written a city since the read.
+        save(update_fields=["city"]) writes the city and the search text folded from it
+        (Listing.save) and lets the keyword score follow (apps/personal/signals.py)."""
+        filled = 0
+        with transaction.atomic():
+            for row in Listing.objects.select_for_update().filter(pk__in=pks, city=""):
+                row.city = found[row.pk]
+                row.save(update_fields=["city"])
+                filled += 1
+        return filled
 
     def _address_keys(self, dry_run: bool) -> int:
         """Every blank address_key gets computed; "||" (nothing known) is a computed value
