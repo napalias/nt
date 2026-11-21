@@ -440,7 +440,13 @@ def nightly_db_backup() -> dict:
             return {"status": "error", "message": result.stderr[-500:]}
 
         size_mb = round(filepath.stat().st_size / (1024 * 1024), 2)
-        logger.info("Database backup completed: %s (%.2f MB)", filename, size_mb)
+        logger.info(
+            "Database backup completed: %s (%.2f MB). Practise a restore with: "
+            "pnpm restore-check backend/backups/%s",
+            filename,
+            size_mb,
+            filename,
+        )
 
         # Rotate: keep last 7 backups
         backups = sorted(BACKUP_DIR.glob("realestate_*.sql.gz"))
