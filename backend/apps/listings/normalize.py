@@ -423,9 +423,7 @@ _LAND_PURPOSE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("other", re.compile(r"\bdaugiaaukst")),
     (
         "house_plot",
-        re.compile(
-            r"\bnam(?:u|o) vald|\bnam(?:u|o) statyb|\bgyvenam|\bvienbuc|\bdvibuc|\bkotedz"
-        ),
+        re.compile(r"\bnam(?:u|o) vald|\bnam(?:u|o) statyb|\bgyvenam|\bvienbuc|\bdvibuc|\bkotedz"),
     ),
     (
         "agricultural",
