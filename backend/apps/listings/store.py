@@ -11,6 +11,10 @@ Rules:
   (a price appearing or disappearing counts). The old price is never overwritten silently.
 - Only the scraped columns are written (SCRAPED_FIELDS). The owner's marks, keyword scores,
   validity-check results and anything else on the row are left alone.
+- An ad the portal marks sold is never a for-sale sighting (switch_off_sold): a held, active
+  row is switched off at once, reason "stale" ("Nebegalioja"), and nothing else on it changes;
+  an ad not held creates nothing. Offered for sale again later, its next sighting through
+  save_scraped makes it active, like any ad that comes back.
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ from apps.listings.normalize import legacy_source_id
 logger = logging.getLogger(__name__)
 
 Outcome = Literal["created", "updated", "unchanged"]
+SoldOutcome = Literal["switched_off", "already_inactive", "not_held"]
 
 # What a scrape may write. `description_raw` is the scrubbed portal text; `description` and
 # `description_clean` are derived from it here.
@@ -219,3 +224,37 @@ def save_scraped(fields: Mapping[str, Any], *, run_id: int | None) -> tuple[List
         if old_price != data["price"]:
             _record_price(row, old_price, data["price"], now, run_id)
         return row, "updated"
+
+
+def switch_off_sold(
+    *, source: str, source_id: str, source_url: str
+) -> tuple[Listing | None, SoldOutcome]:
+    """Record that the portal now marks this ad sold, and say what happened.
+
+    "switched_off": the held row was active; it is now inactive, reason "stale", with
+    `inactive_since` set. Only those three columns are written, by `update()`: no signal runs,
+    `last_seen_at` keeps the last for-sale sighting, and the price history, the owner's marks
+    and notes are not touched. "already_inactive": the row was off already (for this or any
+    other reason, the owner's "manual" included) and stays exactly as it is. "not_held": no
+    row; nothing is created. The row is found as save_scraped finds it (an id-less ad's old
+    URL digest included). Raises ValueError for a blank part of the identity."""
+    identity = {"source": source, "source_id": source_id, "source_url": source_url}
+    blank = [name for name, value in identity.items() if not value]
+    if blank:
+        raise ValueError(f"switch_off_sold is missing: {blank}")
+
+    with transaction.atomic():
+        row = _existing(identity)
+        if row is None:
+            return None, "not_held"
+        if not row.is_active:
+            return row, "already_inactive"
+        changes = {
+            "is_active": False,
+            "inactive_since": timezone.now(),
+            "inactive_reason": Listing.InactiveReason.STALE,
+        }
+        Listing.objects.filter(pk=row.pk).update(**changes)
+        for name, value in changes.items():
+            setattr(row, name, value)
+        return row, "switched_off"
