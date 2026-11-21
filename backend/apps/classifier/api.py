@@ -2,11 +2,14 @@ from __future__ import annotations
 
 from typing import Literal
 
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
+from kombu.exceptions import OperationalError as KombuOperationalError
 from ninja import Router, Schema
 
-from apps.classifier.dedup import run_dedup
+from apps.classifier.dedup import ManualConflict, record_manual_verdict, remove_from_cluster
 from apps.classifier.models import (
+    DedupPair,
     LearnedPreference,
     ListingCluster,
     ListingEvaluation,
@@ -19,6 +22,7 @@ from apps.classifier.services import (
     process_feedback,
 )
 from apps.classifier.services import cleanup_batch as _cleanup_batch
+from apps.classifier.tasks import cluster_listings
 from apps.listings.models import Listing
 
 router = Router(tags=["classifier"])
@@ -193,41 +197,209 @@ def cleanup_many(request):
     }
 
 
+# --- Duplicates: clusters, pair verdicts (apps/classifier/dedup.py) ---
+
+
+class ListingBriefOut(Schema):
+    id: int
+    title: str
+    source: str
+    source_url: str
+    price: float | None
+    area_sqm: float | None
+    plot_area_ares: float | None
+    rooms: int | None
+    address_raw: str
+    city: str
+    is_active: bool
+
+
+class ClusterMemberOut(ListingBriefOut):
+    is_canonical: bool
+
+
 class ClusterOut(Schema):
     id: int
-    listing_ids: list[int]
-    listing_titles: list[str]
-    sources: list[str]
+    # "fuzzy" (automatic comparison), "ai" or "manual": how its strongest match was decided.
+    method: str
     confidence: float
     reasoning: str
+    # fuzzy.PairScore.as_dict(): score, verdict, vetoes, evidence, per-signal breakdown.
+    signals: dict
     canonical_id: int | None
+    listing_ids: list[int]
+    members: list[ClusterMemberOut]
+    created_at: str
+    updated_at: str
 
 
-@router.post("/dedup", response=list[ClusterOut])
+class DedupRunOut(Schema):
+    queued: bool
+    task_id: str
+
+
+class DedupPairOut(Schema):
+    id: int
+    listing_a: ListingBriefOut
+    listing_b: ListingBriefOut
+    decision: str
+    decided_by: str
+    score: float | None
+    signals: dict
+    updated_at: str
+
+
+class VerdictIn(Schema):
+    listing_a: int
+    # With "different", this listing is the one taken out of a shared cluster.
+    listing_b: int
+    decision: Literal["same", "different"]
+
+
+class VerdictOut(Schema):
+    pair: DedupPairOut
+    cluster: ClusterOut | None
+
+
+class RemoveMemberIn(Schema):
+    listing_id: int
+
+
+class ErrorOut(Schema):
+    detail: str
+
+
+@router.post("/dedup", response={202: DedupRunOut, 503: ErrorOut})
 def run_dedup_endpoint(request):
-    """Run AI-powered cross-portal duplicate detection."""
-    clusters = run_dedup()
-    return [_cluster_to_out(c) for c in clusters]
+    """Queue a dedup run now (the nightly task). Results appear in /clusters and
+    /dedup/pairs when the worker is done."""
+    try:
+        result = cluster_listings.delay()
+    except KombuOperationalError:
+        return 503, {"detail": "Užduočių eilė nepasiekiama, bandykite vėliau."}
+    return 202, {"queued": True, "task_id": str(result.id)}
 
 
 @router.get("/clusters", response=list[ClusterOut])
-def list_clusters(request, limit: int = 100):
-    """List detected duplicate clusters."""
-    limit = min(limit, MAX_LIMIT)
-    qs = ListingCluster.objects.prefetch_related("listings")[:limit]
-    return [_cluster_to_out(c) for c in qs]
+def list_clusters(request, limit: int = 100, offset: int = 0, min_members: int = 2):
+    """Clusters with their members, newest change first. A cluster left with fewer than
+    `min_members` after a manual split is hidden by default."""
+    limit = min(max(limit, 1), MAX_LIMIT)
+    qs = (
+        ListingCluster.objects.annotate(member_count=Count("listings"))
+        .filter(member_count__gte=max(min_members, 0))
+        .prefetch_related("listings")
+        .order_by("-updated_at", "-pk")
+    )
+    return [_cluster_to_out(c) for c in qs[max(offset, 0) : max(offset, 0) + limit]]
+
+
+@router.get("/clusters/{cluster_id}", response=ClusterOut)
+def get_cluster(request, cluster_id: int):
+    return _cluster_to_out(get_object_or_404(ListingCluster, pk=cluster_id))
+
+
+@router.post("/clusters/{cluster_id}/remove", response={200: ClusterOut, 422: ErrorOut})
+def remove_cluster_member(request, cluster_id: int, body: RemoveMemberIn):
+    """Take one ad out of a cluster: it is recorded as a different property from every other
+    member (a manual verdict), so no later run puts it back. Nothing is deleted."""
+    cluster = get_object_or_404(ListingCluster, pk=cluster_id)
+    listing = get_object_or_404(Listing, pk=body.listing_id)
+    try:
+        cluster = remove_from_cluster(cluster, listing)
+    except ValueError:
+        return 422, {"detail": "Šio skelbimo šioje grupėje nėra."}
+    return 200, _cluster_to_out(cluster)
+
+
+@router.get("/dedup/pairs", response=list[DedupPairOut])
+def list_dedup_pairs(
+    request,
+    decision: Literal["same", "different", "unsure"] | None = None,
+    decided_by: Literal["fuzzy", "ai", "manual"] | None = None,
+    listing_id: int | None = None,
+    limit: int = 100,
+    offset: int = 0,
+):
+    """Pair verdicts, newest first: the audit trail. `decision=unsure` lists the pairs waiting
+    for the AI judge or for the owner."""
+    limit = min(max(limit, 1), MAX_LIMIT)
+    qs = DedupPair.objects.select_related("listing_a", "listing_b").order_by("-updated_at", "-pk")
+    if decision:
+        qs = qs.filter(decision=decision)
+    if decided_by:
+        qs = qs.filter(decided_by=decided_by)
+    if listing_id is not None:
+        qs = qs.filter(Q(listing_a_id=listing_id) | Q(listing_b_id=listing_id))
+    return [_pair_to_out(p) for p in qs[max(offset, 0) : max(offset, 0) + limit]]
+
+
+@router.post("/dedup/verdict", response={200: VerdictOut, 409: ErrorOut, 422: ErrorOut})
+def submit_dedup_verdict(request, body: VerdictIn):
+    """The owner's verdict on two ads. "same" merges their clusters; "different" takes
+    `listing_b` out of the cluster they share and keeps them apart for good. 409 when "same"
+    would join two ads already marked different."""
+    if body.listing_a == body.listing_b:
+        return 422, {"detail": "Pasirinkite du skirtingus skelbimus."}
+    listing_a = get_object_or_404(Listing, pk=body.listing_a)
+    listing_b = get_object_or_404(Listing, pk=body.listing_b)
+    try:
+        pair, cluster = record_manual_verdict(listing_a, listing_b, body.decision)
+    except ManualConflict as exc:
+        return 409, {"detail": str(exc)}
+    pair = DedupPair.objects.select_related("listing_a", "listing_b").get(pk=pair.pk)
+    return 200, {
+        "pair": _pair_to_out(pair),
+        "cluster": _cluster_to_out(cluster) if cluster is not None else None,
+    }
+
+
+def _number(value) -> float | None:
+    return float(value) if value is not None else None
+
+
+def _brief(listing: Listing) -> dict:
+    return {
+        "id": listing.id,
+        "title": listing.title,
+        "source": listing.source,
+        "source_url": listing.source_url,
+        "price": _number(listing.price),
+        "area_sqm": _number(listing.area_sqm),
+        "plot_area_ares": _number(listing.plot_area_ares),
+        "rooms": listing.rooms,
+        "address_raw": listing.address_raw,
+        "city": listing.city,
+        "is_active": listing.is_active,
+    }
 
 
 def _cluster_to_out(c: ListingCluster) -> dict:
-    listings = list(c.listings.all())
+    listings = sorted(c.listings.all(), key=lambda lst: lst.pk)
     return {
         "id": c.id,
-        "listing_ids": [lst.id for lst in listings],
-        "listing_titles": [lst.title for lst in listings],
-        "sources": [lst.source for lst in listings],
+        "method": c.method,
         "confidence": c.confidence,
         "reasoning": c.reasoning,
+        "signals": c.signals if isinstance(c.signals, dict) else {},
         "canonical_id": c.canonical_id,
+        "listing_ids": [lst.id for lst in listings],
+        "members": [{**_brief(lst), "is_canonical": lst.id == c.canonical_id} for lst in listings],
+        "created_at": c.created_at.isoformat(),
+        "updated_at": c.updated_at.isoformat(),
+    }
+
+
+def _pair_to_out(p: DedupPair) -> dict:
+    return {
+        "id": p.id,
+        "listing_a": _brief(p.listing_a),
+        "listing_b": _brief(p.listing_b),
+        "decision": p.decision,
+        "decided_by": p.decided_by,
+        "score": p.score,
+        "signals": p.signals if isinstance(p.signals, dict) else {},
+        "updated_at": p.updated_at.isoformat(),
     }
 
 

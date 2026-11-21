@@ -205,6 +205,19 @@ D1. Each branch is reviewed, tested (`scripts/wt.sh`), then merged into `main` o
   guess at a format.
 - **D5. RaskNT sells an API that includes aruodas: EUR 484 a month.** Out of proportion for a
   personal search. Not built, not recommended.
+- **D6. capital.lt names Claude in its robots.txt.** It disallows `ClaudeBot` and
+  `anthropic-ai` by name and allows everyone else. The plot-recon agent (T14) fetched 3 pages
+  there with a generic user agent, which the file's `*` rule allows, so no rule was broken
+  on paper. But a site that singles out Anthropic's crawlers has said what it thinks about
+  AI agents reading it, and I would rather respect that than lean on the wording.
+  *Meanwhile:* no agent of mine fetches capital.lt again. Your own Scrapy spider for capital
+  is a different thing (it is your tool, not an AI crawler) and is unchanged. *You decide:*
+  whether to keep the capital source at all.
+- **D1, update.** Plot targets now exist on the T14 branch for six sources (not merged,
+  partly tested). Once merged, land is switched on with one line in `.env`:
+  `SCAN_PROPERTY_TYPES=house,plot`. Two things T14 found on the way: pamario-nt lists no
+  Kretinga plots today, and the existing house spiders still store ads carrying a "sold"
+  badge as if they were for sale (only the new plot branch skips them).
 
 ---
 
@@ -270,3 +283,101 @@ plus upkeep (5 is a lot). Realistic is how sure I am it would work as described.
 | 10 | **Always-on mini server.** Move the stack from the laptop to a small box at home (an old Mac mini or a €100 mini PC). | 5 | 2 | 5 | Not futuristic, just necessary: a daily scan cannot depend on a laptop being awake. Without it, every "new ads" feature is late by however long the lid was closed. |
 
 If I had to pick three for you: 10, 1 and 9, in that order.
+
+---
+
+## 7. Where the run stopped (21 Nov, 00:55) and how to resume
+
+**The run is not finished.** It was paused on purpose, at a safe point, for three reasons that
+arrived together: you asked for one agent at a time, the battery fell below your 40% line
+(no new agents), and Docker's engine stopped answering (Docker Desktop is open, `docker info`
+hangs), so no test can run. Nothing was lost: every agent's work is in a commit on its own
+branch, `main` is at its last fully tested commit, and your real database was never touched
+(no migration has been applied to it; the backup from the start is in `backups/`).
+
+**Final stop, 01:25.** After the first pause you allowed one agent to work, so the four
+screens were written one after another with Docker still down (rows U1 to U4 below: written,
+never run). You then asked for a full stop. At that moment every branch and `main` had no
+uncommitted change. Nothing is running. The table below is the state to resume from.
+
+### State of every task
+
+| Task | Items | State | Branch (`worktree-agent-…`) | What is left |
+|---|---|---|---|---|
+| T0 baseline, T1 schema | — | **Merged, tested** | — | — |
+| T8 channels research | 17, 20 | **Merged** | — | Your decisions D3 to D5 |
+| U0 design foundation | 6–15 base | **Merged**, type-check and build pass | — | Dialogs, toasts and menus were never clicked |
+| T13 scrub speed | — | **Merged, tested** (suite: 6 min 19 s → 8 s) | — | — |
+| T2a query helpers | 2, 8, 9, 11 | **Merged, tested** | — | — |
+| T4 geocode cache | 5 | **Merged, tested** | — | Never run against the real Nominatim |
+| T2b feed and personal API | 2, 3, 4, 6–12 (API) | **Merged, tested** (1,161 tests) | — | Only test data, never real data |
+| T3 normalise + price history | 1, 3 | Finished by the agent, **not merged** | `a71f12ee2af9c8b11` | My merge had one import conflict (resolved) and the backend suite passed (1,385), but the scraper suite showed 4 errors I could not read before Docker stopped. I aborted the merge. Redo it and fix those 4 |
+| T11 keyword scoring | 14 | Finished by the agent, **not merged** | `aa0d1804394fa83c0` | Merge, test. Its seed adds 20 rules to every test database: watch for tests that assume none |
+| T7 scan reliability | 16 | Finished by the agent, **not merged** | `ab56c0430381884d2` | Merge, test. Second commit is named "WIP" but is complete |
+| T10 daily digest | 15 | Finished by the agent, **not merged** | `a6172d2b6623ae83e` | One confirming test run (the agent restored files after a mutation check and did not re-run), then merge |
+| T5 removed-ad detection | 4 | Code finished and tested by the agent (116 focused backend tests, 432 scraper tests), **not merged** | `a83a3aa830c76fa74` | Lint, format and the migration check never ran (Docker went down). Run them, then the full suite, review, merge |
+| T6 cross-source dedup | 2 | **Half done** | `a45b2fabe5b9f8a24` | Scoring module tested (77 tests). The matcher, photo hashing, tasks and API are written but have never been run |
+| T14 land-plot targets | (D1) | **Mostly written, partly tested** (the agent reported after the stop) | `ac7de6897f7cd7f22` | Plot targets and spider branches exist for domoplius, realu, capital, meguvosbustas, pamario-nt and alginosnt, from polite live recon (3 to 5 requests per site, no 403s). One scraper run passed (261 tests, including the new plot tests). Never run: the backend registry and ingest tests, the full scraper suite, ruff. Not written: the `SITES.md` section. Note: it changed `Source.target(None)` to return the house target when a source has several |
+| U2 locations + settings | 7, 9 | **Written, never run** (finished after the pause, with Docker down) | `aae966c11631b1a61` | Type check, build, screenshots, then fixes. The agent is least sure of the MapLibre typings in its map component. No click was ever tested |
+| U3 filters + keywords | 11, 14 | **Written, never run** (finished after the pause, with Docker down) | `a2f309d8bd63e57cd` | Type check, build, screenshots, then fixes. The keywords page was written against T11's reported API shapes with hand-written types: swap them for generated ones after T11 merges. It also adds a `TagInput` primitive and touches `lib/ui/index.ts`, `/ui`, `DESIGN.md` and `Icon.svelte`, so expect a small merge conflict |
+| U1 main list page | 2–4, 6, 8–10, 12, 14 | **Written, never run** (9 commits, 13 files; done after the pause, when you allowed one agent to work, with Docker down) | `worktree-u1-listings` (not an `agent-…` name) | Type check, build, screenshots, then fixes. The agent listed 6 places where it expects type errors. No click was ever tested |
+| U4 map page | 13 | **Written, never run** (finished after the pause, with Docker down) | `worktree-u4-map` (not an `agent-…` name) | Type check, build, screenshots, then fixes. The riskiest of the four pages: the agent could not even read the MapLibre typings (no `node_modules` on disk), so it assumed several type names and method signatures. Expect errors in `AdMap.svelte` first |
+| T9 browser sessions, attention queue, CAPTCHA interface | 18, 19, 20 | **Not built** (design settled, nothing written) | `a9732546930e73d75` | Everything. Needs T7 and T10 merged first |
+| U5 health dashboard + attention queue page | 16, 19 | **Never started** | — | Needs T7 and T9 |
+| D1 docs (README, CLAUDE.md, `.env.example`) | — | **Never started** | — | — |
+
+### Against your 20 items, honestly
+
+- **Done and on `main`:** 5 (geocode cache), 17 (research), and the write-up half of 20.
+- **API done on `main`, no screen yet:** 6, 7, 8, 9, 10, 11, 12, 13 and the read side of 2, 3, 4.
+  You cannot use any of them yet: there is no page.
+- **Built and tested on a branch, not merged:** 1, 3 (T3), 4 (T5), 14 (T11), 15 (T10),
+  16 (T7).
+- **Half built:** 2 (T6).
+- **Not built:** 18, 19, the code half of 20, and every screen.
+
+So today the app looks exactly as it did this morning, plus a new header and placeholder
+pages. The foundations are in; the visible product is not.
+
+### To resume
+
+1. Plug the laptop in.
+2. Make Docker answer: `docker info` must print a version. If it hangs, restart Docker
+   Desktop. Then `docker compose up -d postgres redis` in the repo.
+3. Tell me to continue (`c`). I will, one at a time: merge T3 (fix the 4 scraper errors),
+   T11, T7, T10, T5; regenerate the API types; then resume the paused agents one by one
+   (each keeps its notes and branch): T6, T14, U1, U2, U3, U4, T9, then U5 and the docs.
+4. Only after all of that: back up, run `migrate` on the real database, run
+   `backfill_listing_fields`, and rebuild nothing (no new dependencies were added).
+
+Two things to check while merging, because the branches were written apart:
+
+- **T5 against T7.** Removed-ad detection (T5) ignores a scan whose spider arguments differ
+  from the registry's. T7 rewrote how `run_spider` starts a crawl. If T7's runs carry any
+  extra argument, every scheduled scan is refused with reason `args_differ_from_registry`
+  and nothing ever goes inactive. Needs one test that runs both together.
+- **T5 against T3.** T5 only counts misses. Resetting the count and reactivating an ad that
+  comes back is in T3's store. Both must be merged for item 4 to be right.
+
+T5 also says honestly which sources will never get removal detection as built: aruodas, any
+source whose result pages exceed its `max_pages` cap (skelbiu and alio are the likely ones),
+and pamario-nt while it lists exactly one house. Nobody has checked the live page counts.
+
+### Model and agent per task (so far)
+
+| Task | Model | Notes |
+|---|---|---|
+| T0, T1, the frontend client module, all merges and reviews | Orchestrator (Fable 5.2) | T1 was planned for Opus; I did it myself to save battery time |
+| T2a, T2b, T3, T5, T6, T7, T9, T14 | Opus | T9 wrote nothing before the pause |
+| T4, T8, T10, T11, T13, U0, U1, U2, U3, U4 | Sonnet (UI tasks with the `impeccable` design skill) | U1 and U4 wrote nothing before the pause |
+| Haiku | — | Not used. The mechanical jobs I had planned for it (config, the client module, the log) were small enough that I did them inline |
+
+No task was redone with a stronger model: nothing reviewed so far failed review.
+
+### My honest opinion of the biggest weakness right now
+
+Unchanged from the first page of this log, and tonight proved it twice. **The app runs on a
+laptop.** It scans only when the lid is open, and tonight the whole build stalled on a
+battery and a container engine. Second: **there is still almost no data** (30 ads, 2 sources)
+and no land at all. A beautiful list of 30 houses saves you no time. Finish the list page,
+then put the stack on a small always-on box and switch plots on, before anything clever.

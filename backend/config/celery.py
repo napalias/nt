@@ -4,13 +4,19 @@ from collections.abc import Iterable
 
 from celery import Celery
 from celery.schedules import crontab
-from celery.signals import beat_init
+from celery.signals import beat_init, worker_ready
+from django.conf import settings
 
 from apps.listings.sources import RUN_SPIDER_TASK, beat_entry_name, scheduled_sources
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.dev")
 
 logger = logging.getLogger(__name__)
+
+CATCH_UP_TASK = "apps.listings.tasks.catch_up_missed_scans"
+# A worker that just started waits this long before checking for missed scans, so beat and
+# the other worker are up too.
+CATCH_UP_ON_START_DELAY_S = 60
 
 app = Celery("realestate")
 app.config_from_object("django.conf:settings", namespace="CELERY")
@@ -47,6 +53,12 @@ OTHER_ENTRIES = {
         "task": "apps.classifier.tasks.cluster_listings",
         "schedule": crontab(hour=10, minute=0),
     },
+    # Photo hashes for dedup: small batches a few times a day, ahead of the 10:00 dedup run.
+    "hash-listing-photos": {
+        "task": "apps.classifier.tasks.hash_listing_photos",
+        "schedule": crontab(hour="8,14,20", minute=20),
+        "kwargs": {"limit": 15},
+    },
     "check-listing-validity": {
         "task": "apps.listings.tasks.check_listing_validity",
         "schedule": crontab(hour=11, minute=0),
@@ -57,25 +69,39 @@ OTHER_ENTRIES = {
         "task": "apps.geo.tasks.regeocode_listings",
         "schedule": crontab(hour=11, minute=30),
     },
-    "notify-saved-searches": {
-        "task": "apps.search.tasks.notify_saved_searches",
-        "schedule": crontab(minute="*/30"),
+    # The daily digest (apps/search/digest.py) replaced the old 30-minute saved-search e-mail.
+    # The first entry fires at DIGEST_HOUR; the hourly one catches up when the laptop was
+    # asleep then. Both are safe to repeat: a channel never gets a second digest in a day.
+    "send-daily-digest": {
+        "task": "apps.search.tasks.send_daily_digest",
+        "schedule": crontab(hour=settings.DIGEST_HOUR, minute=0),
+    },
+    "send-digest-if-due": {
+        "task": "apps.search.tasks.send_digest_if_due",
+        "schedule": crontab(minute=20),
     },
     # Blocked / needs-human / failed / twice-empty scans: e-mail, once per source per 24 h.
     "notify-scrape-problems": {
         "task": "apps.listings.tasks.notify_scrape_problems",
         "schedule": crontab(minute=45),
     },
+    # Scans whose time passed while the stack was off get one late run (also on worker start).
+    "catch-up-missed-scans": {
+        "task": CATCH_UP_TASK,
+        "schedule": crontab(minute=15),
+    },
 }
 
 app.conf.beat_schedule = {**SCAN_ENTRIES, **OTHER_ENTRIES}
 
-# Tasks whose beat rows the registry owns. The two gov tasks were folded into run_spider;
-# their names stay here only so their old rows get pruned.
+# Tasks whose beat rows the registry owns. The two gov tasks were folded into run_spider and
+# notify_saved_searches was replaced by the daily digest; their names stay here only so their
+# old rows get pruned (a row for a task that no longer exists would fail on every run).
 MANAGED_SCAN_TASKS = (
     RUN_SPIDER_TASK,
     "apps.permits.tasks.run_infostatyba_spider",
     "apps.planning.tasks.scrape_tpdris",
+    "apps.search.tasks.notify_saved_searches",
 )
 
 
@@ -104,3 +130,16 @@ def _prune_on_beat_start(sender: object = None, **kwargs: object) -> None:
     except Exception:
         # Beat must keep running the backups and other jobs; say loudly what is left.
         logger.exception("Could not prune stale scan schedules; removed sources may still run")
+
+
+@worker_ready.connect
+def _catch_up_on_worker_start(sender: object = None, **kwargs: object) -> None:
+    """The laptop was off: queue the check for scans whose time passed meanwhile.
+
+    Both workers send it; the check locks each source's state, so the second finds the runs
+    the first queued and adds none."""
+    try:
+        app.send_task(CATCH_UP_TASK, countdown=CATCH_UP_ON_START_DELAY_S)
+    except Exception:
+        # The worker must still start; the hourly beat entry runs the check later.
+        logger.exception("Could not queue the missed-scan check on worker start")

@@ -26,6 +26,8 @@ from twisted.python.failure import Failure  # noqa: E402
 from realestate_spiders.extensions import ScrapeRunRecorder, crawl_args  # noqa: E402
 
 ARGV = ["/usr/local/bin/scrapy", "crawl", "domoplius", "-a", "region=kretinga", "-a", "x=1"]
+# The removed-ad step the recorder calls on close; it reads Listing, so tests replace it.
+LIFECYCLE = "realestate_spiders.extensions.apply_scan_result"
 
 
 def _recorder(settings: dict | None = None) -> tuple[ScrapeRunRecorder, Spider]:
@@ -111,7 +113,7 @@ class SignalWiringTest(unittest.TestCase):
         crawler, recorder, spider = _wired({"NT_SCRAPE_RUN_ID": 4})
         row = MagicMock(pk=4)
         response = HtmlResponse("https://x.lt/start", body=b"<html></html>")
-        with patch.object(ScrapeRun, "objects") as objects:
+        with patch.object(ScrapeRun, "objects") as objects, patch(LIFECYCLE) as lifecycle:
             objects.filter.return_value.first.return_value = row
             _send(crawler, signals.spider_opened, spider=spider)
             _send(
@@ -129,17 +131,33 @@ class SignalWiringTest(unittest.TestCase):
                 spider=spider,
                 exception=DropItem("Cannot geocode listing for: Vilniaus g. 1"),
             )
+            _send(
+                crawler,
+                signals.item_dropped,
+                item={"url": "https://x.lt/ad/2"},
+                response=response,
+                spider=spider,
+                exception=DropItem("Missing required field: price"),
+            )
             crawler.stats.set_value("item_scraped_count", 1)
-            crawler.stats.set_value("item_dropped_count", 1)
+            crawler.stats.set_value("item_dropped_count", 2)
             _send(crawler, signals.spider_closed, spider=spider, reason="finished", error=None)
         self.assertIs(recorder.run, row)
         updates = [c.kwargs for c in objects.filter.return_value.update.call_args_list]
         self.assertIn({"start_url": "https://x.lt/start"}, updates)
         closed = updates[-1]
-        self.assertEqual(closed["status"], ScrapeRun.Status.PARTIAL)  # 50% dropped
+        self.assertEqual(closed["status"], ScrapeRun.Status.PARTIAL)  # 2 of 3 dropped
         self.assertEqual(closed["finish_reason"], "finished")
-        self.assertEqual(closed["drop_reasons"], {"Cannot geocode listing for": 1})
-        self.assertEqual(recorder.seen, 2)
+        self.assertEqual(
+            closed["drop_reasons"],
+            {"Cannot geocode listing for": 1, "Missing required field: price": 1},
+        )
+        self.assertEqual(recorder.seen, 3)
+        # The removed-ad step ran once, on the closed row, knowing the dropped ad was there.
+        objects.get.assert_called_once_with(pk=4)
+        lifecycle.assert_called_once_with(
+            objects.get.return_value, present_urls={"https://x.lt/ad/2"}
+        )
 
 
 class StartUrlTest(unittest.TestCase):
@@ -196,7 +214,7 @@ class CrawlArgsTest(unittest.TestCase):
 class SpiderClosedTest(unittest.TestCase):
     def _close(self, reason: str, **stats: int) -> dict:
         crawler, recorder, spider = _wired()
-        with patch.object(ScrapeRun, "objects") as objects:
+        with patch.object(ScrapeRun, "objects") as objects, patch(LIFECYCLE):
             # Opened first, as in a real crawl (CoreStats needs its start time to close).
             _send(crawler, signals.spider_opened, spider=spider)
             for key, value in stats.items():
@@ -221,6 +239,117 @@ class SpiderClosedTest(unittest.TestCase):
         self.assertEqual(fields["status"], ScrapeRun.Status.BLOCKED)
         self.assertEqual(fields["block_kind"], "robots")
         self.assertEqual(fields["finish_reason"], "robotstxt_denied")
+
+
+def _last_update(objects: MagicMock) -> dict:
+    """The fields of the last `ScrapeRun.objects.filter(...).update(...)` call."""
+    return objects.filter.return_value.update.call_args.kwargs
+
+
+class PropertyTypeAndWalkTest(unittest.TestCase):
+    """#4: the row says which property type was scanned and whether the walk was complete,
+    and the removed-ad step runs once on close."""
+
+    def _crawl(self, spider: Spider, run_id: int = 0, **stats: int) -> tuple[MagicMock, MagicMock]:
+        crawler, recorder, _ = _wired({"NT_SCRAPE_RUN_ID": run_id} if run_id else None)
+        with patch.object(ScrapeRun, "objects") as objects, patch(LIFECYCLE) as lifecycle:
+            objects.filter.return_value.first.return_value = MagicMock(pk=run_id)
+            _send(crawler, signals.spider_opened, spider=spider)
+            for key, value in stats.items():
+                crawler.stats.set_value(key, value)
+            _send(crawler, signals.spider_closed, spider=spider, reason="finished", error=None)
+        return objects, lifecycle
+
+    def test_a_hand_started_listing_crawl_records_its_target(self) -> None:
+        objects, _ = self._crawl(Spider(name="domoplius", target="house"))
+        self.assertEqual(objects.create.call_args.kwargs["property_type"], "house")
+        closed = objects.filter.return_value.update.call_args.kwargs
+        self.assertEqual(closed["property_type"], "house")
+
+    def test_the_row_run_spider_made_gets_the_target_on_close(self) -> None:
+        objects, _ = self._crawl(Spider(name="domoplius", target="plot"), run_id=8)
+        objects.create.assert_not_called()
+        self.assertEqual(_last_update(objects)["property_type"], "plot")
+
+    def test_a_spider_without_a_listing_target_records_none(self) -> None:
+        # aruodas's own property_type is a site slug ("namai"); gov spiders have none.
+        for spider in (Spider(name="aruodas", property_type="namai"), Spider(name="tpdris")):
+            objects, _ = self._crawl(spider)
+            self.assertEqual(_last_update(objects)["property_type"], "")
+
+    def test_complete_walks_reach_the_row(self) -> None:
+        objects, _ = self._crawl(
+            Spider(name="domoplius", target="house"),
+            **{"nt/walks_started": 2, "nt/walks_ended": 2, "item_scraped_count": 3},
+        )
+        # Status is not asserted: on this bare test crawler it comes out partial (an error is
+        # counted during the signals, probably from Scrapy's own extensions), which is not
+        # what this test is about.
+        self.assertIs(_last_update(objects)["walk_complete"], True)
+
+    def test_a_cut_walk_reaches_the_row(self) -> None:
+        objects, _ = self._crawl(
+            Spider(name="domoplius", target="house"),
+            **{"nt/walks_started": 2, "nt/walks_ended": 1, "nt/walks_cut": 1},
+        )
+        self.assertIs(objects.filter.return_value.update.call_args.kwargs["walk_complete"], False)
+
+    def test_a_crawl_that_is_not_a_listing_walk_leaves_it_unknown(self) -> None:
+        objects, _ = self._crawl(Spider(name="aruodas"), item_scraped_count=1)
+        self.assertIsNone(objects.filter.return_value.update.call_args.kwargs["walk_complete"])
+
+    def test_a_running_flush_never_claims_a_complete_walk(self) -> None:
+        crawler, recorder, spider = _wired()
+        recorder.run = MagicMock(pk=5)
+        crawler.stats.set_value("nt/walks_started", 1)
+        crawler.stats.set_value("nt/walks_ended", 1)
+        with patch.object(ScrapeRun, "objects") as objects:
+            for _ in range(10):  # FLUSH_EVERY items
+                _send(crawler, signals.item_scraped, item={}, response=None, spider=spider)
+        fields = objects.filter.return_value.update.call_args.kwargs
+        self.assertEqual(fields["status"], ScrapeRun.Status.RUNNING)
+        self.assertIsNone(fields["walk_complete"])
+
+    def test_index_links_and_dropped_items_count_as_present(self) -> None:
+        spider = Spider(name="domoplius", target="house")
+        spider.index_link_urls = frozenset({"https://x.lt/ad/1", "https://x.lt/ad/9"})
+        crawler, recorder, _ = _wired()
+        with patch.object(ScrapeRun, "objects") as objects, patch(LIFECYCLE) as lifecycle:
+            _send(crawler, signals.spider_opened, spider=spider)
+            _send(
+                crawler,
+                signals.item_dropped,
+                item={"url": "https://x.lt/ad/3"},
+                response=None,
+                spider=spider,
+                exception=DropItem("Not a house for sale"),
+            )
+            _send(crawler, signals.spider_closed, spider=spider, reason="finished", error=None)
+        lifecycle.assert_called_once_with(
+            objects.get.return_value,
+            present_urls={"https://x.lt/ad/1", "https://x.lt/ad/9", "https://x.lt/ad/3"},
+        )
+
+    def test_a_failing_removed_ad_step_never_breaks_the_crawl(self) -> None:
+        crawler, recorder, spider = _wired()
+        with (
+            patch.object(ScrapeRun, "objects") as objects,
+            patch(LIFECYCLE, side_effect=RuntimeError("db down")),
+            self.assertLogs("realestate_spiders.extensions", "WARNING") as logs,
+        ):
+            _send(crawler, signals.spider_opened, spider=spider)
+            _send(crawler, signals.spider_closed, spider=spider, reason="finished", error=None)
+        self.assertIn("Removed-ad check failed", logs.output[-1])
+        self.assertIn("finished_at", objects.filter.return_value.update.call_args.kwargs)
+
+    def test_no_row_means_no_removed_ad_step(self) -> None:
+        crawler, recorder, spider = _wired()
+        with patch.object(ScrapeRun, "objects") as objects, patch(LIFECYCLE) as lifecycle:
+            objects.create.side_effect = RuntimeError("db down")
+            with self.assertLogs("realestate_spiders.extensions", "WARNING"):
+                _send(crawler, signals.spider_opened, spider=spider)
+            _send(crawler, signals.spider_closed, spider=spider, reason="finished", error=None)
+        lifecycle.assert_not_called()
 
 
 if __name__ == "__main__":

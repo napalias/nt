@@ -161,3 +161,31 @@ the spider reads only that block's `Vietove` tag.
 | ntseptynetas | listing unverified, plain, 10 s | no listing page exists on the public site |
 | alginosnt | plain | confirmed; cards use onclick, Kretinga via `search=` |
 | kretingosskelbimai | plain, mixed ads | confirmed |
+
+## Land plots (T14, 2026-11-21)
+
+Scope: **land plots for sale in Kretinga district**, as a second registry target (`plot`) beside the
+houses. Switched off until `SCAN_PROPERTY_TYPES` holds `plot` (default `["house"]`). Covered: the six
+plain-HTTP sources with no mixed feed. Not covered: aruodas (blocked), and alio, skelbiu and
+kretingosskelbimai, whose "is this a house ad?" screen is house-specific.
+
+Recon: plain `curl`, user agent `nt-personal-research/1.0`, robots.txt read first on every host, at
+least 3 s between requests to a host (10 s on pamario-nt), at most 6 requests per host. No 403 on any
+of them. After this run the owner ruled out further live requests, and any request at all to
+capital.lt, whose robots.txt names Claude's crawlers (decision D6). So what is unverified below
+stays unverified until a real scan shows it.
+
+| Site | Plot start URL | Paging | Requests | Verified | Not verified |
+|---|---|---|---|---|---|
+| domoplius | `https://domoplius.lt/skelbimai/sklypai/kretinga` | `?page=N`, 20 a page (23 plots, 2 pages) | 3 | index JSON (same shape as houses); one plot page: `type: "sites"`, `details.landSizeA`, `details.purpose`, pin | page 2; the filled-in shape of `waterSupply`, `gas`, `sewerage` (all null on the page seen). Kretinga town only, like the houses URL |
+| realu | `https://www.realu.lt/nekilnojamasis-turtas/pirkti/sklypas/kretingos-r-sav` | form field `page`, 31 a page (98 plots, 4 pages) | 5 | the form (`estate_type=site`), getEstates page 1, two plot pages: size in the "Plotas" row, a "Sklypo paskirtis" row (on one of them), map pin | pages 2-4; how often the purpose row is missing (then the title gives it, when it names one) |
+| capital | `https://www.capital.lt/lt/nekilnojamas-turtas/pirkti/kretingos-r-sav/sklypai` | none: 14 plots on one page | 3 | the list (card slugs vary, one says "namai", so the page's "Tipas" decides); one plot page: "Tipas: Sklypas", "Paskirtis", size, `var point` pin | whether the pin is on the plot or on the town |
+| meguvosbustas | `https://meguvosbustas.lt/paieska` (the mixed agency list; `/sklypai` is a 404) | `/paieska/puslapis-N` | 3 | one plot page: "Sklypo plotas", "Paskirtis", "Ypatybės"; the card shape is from the 2026-11-16 index fixture | today's index; the site has no pin |
+| pamario-nt | `https://www.pamario-nt.lt/lt/kretinga/sklypai-` (the site's own Kretinga > Sklypai link) | unknown: the list was empty | 5 | the empty Kretinga list ("Rasti: 0"); the one-object redirect and the plot page shape from a Gargzdai plot: "Sklypo plotas", "Sklypo paskirtis", sold badge | any Kretinga plot; a list of several plots |
+| alginosnt | `https://alginosnt.lt/search?itemType=sklypas&region=25` | `&page=N` from the pager (one plot, no pager) | 3 | the list and its one plot page: "Sklypo plotas", "Patalpų paskirtis" (the site's label, even on plots), "Ypatybės" naming utilities | a second page |
+
+What a plot item carries (`spiders/listings/plots.py`): `property_type="plot"`, `listing_type="sale"`,
+`plot_area_ares` (a, ha and m² converted), no living area, rooms or building fields. In `raw_data`:
+`land_purpose` as the page states it, and `features` and `utilities` when the page has a structured
+feature field (alginosnt, meguvosbustas, domoplius). pamario-nt plots marked sold ("Parduotas") are
+skipped; its house target does not check that badge.

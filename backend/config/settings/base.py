@@ -149,6 +149,11 @@ FEED_MAP_MAX_POINTS = 2000
 # --- Listing lifecycle (apps/listings/lifecycle.py): price history, removed ads ---
 # Complete, healthy scans in a row that must miss an ad before it is marked inactive.
 INACTIVE_AFTER_MISSED_SCANS = env.int("INACTIVE_AFTER_MISSED_SCANS", default=3)
+# Mass-miss guard: when a scan misses more than this share of a source's active ads (and at
+# least LIFECYCLE_MASS_MISS_MIN_COUNT of them), it is taken for a broken scan (a redesign, a
+# changed search URL) and no miss is counted at all.
+LIFECYCLE_MAX_MISSED_SHARE = 0.5
+LIFECYCLE_MASS_MISS_MIN_COUNT = 3
 # How long after a price cut the "price dropped" badge stays on an ad.
 PRICE_DROP_BADGE_DAYS = 30
 
@@ -171,12 +176,67 @@ GEOCODE_SEARCH_CACHE_S = 24 * 60 * 60
 REGEOCODE_BATCH_SIZE = 50
 
 # --- Keyword scoring (apps/personal/scoring.py) ---
+# A rule's weight must lie in [-KEYWORD_WEIGHT_LIMIT, +KEYWORD_WEIGHT_LIMIT]; the seeded rules use
+# -3..+3, the rest is headroom for the owner.
+KEYWORD_WEIGHT_LIMIT = 10
+# A stem shorter than this folds to something that starts too many words ("up", "ir").
+KEYWORD_MIN_TERM_LENGTH = 3
+KEYWORD_MAX_TERM_LENGTH = 60
+KEYWORD_MAX_TERMS = 30
+# Sample ads shown when the owner tests a stem before saving it.
+KEYWORD_PREVIEW_SAMPLES = 10
+# Listings read and written per step of a full re-score.
+KEYWORD_RESCORE_BATCH_SIZE = 500
 
 # --- Scan reliability (apps/listings/health.py, tasks.run_spider) ---
+# A run that failed (crash, timeout, non-zero exit) or came back empty with errors is retried
+# automatically, unless it was blocked or needs a person. The n-th retry waits
+# SCAN_RETRY_BASE_MINUTES * SCAN_RETRY_FACTOR ** (n - 1): 10, 30, 90 minutes by default.
+SCAN_RETRY_BASE_MINUTES = env.int("SCAN_RETRY_BASE_MINUTES", default=10)
+SCAN_RETRY_FACTOR = env.int("SCAN_RETRY_FACTOR", default=3)
+SCAN_RETRY_MAX_RETRIES = env.int("SCAN_RETRY_MAX_RETRIES", default=3)
+# Failures in a row (failed, empty or blocked runs) at which a source counts as failing.
+SCAN_FAILING_AFTER = env.int("SCAN_FAILING_AFTER", default=3)
+# Missed schedules (beat does not run scans whose time passed while the laptop was off): a
+# scheduled source with no run started this long ago gets one catch-up run. Sources that run
+# on some weekdays only wait a week plus SCAN_CATCH_UP_SLACK_HOURS.
+SCAN_CATCH_UP_AFTER_HOURS = env.int("SCAN_CATCH_UP_AFTER_HOURS", default=26)
+SCAN_CATCH_UP_SLACK_HOURS = 2
+# Catch-up runs start this long after the check, then one every SCAN_CATCH_UP_SPACING_MINUTES,
+# so the single scraper worker gets them one by one.
+SCAN_CATCH_UP_FIRST_DELAY_S = 120
+SCAN_CATCH_UP_SPACING_MINUTES = 10
+# A scheduled run is skipped when the same source started a run less than this long ago (a
+# catch-up or a retry got there first).
+SCAN_DUPLICATE_WINDOW_MINUTES = 120
 
 # --- Browser sessions and the needs-attention queue (apps/listings/attention.py) ---
 
-# --- Daily digest (apps/search/digest.py) ---
+# --- Daily digest (apps/search/digest.py, apps/listings/channels.py) ---
+# Where mail goes. The defaults are the local Mailpit container, so with them nothing leaves
+# this machine: read it in the Mailpit inbox at http://localhost:8025. For a real mailbox set
+# all of these in .env (host, port, user, password, TLS, sender).
+EMAIL_HOST = env("EMAIL_HOST", default="mailpit")
+EMAIL_PORT = env.int("EMAIL_PORT", default=1025)
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=False)
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@nt.local")
+# Telegram bot (make one with @BotFather). Both are needed. The token is read from settings at
+# call time and scrubbed from every log line and error text (channels.scrub).
+TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN", default="")
+TELEGRAM_CHAT_ID = env("TELEGRAM_CHAT_ID", default="")
+TELEGRAM_TIMEOUT_S = env.int("TELEGRAM_TIMEOUT_S", default=10)
+# Narrow the channels that are set up to these (comma-separated: email,telegram). Empty = all.
+DIGEST_CHANNELS = env.list("DIGEST_CHANNELS", default=[])
+# Local hour (Europe/Vilnius) from which today's digest goes out.
+DIGEST_HOUR = env.int("DIGEST_HOUR", default=8)
+# Most ads in one digest; the rest are only counted ("dar N skelbimų").
+DIGEST_MAX_ADS = env.int("DIGEST_MAX_ADS", default=30)
+# Look-back of the very first digest on a channel (there is no earlier digest to start from).
+DIGEST_FIRST_RUN_HOURS = env.int("DIGEST_FIRST_RUN_HOURS", default=24)
+# Where the app's pages live, for the links in a digest.
+APP_BASE_URL = env("APP_BASE_URL", default="http://localhost:5173")
 
 # --- AI Classification ---
 ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY", default="")
@@ -213,6 +273,39 @@ DEDUP_MAX_PAIRS_PER_RUN = env.int("DEDUP_MAX_PAIRS_PER_RUN", default=200)
 JEV_THRESHOLDS: dict[str, dict[str, float]] = {
     "same_property": {"yes": DEDUP_GREY_BAND_HIGH, "no": DEDUP_GREY_BAND_LOW},
 }
+
+# --- Dedup: deterministic cross-source matching (apps/classifier/fuzzy.py, dedup.py) ---
+# Score at or above AUTO_SAME (with two kinds of evidence, one a full address or photo
+# match) clusters the pair without AI; at or below AUTO_DIFFERENT it is "different"; between
+# them the judge above decides. Pinned by apps/classifier/tests/test_fuzzy.py
+# (TestThresholds): the weakest true duplicate in the table (same address and area; price 4%,
+# rooms one and year two apart: 0.85) clears 0.80, while the strongest anchored near miss
+# (same address and price, area 20% apart: 0.75) does not. Same price and area in another
+# village (0.38, 0.47 with rooms and year) falls under 0.50, while a real duplicate with a
+# stale price and area on one portal (0.55) stays above it and goes to the judge.
+DEDUP_AUTO_SAME = env.float("DEDUP_AUTO_SAME", default=0.80)
+DEDUP_AUTO_DIFFERENT = env.float("DEDUP_AUTO_DIFFERENT", default=0.50)
+# Candidate pairs: two precise pins this close, or same city with price and area (plots:
+# plot size) within this fraction.
+DEDUP_CANDIDATE_RADIUS_M = 150
+DEDUP_CANDIDATE_TOLERANCE = 0.10
+# Hard vetoes: area (plots: plot size) apart by more than this fraction; precise pins
+# further apart than this.
+DEDUP_VETO_AREA_DIFF = 0.25
+DEDUP_VETO_DISTANCE_M = 1000
+# Two photo dHashes at most this many bits apart are the same photo (re-encoded, resized).
+DEDUP_PHOTO_MAX_HAMMING = 4
+# A photo found in more listings than this is an agency logo or placeholder, not evidence.
+DEDUP_PHOTO_COMMON_MAX = 4
+# An AI "same" below this confidence is recorded as unsure and not clustered.
+DEDUP_AI_MIN_CONFIDENCE = 0.7
+# Canonical ad of a cluster, after active, photos and completeness: earlier source wins.
+DEDUP_SOURCE_PRIORITY = ["aruodas", "domoplius", "skelbiu"]
+# Photo hashing (apps/classifier/photo_hash.py): first N photos per ad, polite fetches.
+DEDUP_PHOTOS_PER_LISTING = 4
+DEDUP_PHOTO_HOST_DELAY_S = 3.0
+DEDUP_PHOTO_TIMEOUT_S = 10.0
+DEDUP_PHOTO_MAX_BYTES = 5_000_000
 
 # --- Rate limiting ---
 RATELIMIT_USE_CACHE = "default"

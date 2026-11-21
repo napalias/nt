@@ -19,9 +19,15 @@ are in `base.ListingSpider`. Start URL and args: the `realu` entry in `apps/list
 
 robots.txt (checked 2026-11-16) has no rule for the endpoint or the listing pages.
 
+Two targets. `house` (the default) is the above. `plot` starts at `.../pirkti/sklypas/<sav>`,
+whose form says `estate_type=site`; it follows the cards typed "sklypas" and reads plot pages:
+size from the "Plotas" row (in ares), purpose from "Sklypo paskirtis" or the title, and the
+map pin (`#estate-location-meta-map`), which house pages are not read for.
+
 Usage:
     scrapy crawl realu
     scrapy crawl realu -a max_pages=1
+    scrapy crawl realu -a target=plot
 """
 
 from __future__ import annotations
@@ -37,8 +43,11 @@ from scrapy.http import FormRequest, Request, Response
 from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 
 from realestate_spiders.items import ListingItem
+from realestate_spiders.lt_address import STREET_SUFFIXES
+from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
 from realestate_spiders.spiders.listings.contact_lines import without_contact_lines
+from realestate_spiders.spiders.listings.fields import lt_point
 
 ENDPOINT_PATH = "/index.php?route=product/category/getEstates"
 
@@ -74,6 +83,19 @@ TITLE_ADDRESS = re.compile(
     r"^Parduodam\w*\s+\w+\s+(?P<address>.+?)\s*,\s*\d[\d.,\s]*\s*m\S{0,2}\s+ploto\b", re.IGNORECASE
 )
 TITLE_PREFIX = re.compile(r"^Parduodam\w*\s+\w+\s+", re.IGNORECASE)
+# The search form's estate type for each registry target.
+ESTATE_TYPES = {"house": "house", plots.PROPERTY_TYPE: "site"}
+# Card type label and "Objekto tipas" of a plot ("sklypas", "Sklypas").
+PLOT_KIND = "sklyp"
+# "Parduodamas žemės ūkio paskirties sklypas Laukžemės g., Medomiškių k., Kretingos r. sav.,
+# 721 a ploto": the purpose is what stands before "sklypas", the address what follows it.
+PLOT_TITLE = re.compile(
+    r"^Parduodam\w*\s+(?P<purpose>.*?)\s*sklyp\w*\s+(?P<address>.+?)\s*,\s*\d[\d.,\s]*\s*"
+    r"(?:a|ha|m\S{0,2})\s+ploto\b",
+    re.IGNORECASE,
+)
+# "12,23 arų " in front of a title's purpose: a size, not a purpose.
+TITLE_SIZE = re.compile(r"^[\d.,\s]+(?:a|ar\w*|ha)\b\s*", re.IGNORECASE)
 ESTATE_ID = re.compile(r"realu(\d+)/?$")
 ENERGY_CLASS = re.compile(r"^[A-G]\+{0,2}$")
 NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
@@ -131,6 +153,7 @@ class RealuSpider(ListingSpider):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._forms: dict[str, dict[str, str]] = {}  # start URL -> search form fields
+        self._area_name = ""  # "Kretingos r. sav.", from the search form
 
     # --- the walk: GET the search page once, then POST the results endpoint per page ---------
     async def start(self):
@@ -140,14 +163,20 @@ class RealuSpider(ListingSpider):
     def parse_search_page(self, response: Response):
         start_url = response.meta["index_url"]
         form = search_form(response)
-        if form.get("op") != "sale" or form.get("estate_type") != "house":
+        estate_type = ESTATE_TYPES[self.target]
+        if form.get("op") != "sale" or form.get("estate_type") != estate_type:
             self.logger.error(
-                "%s is not a houses-for-sale search (op=%r, estate_type=%r); not crawling it",
+                "%s is not a %s-for-sale search (op=%r, estate_type=%r); not crawling it",
                 start_url,
+                estate_type,
                 form.get("op"),
                 form.get("estate_type"),
             )
             return
+        # The district's name, for plot pages whose heading names only the village.
+        self._area_name = clean(
+            response.css('#filter-form input[name="mls_municipality_id"]::attr(data-name)').get()
+        )
         # The page's own defaults for the two list controls, so the results match the page.
         self._forms[start_url] = {**form, "sort": "default", "limit": "32"}
         yield self._index_request(start_url, 1)
@@ -172,10 +201,13 @@ class RealuSpider(ListingSpider):
             if not href:
                 continue
             kind = clean(" ".join(card.css("a.info .type::text").getall())).lower()
-            for_sale_house = href.startswith("/parduodam") and not any(
-                word in kind for word in NOT_HOUSE
-            )
-            yield IndexLink(response.urljoin(href), for_sale_house)
+            if self.target == plots.PROPERTY_TYPE:
+                wanted = href.startswith("/parduodam") and PLOT_KIND in kind
+            else:
+                wanted = href.startswith("/parduodam") and not any(
+                    word in kind for word in NOT_HOUSE
+                )
+            yield IndexLink(response.urljoin(href), wanted)
 
     # --- one house page -------------------------------------------------------------------
     def parse_detail(self, response: Response):
@@ -197,6 +229,9 @@ class RealuSpider(ListingSpider):
         }
         if info.get("Pardavimas ar nuoma", "Pardavimas").lower() != "pardavimas":
             self.logger.info("Not a sale ad, skipped: %s", response.url)
+            return
+        if self.target == plots.PROPERTY_TYPE:
+            yield from self._parse_plot(response, title, id_match.group(1), meta, info)
             return
 
         plot = self._plot_ares(meta.get("Sklypo plotas"))
@@ -229,6 +264,64 @@ class RealuSpider(ListingSpider):
             if "energ" in label.lower() and ENERGY_CLASS.match(value):
                 item["energy_class"] = value
         yield item
+
+    # --- one plot page (target "plot") ----------------------------------------------------
+    def _parse_plot(self, response: Response, title: str, estate_id: str, meta: dict, info: dict):
+        """A land plot: the one meta row "Plotas" is the plot's size ("17.00 a"); the purpose is
+        the "Sklypo paskirtis" row when there is one, else the word before "sklypas" in a title
+        like "Parduodamas žemės ūkio paskirties sklypas ...". No structured utilities field."""
+        kind = info.get("Objekto tipas", "Sklypas").lower()
+        if PLOT_KIND not in kind:
+            self.logger.info("Not a plot (%r), skipped: %s", kind, response.url)
+            self.crawler.stats.inc_value("nt/details_skipped")
+            return
+        match = PLOT_TITLE.match(title)
+        purpose = info.get("Sklypo paskirtis") or (
+            TITLE_SIZE.sub("", match["purpose"]) if match else ""
+        )
+        address = self._plot_address(match, response)
+        item = ListingItem(
+            url=response.url.split("?")[0],
+            source=self.name,
+            source_id=estate_id,
+            title=title,
+            description=self._description(response),
+            price=digits(response.css("h1.title .price::text").get()),
+            property_type=plots.PROPERTY_TYPE,
+            listing_type="sale",
+            plot_area_ares=plots.plot_ares(meta.get("Sklypo plotas") or meta.get("Plotas")),
+            address=address,
+            photo_urls=self._photos(response, estate_id),
+            raw_data={
+                "meta": meta,
+                "info": info,
+                "price_per_are": clean(response.css("h1.title .area::text").get()),
+                **plots.land_facts(purpose, None),
+            },
+            scraped_at=datetime.now(UTC).isoformat(),
+        )
+        map_box = response.css("#estate-location-meta-map")
+        point = lt_point(map_box.attrib.get("data-latitude"), map_box.attrib.get("data-longitude"))
+        if point:
+            item["latitude"], item["longitude"] = point
+            # The pin of an ad with no street sits on the village, not on the plot.
+            has_street = any(
+                part.strip().lower().endswith(STREET_SUFFIXES) for part in address.split(",")
+            )
+            item["location_precision"] = "street" if has_street else "city"
+        yield item
+
+    def _plot_address(self, match: re.Match | None, response: Response) -> str:
+        """The place from the title ("Jokūbavo k., Kretingos r. sav."), else the heading's
+        place ("Šilo g., Vydmantų k.") with the searched district added, so the geocoder does
+        not guess which Vydmantai."""
+        if match:
+            return match["address"]
+        heading = response.css("h1.title .address > span:first-child ::text").getall()
+        place = clean(" ".join(heading))
+        if self._area_name and "sav." not in place:
+            place = ", ".join(part for part in (place, self._area_name) if part)
+        return place
 
     @staticmethod
     def _plot_ares(text: str | None) -> float | None:
