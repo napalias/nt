@@ -3100,6 +3100,12 @@ export interface components {
             };
             /** Start Url */
             start_url: string;
+            /** Property Type */
+            property_type: string;
+            /** Attempt */
+            attempt: number;
+            /** Retry Of */
+            retry_of?: number | null;
             /** Pages Crawled */
             pages_crawled: number;
             /** Links Seen */
@@ -3235,6 +3241,12 @@ export interface components {
             };
             /** Start Url */
             start_url: string;
+            /** Property Type */
+            property_type: string;
+            /** Attempt */
+            attempt: number;
+            /** Retry Of */
+            retry_of?: number | null;
             /** Pages Crawled */
             pages_crawled: number;
             /** Links Seen */
