@@ -68,7 +68,7 @@
 	const description = $derived(
 		requested.length > MAX_COMPARE
 			? `Rodomi pirmi ${MAX_COMPARE} skelbimai iš ${requested.length}.`
-			: 'Paryškintos mažiausios kainos ir atstumo bei didžiausio ploto reikšmės.'
+			: undefined
 	);
 </script>
 
@@ -116,7 +116,7 @@
 				role="region"
 				aria-label="Palyginimo lentelė"
 				tabindex="0"
-				class="h-full overflow-auto overscroll-x-contain border-y border-line bg-surface [--col-w:13.5rem] [--label-w:7rem] sm:rounded-card sm:border sm:[--col-w:15rem] sm:[--label-w:10rem]"
+				class="relative h-full overflow-auto overscroll-x-contain border-y border-line bg-surface [--col-w:13.5rem] [--label-w:7rem] sm:rounded-card sm:border sm:[--col-w:14rem] sm:[--label-w:9rem]"
 			>
 				<table
 					class="w-full table-fixed border-separate border-spacing-0"
@@ -152,7 +152,7 @@
 										{/if}
 										<a
 											href="/listings/{item.id}"
-											class="line-clamp-2 text-sm font-medium text-ink underline-offset-2 hover:underline"
+											class="line-clamp-2 text-sm font-semibold text-ink underline-offset-2 hover:underline"
 										>
 											{item.title}
 										</a>
@@ -169,22 +169,22 @@
 													</a>
 												{/each}
 											</span>
-											<Button variant="quiet" aria-label="Pašalinti: {item.title}" onclick={() => removeAd(id)}>
+											<Button variant="quiet" class="-mx-3" aria-label="Pašalinti: {item.title}" onclick={() => removeAd(id)}>
 												Pašalinti
 											</Button>
 										</div>
 									{:else if col?.state === 'missing'}
 										<p class="text-sm font-medium text-ink">Skelbimas nerastas</p>
 										<p class="mt-0.5 text-xs text-ink-muted">Nr. {id}. Gal jis ištrintas arba numeris neteisingas.</p>
-										<Button variant="quiet" aria-label="Pašalinti: skelbimas Nr. {id}" onclick={() => removeAd(id)}>
+										<Button variant="quiet" class="-mx-3" aria-label="Pašalinti: skelbimas Nr. {id}" onclick={() => removeAd(id)}>
 											Pašalinti
 										</Button>
 									{:else if col?.state === 'error'}
 										<p class="text-sm font-medium text-status-error">Nepavyko užkrauti</p>
 										<p class="mt-0.5 text-xs text-ink-muted">Skelbimas Nr. {id}: {errorMessage(col.error)}</p>
 										<div class="flex flex-wrap items-center justify-between">
-											<Button variant="quiet" onclick={() => load(id)}>Bandyti dar kartą</Button>
-											<Button variant="quiet" aria-label="Pašalinti: skelbimas Nr. {id}" onclick={() => removeAd(id)}>
+											<Button variant="quiet" class="-mx-3" onclick={() => load(id)}>Bandyti dar kartą</Button>
+											<Button variant="quiet" class="-mx-3" aria-label="Pašalinti: skelbimas Nr. {id}" onclick={() => removeAd(id)}>
 												Pašalinti
 											</Button>
 										</div>
@@ -215,17 +215,17 @@
 												alt={col.item.title}
 												loading="lazy"
 												class={cx(
-													'aspect-[4/3] w-full rounded-control bg-gray-100 object-cover',
+													'h-32 w-full rounded-control bg-gray-100 object-cover',
 													!col.item.is_active && 'opacity-60'
 												)}
 											/>
 										{:else}
-											<p class="flex aspect-[4/3] w-full items-center justify-center rounded-control bg-gray-100 text-xs text-ink-subtle">
+											<p class="flex h-32 w-full items-center justify-center rounded-control bg-gray-100 text-xs text-ink-subtle">
 												Nėra nuotraukų
 											</p>
 										{/if}
 									{:else if col?.state === 'loading' || !col}
-										<Skeleton variant="block" height="7rem" />
+										<Skeleton variant="block" height="8rem" />
 									{/if}
 								</td>
 							{/each}
@@ -272,6 +272,15 @@
 							</tr>
 						{/if}
 					</tbody>
+					<tfoot>
+						<tr>
+							<td colspan={ids.length + 1} class="border-t border-line p-0">
+								<p class="sticky left-0 w-fit max-w-[calc(100vw-2rem)] p-3 text-xs text-ink-subtle">
+									Paryškintos mažiausios kainos ir atstumo bei didžiausio ploto reikšmės. Faktai iš skelbimų, be vertinimo.
+								</p>
+							</td>
+						</tr>
+					</tfoot>
 				</table>
 			</div>
 		</div>
