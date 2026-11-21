@@ -13,6 +13,7 @@ import {
 } from '$lib/api/app';
 import { errorMessage } from '$lib/api/http';
 import { plural, toast } from '$lib/ui';
+import { distanceM } from '$lib/geo';
 
 type Apply = (patch: Partial<FeedListing>) => void;
 
@@ -32,16 +33,6 @@ export async function toggleFavourite(item: FeedListing, apply: Apply): Promise<
 export async function saveNote(item: FeedListing, note: string, apply: Apply): Promise<void> {
 	const mark = await setMark(item.id, { note });
 	apply({ note: mark.note });
-}
-
-/** Distance in metres between two points on the earth (haversine). */
-export function distanceM(lat1: number, lng1: number, lat2: number, lng2: number): number {
-	const rad = Math.PI / 180;
-	const dLat = (lat2 - lat1) * rad;
-	const dLng = (lng2 - lng1) * rad;
-	const a =
-		Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) ** 2;
-	return 6371000 * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
 }
 
 /** Is this ad inside the disliked area? Used to take it off the list before the reload. */

@@ -22,9 +22,9 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	import type { DislikedLocation, MapPoint } from '$lib/api/app';
 	import { formatDistance, formatPrice, plural } from '$lib/ui';
+	import { circlePolygon } from '$lib/geo';
 	import {
 		boundsOf,
-		circlePolygon,
 		groupApproximate,
 		isApproximate,
 		pinKind,

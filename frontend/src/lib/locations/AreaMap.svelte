@@ -17,8 +17,8 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	import Icon from '$lib/ui/Icon.svelte';
 	import { cx } from '$lib/ui';
-	import { circlePolygon } from '$lib/map/geo';
-	import { DEFAULT_CENTER, circleBounds, type LatLng } from './geo';
+	import { circleBounds, circlePolygon } from '$lib/geo';
+	import { DEFAULT_CENTER, type LatLng } from './geo';
 
 	interface Props {
 		circles?: MapCircle[];

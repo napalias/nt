@@ -1,43 +1,9 @@
 /**
- * Pure helpers for the ad map: geodesic circles, the `at=lat,lng,zoom` URL value, how a map
+ * Pure helpers for the ad map: the `at=lat,lng,zoom` URL value, how a map
  * point is classified (which pin it gets) and how city-level points are grouped. No DOM, no
  * MapLibre, so everything here can be reasoned about without a browser.
  */
 import type { MapPoint } from '$lib/api/app';
-
-const EARTH_RADIUS_M = 6371008.8;
-
-/**
- * A circle of `radiusM` metres around a point, as a GeoJSON polygon. Every vertex is the
- * destination of a great-circle bearing from the centre, so the shape is right at every
- * zoom and latitude (a pixel-radius circle layer would not be).
- */
-export function circlePolygon(
-	lng: number,
-	lat: number,
-	radiusM: number,
-	steps = 72
-): GeoJSON.Polygon {
-	const angular = radiusM / EARTH_RADIUS_M;
-	const lat1 = (lat * Math.PI) / 180;
-	const lng1 = (lng * Math.PI) / 180;
-	const ring: [number, number][] = [];
-	for (let i = 0; i < steps; i++) {
-		const bearing = (2 * Math.PI * i) / steps;
-		const lat2 = Math.asin(
-			Math.sin(lat1) * Math.cos(angular) + Math.cos(lat1) * Math.sin(angular) * Math.cos(bearing)
-		);
-		const lng2 =
-			lng1 +
-			Math.atan2(
-				Math.sin(bearing) * Math.sin(angular) * Math.cos(lat1),
-				Math.cos(angular) - Math.sin(lat1) * Math.sin(lat2)
-			);
-		ring.push([(((lng2 * 180) / Math.PI + 540) % 360) - 180, (lat2 * 180) / Math.PI]);
-	}
-	ring.push(ring[0]);
-	return { type: 'Polygon', coordinates: [ring] };
-}
 
 // --- The map position in the URL: ?at=55.8835,21.242,12.5 -------------------------------------
 

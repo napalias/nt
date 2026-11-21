@@ -20,18 +20,6 @@ export interface LatLng {
 	lng: number;
 }
 
-const METERS_PER_DEGREE = 111_320;
-
-/** `[[west, south], [east, north]]` of a circle. */
-export function circleBounds(lat: number, lng: number, radiusM: number): [[number, number], [number, number]] {
-	const dLat = radiusM / METERS_PER_DEGREE;
-	const dLng = radiusM / (METERS_PER_DEGREE * Math.cos((lat * Math.PI) / 180));
-	return [
-		[lng - dLng, lat - dLat],
-		[lng + dLng, lat + dLat]
-	];
-}
-
 export const mToKm = (m: number): number => m / 1000;
 
 /** Km typed by the owner to whole metres (the API stores integers). */
