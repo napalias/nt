@@ -47,7 +47,7 @@
 	// tailwind.config.js: status-hidden (an area in force), gray-500, brand-600.
 	const COLOR = { active: '#5b4f78', inactive: '#6b7385', draft: '#2a58c4', limit: '#2a58c4' };
 
-	let container: HTMLDivElement;
+	let container = $state<HTMLDivElement>();
 	let map: MlMap | undefined;
 	let marker: Marker | undefined;
 	let MarkerCtor: typeof import('maplibre-gl').Marker | undefined;
@@ -87,7 +87,7 @@
 		(async () => {
 			try {
 				const maplibregl = (await import('maplibre-gl')).default;
-				if (disposed) return;
+				if (disposed || !container) return;
 				MarkerCtor = maplibregl.Marker;
 				map = new maplibregl.Map({
 					container,
