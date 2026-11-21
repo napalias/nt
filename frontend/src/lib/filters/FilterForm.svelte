@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import {
 		createSavedFilter,
 		patchSavedFilter,
@@ -8,6 +8,7 @@
 		type Settings
 	} from '$lib/api/app';
 	import { geocode, type GeocodeResult } from '$lib/api/client';
+	import { getDigestStatus } from '$lib/api/digest';
 	import { ApiError, errorMessage } from '$lib/api/http';
 	import {
 		ActionBar,
@@ -64,6 +65,20 @@
 	let homeKm = $state<number | null>(toKm(start?.max_home_distance_m));
 	let hideDisliked = $state(start?.hide_disliked ?? true);
 	let inDigest = $state(start?.include_in_digest ?? true);
+	let alertOn = $state(start?.instant_alert ?? false);
+	let alertScore = $state<number | null>(start?.alert_min_score ?? null);
+
+	// Which channels can carry a message. Only asked about when the alert is on: with none set up
+	// the switch saves fine but nothing would be sent, and the form says what to set.
+	let channels = $state<string[] | null>(null);
+	let channelsFailed = $state(false);
+	onMount(async () => {
+		try {
+			channels = (await getDigestStatus()).channels;
+		} catch {
+			channelsFailed = true;
+		}
+	});
 
 	let errors = $state<SlotErrors>({});
 	let saving = $state(false);
@@ -82,6 +97,7 @@
 	$effect(() => clearWhenChanged('rooms', rooms));
 	$effect(() => clearWhenChanged('keywords', [...keywords]));
 	$effect(() => clearWhenChanged('home', homeKm));
+	$effect(() => clearWhenChanged('alert', alertScore));
 	$effect(() => clearWhenChanged('location', point, radiusKm));
 
 	// --- Place search ---
@@ -143,9 +159,8 @@
 			max_home_distance_m: home && num(homeKm) ? Math.round(num(homeKm)! * 1000) : null,
 			hide_disliked: hideDisliked,
 			include_in_digest: inDigest,
-			// No control for these yet: keep what the filter has, so an edit does not reset them.
-			instant_alert: initial?.instant_alert ?? false,
-			alert_min_score: initial?.alert_min_score ?? null,
+			instant_alert: alertOn,
+			alert_min_score: num(alertScore),
 			is_active: initial?.is_active ?? true
 		};
 	}
@@ -334,6 +349,31 @@
 					label="Įtraukti į dienos suvestinę"
 					description="Nauji ir atpigę skelbimai pagal šį filtrą ateina į kasdienę suvestinę."
 				/>
+				<Switch
+					bind:checked={alertOn}
+					label="Pranešti iškart"
+					description="Apie naują atitinkantį skelbimą pranešama per kelias minutes, nelaukiant suvestinės."
+				/>
+				{#if alertOn}
+					<Field
+						class="max-w-xs pl-12"
+						label="Mažiausias raktažodžių balas"
+						hint="Tuščia reiškia, kad pranešama apie kiekvieną naują skelbimą. Balą skelbimui duoda raktažodžių taisyklės."
+						error={errors.alert}
+					>
+						{#snippet children(a)}<NumberInput {...a} bind:value={alertScore} step={0.5} placeholder="Be ribos" />{/snippet}
+					</Field>
+					{#if channels !== null && !channels.length}
+						<p class="pl-12 text-sm text-status-warning" role="status">
+							Pranešimų kanalas nenustatytas, todėl niekas nebus siunčiama. Nustatykite aplinkos kintamuosius
+							<code class="text-ink">NOTIFY_EMAIL</code> arba
+							<code class="text-ink">TELEGRAM_BOT_TOKEN</code> ir
+							<code class="text-ink">TELEGRAM_CHAT_ID</code>.
+						</p>
+					{:else if channelsFailed}
+						<p class="pl-12 text-sm text-ink-muted" role="status">Nepavyko patikrinti, ar nustatytas pranešimų kanalas.</p>
+					{/if}
+				{/if}
 			</section>
 
 			{#if errors.general}
