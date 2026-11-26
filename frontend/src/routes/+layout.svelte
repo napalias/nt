@@ -56,6 +56,7 @@
 		{
 			heading: 'Sistema',
 			links: [
+				{ href: '/activity', label: 'Veikla' },
 				{ href: '/scans', label: 'Nuskaitymai' },
 				{ href: '/settings', label: 'Nustatymai' }
 			]

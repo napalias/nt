@@ -15,6 +15,7 @@
 		Field,
 		Icon,
 		Lightbox,
+		LiveScreen,
 		NumberInput,
 		PageHeader,
 		SegmentedControl,
@@ -43,7 +44,16 @@
 	import CompareToggle from '$lib/compare/CompareToggle.svelte';
 	import CompareTray from '$lib/compare/CompareTray.svelte';
 	import { CompareSelection } from '$lib/compare/store.svelte';
-	import type { BadgeTone } from '$lib/ui';
+	import type { BadgeTone, LiveScreenState } from '$lib/ui';
+
+	const liveScreenStates: LiveScreenState[] = [
+		'hidden',
+		'connecting',
+		'connected',
+		'reconnecting',
+		'unavailable'
+	];
+	let liveViewOnly = $state(false);
 
 	const neutral = ['50', '100', '200', '300', '400', '500', '600', '700', '800', '900'];
 	const neutralBg: Record<string, string> = {
@@ -396,6 +406,27 @@
 				{#snippet actions()}<Button>Išvalyti filtrus</Button>{/snippet}
 			</EmptyState>
 		</Card>
+	</section>
+
+	<!-- The live browser's screen. Every state is drawn with `preview`, which never connects. -->
+	<section class="flex flex-col gap-3" aria-labelledby="live-screen">
+		<h2 id="live-screen" class="text-lg font-semibold">Gyvos naršyklės ekranas (LiveScreen)</h2>
+		<p class="max-w-prose text-sm text-ink-muted">
+			Tikra naršyklė serveryje: rodoma sumažinta, pelė ir klaviatūra keliauja į ją (nebent
+			įjungta „Tik žiūrėti“). Klientas užkraunamas tik pirmą kartą parodžius ekraną; kol
+			ekranas rodomas, ryšys atsikuria kas 1,5 s. Būsena „hidden“ nieko nerodo.
+		</p>
+		<div class="grid gap-6 lg:grid-cols-2">
+			{#each liveScreenStates as screenState (screenState)}
+				<Card class="flex flex-col gap-2">
+					<p class="text-xs text-ink-subtle">{screenState}</p>
+					<LiveScreen shown={screenState !== 'hidden'} preview={screenState} bind:viewOnly={liveViewOnly} />
+					{#if screenState === 'hidden'}
+						<p class="text-sm text-ink-muted">(paslėptas ekranas: nieko nepiešiama, niekas nejungiama)</p>
+					{/if}
+				</Card>
+			{/each}
+		</div>
 	</section>
 
 	<!-- Overlays -->

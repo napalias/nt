@@ -178,6 +178,7 @@ class _Browser:
             "/settings",
             "/duplicates",
             "/scans",
+            "/activity",
             "/triage",
             "/progress",
             "/compare",

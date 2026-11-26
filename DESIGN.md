@@ -37,7 +37,7 @@ Controls are 40 px tall (`md`), 32 px (`sm`, dense toolbars only). Touch targets
 
 ## Shell (`routes/+layout.svelte`)
 
-Sticky header, 56 px: brand "NT Paieška" ("NT" on a phone), primary nav Skelbimai `/listings`, Žemėlapis `/map`, Filtrai `/filters` (active = ink text plus 2 px brand underline), then `AttentionIndicator`, then "Daugiau" (a menu button on a phone) holding Nemėgstamos vietos, Raktažodžiai, Nuskaitymai, Nustatymai and the legacy pages. `/search` hides the header (full-screen map). Pages render inside `<div id="content">`; do not add another `<main>` wrapper in new pages beyond one per page.
+Sticky header, 56 px: brand "NT Paieška" ("NT" on a phone), primary nav Skelbimai `/listings`, Žemėlapis `/map`, Filtrai `/filters` (active = ink text plus 2 px brand underline), then `AttentionIndicator`, then "Daugiau" (a menu button on a phone) holding Nemėgstamos vietos, Raktažodžiai, Veikla, Nuskaitymai, Nustatymai and the legacy pages. `/search` hides the header (full-screen map). Pages render inside `<div id="content">`; do not add another `<main>` wrapper in new pages beyond one per page.
 
 Needs-attention indicator: set `attention.count` (from `$lib/ui`) and the header shows a warning pill linking to `attention.href` (`/scans`). It renders nothing at 0.
 
@@ -68,6 +68,7 @@ Sticky toolbar under the header (filters, view switch): `<ActionBar position="to
 - `Dialog` bindable `open`, `title`, `description`, `size` `md|lg`, `onclose`, children, `actions` snippet (bottom sheet on a phone). `ConfirmDialog` bindable `open`, `title`, `message`, `confirmLabel`, `cancelLabel`, `tone` `primary|danger`, `onconfirm` (async; a throw shows an error inside and keeps it open).
 - `Lightbox` bindable `open`, bindable `index`, `photos` (URLs; may grow while open, the index stays), `title` (alt text "{title}, nuotrauka N iš M"), `onclose`. Full-screen photo viewer on a native `<dialog>`: arrows (wrap round), counter, thumbnail row, Esc, arrow keys, swipe, a click on the bare backdrop closes, focus returns to the opener. Only mounts its content while open. The ad page opens it from the big photo (`lib/listings/PhotoViewer.svelte` `onopen`).
 - `toast.show|success|error(message, { actionLabel, onaction, duration })` from `$lib/ui`; `<Toaster/>` is mounted in the layout. Use an `actionLabel: 'Atšaukti'` toast for undo.
+- `LiveScreen` `shown`, `available`, bindable `viewOnly`, `socketPath` (default `/live-browser/socket`), `preview` (draw a state without connecting; `/ui` only), `label`. The live browser's screen: a status line, a "Tik žiūrėti" switch and a "Visas ekranas" button, then the remote screen scaled to fit (1366×900, `bg-ink` letterbox). States `hidden` (renders nothing, never connects), `connecting`, `connected`, `reconnecting` (every 1.5 s while shown), `unavailable` (a notice). The client (`@novnc/novnc`) is loaded the first time it is shown. The UI calls it "Gyva naršyklė" and never names the protocol. Used on `/activity`.
 - `ActionBar` `position` `bottom|top`. `Icon` `name`, `size`, `filled`, `label`. `AttentionIndicator` (layout only).
 - Helpers: `cx`, `formatPrice`, `formatNumber`, `formatArea`, `formatPlot`, `formatDistance`, `formatDate`, `formatRelativeDate`, `plural`. API: `lib/api/http.ts` `getJson`, `sendJson`, `buildQuery`, `ApiError`, `errorMessage`.
 

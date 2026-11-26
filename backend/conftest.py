@@ -47,3 +47,31 @@ def no_live_telegram(settings):
     when one is set. A test of the Telegram path sets fake values and mocks the request."""
     settings.TELEGRAM_BOT_TOKEN = ""
     settings.TELEGRAM_CHAT_ID = ""
+
+
+@pytest.fixture(autouse=True)
+def no_live_celery(monkeypatch):
+    """Tests never ask the real Celery workers: the live browser and the activity page see
+    no worker (offline) unless a test sets a snapshot itself. The cached answer is cleared, so
+    one test's snapshot never leaks into the next."""
+    from django.core.cache import cache
+
+    from apps.listings import live_browser
+
+    monkeypatch.setattr(live_browser, "_inspect_celery", lambda: live_browser.OFFLINE)
+    cache.delete(live_browser.SNAPSHOT_CACHE_KEY)
+    yield
+    cache.delete(live_browser.SNAPSHOT_CACHE_KEY)
+
+
+@pytest.fixture(autouse=True)
+def no_live_browser_publish(monkeypatch):
+    """Opening a live browser session publishes a Celery task after the commit; no test may
+    reach the real broker with it. Tests that check the publish read this mock."""
+    from unittest.mock import MagicMock
+
+    from apps.listings.tasks import open_live_browser
+
+    publish = MagicMock(name="open_live_browser.apply_async")
+    monkeypatch.setattr(open_live_browser, "apply_async", publish)
+    return publish

@@ -1,0 +1,38 @@
+# The live browser (docs/BROWSER_SESSIONS.md, backend/apps/listings/live_browser.py): a
+# virtual screen with a headed Chromium the owner watches and drives on /activity, and the
+# Celery worker of the `browser` queue, which runs browser scans and opens profiles there.
+#
+# The first lines repeat scrapers/Dockerfile exactly, so Docker reuses those cached layers and
+# the browser is the same Playwright Chromium build the other scans use (one profile format).
+# Only the last apt layer is new: the screen stream (x11vnc) and its websocket bridge
+# (websockify). Xvfb already comes with `playwright install --with-deps`. No web client: the
+# app bundles its own (frontend, @novnc/novnc).
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgdal-dev \
+    libgeos-dev \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY pyproject.toml ./
+RUN mkdir -p realestate_spiders && touch realestate_spiders/__init__.py
+RUN pip install uv && uv pip install --system -e .
+
+RUN playwright install --with-deps chromium
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    x11vnc \
+    websockify \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY . .
+
+ENTRYPOINT ["sh", "/app/live/start.sh"]
+CMD ["celery", "-A", "config", "worker", "-Q", "browser", "-c", "1", "-n", "browser@%h", "-l", "info"]

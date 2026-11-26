@@ -63,7 +63,7 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
         "DOWNLOAD_DELAY": 5,
         "CONCURRENT_REQUESTS_PER_DOMAIN": 1,
         "PLAYWRIGHT_BROWSER_TYPE": "chromium",
-        "PLAYWRIGHT_LAUNCH_OPTIONS": {"headless": True},
+        # PLAYWRIGHT_LAUNCH_OPTIONS is the project's: headless, headed in the live browser.
         # The browser's own user agent and headers, not Scrapy's.
         "PLAYWRIGHT_PROCESS_REQUEST_HEADERS": None,
         "PLAYWRIGHT_CONTEXTS": {
