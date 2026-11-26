@@ -278,7 +278,9 @@ def _annotate(qs: QuerySet[Listing], ctx: FeedContext) -> QuerySet[Listing]:
         is_new = Q(first_seen_at__gt=ctx.previous_visit_at)
     else:
         is_new = ~_property_mark_q(seen_at__isnull=False)
-    qs = annotate_hidden(qs)
+    # Hidden = in a disliked place, or set aside by the owner ("Slėpti") on any of its
+    # listings. Both go to the "Paslėpti" tab and leave the other views alike.
+    qs = annotate_hidden(qs, also=_property_mark_q(hidden_at__isnull=False))
     qs = annotate_home_distance(qs, home=ctx.home)
     return qs.annotate(
         is_favourite=ExpressionWrapper(
@@ -456,8 +458,9 @@ def _row_fields(
         "note": mark.note,
         "keyword_score": listing.keyword_score,
         "keyword_hits": list(listing.keyword_hits or []),
-        "is_hidden": bool(hidden_by),
+        "is_hidden": bool(hidden_by) or mark.hidden_at is not None,
         "hidden_by": hidden_by,
+        "hidden_at": mark.hidden_at,
         "home_distance_m": listing.home_distance_m,
         "is_reserved": listing.is_reserved,
         "land_purpose": listing.land_purpose,

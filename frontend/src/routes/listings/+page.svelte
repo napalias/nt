@@ -21,6 +21,7 @@
 		dislikePlace,
 		isInside,
 		saveNote,
+		setHidden,
 		setRejected,
 		toggleFavourite
 	} from '$lib/listings/actions';
@@ -223,6 +224,24 @@
 	const onreject = (item: FeedListing) =>
 		setRejected(item, item.stage === 'rejected', (mark) => onstage(item, mark));
 
+	/** "Slėpti" / "Rodyti" was saved (or undone). A card leaves the view it no longer belongs
+	 * to at once (hidden off the main lists; shown again off "Paslėpti", unless a disliked place
+	 * still hides it); elsewhere it only updates. A quiet reload brings the real counts. */
+	function onhidden(item: FeedListing, mark: Mark) {
+		const hidden = mark.hidden_at !== null || item.hidden_by.length > 0;
+		const showsHidden = view === 'favourites' || filters.showHidden;
+		const away = view === 'hidden' ? !hidden : hidden && !showsHidden && view !== 'rejected';
+		if (away) {
+			items = items.filter((i) => i.id !== item.id);
+		} else {
+			patchItem(item.id, { hidden_at: mark.hidden_at, is_hidden: hidden });
+		}
+		void load(true);
+	}
+
+	const onhide = (item: FeedListing) =>
+		setHidden(item, item.hidden_at === null, (mark) => onhidden(item, mark));
+
 	// --- Paging and empty states ---
 	function pageHref(n: number): string {
 		const url = new URL($page.url);
@@ -251,7 +270,8 @@
 		},
 		hidden: {
 			title: 'Paslėptų skelbimų nėra',
-			description: 'Skelbimai iš vietų, kurios jums nepatinka, atsiranda čia, kad galėtumėte juos prisiminti.'
+			description:
+				'Paspauskite „Slėpti“ prie skelbimo, kurio dabar nenorite matyti: jis lauks čia. Čia taip pat atsiranda skelbimai iš vietų, kurios jums nepatinka.'
 		},
 		inactive: {
 			title: 'Neaktualių skelbimų nėra',
@@ -336,6 +356,7 @@
 						{ondislike}
 						{onstage}
 						{onreject}
+						{onhide}
 					/>
 				</li>
 			{/each}

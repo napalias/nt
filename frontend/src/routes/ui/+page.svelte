@@ -142,7 +142,8 @@
 		stage_label,
 		viewing_at: null,
 		remind_at: null,
-		stage_changed_at: null
+		stage_changed_at: null,
+		hidden_at: null
 	});
 	let demoMark = $state<Mark>(blankMark());
 	let demoStage2 = $state<Mark>(blankMark('viewing_planned', 'Suplanuota apžiūra'));

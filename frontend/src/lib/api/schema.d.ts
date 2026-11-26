@@ -2673,13 +2673,21 @@ export interface components {
              * @description As stored by keyword scoring
              */
             keyword_hits: unknown[];
-            /** Is Hidden */
+            /**
+             * Is Hidden
+             * @description Hidden by a disliked place or by the owner ("Slėpti")
+             */
             is_hidden: boolean;
             /**
              * Hidden By
              * @description Ids of the active disliked locations hiding it
              */
             hidden_by: number[];
+            /**
+             * Hidden At
+             * @description When the owner hid it ("Slėpti"); null when not hidden by the owner
+             */
+            hidden_at: string | null;
             /**
              * Home Distance M
              * @description None while no home point is set
@@ -2933,13 +2941,21 @@ export interface components {
              * @description As stored by keyword scoring
              */
             keyword_hits: unknown[];
-            /** Is Hidden */
+            /**
+             * Is Hidden
+             * @description Hidden by a disliked place or by the owner ("Slėpti")
+             */
             is_hidden: boolean;
             /**
              * Hidden By
              * @description Ids of the active disliked locations hiding it
              */
             hidden_by: number[];
+            /**
+             * Hidden At
+             * @description When the owner hid it ("Slėpti"); null when not hidden by the owner
+             */
+            hidden_at: string | null;
             /**
              * Home Distance M
              * @description None while no home point is set
@@ -3247,13 +3263,21 @@ export interface components {
              * @description As stored by keyword scoring
              */
             keyword_hits: unknown[];
-            /** Is Hidden */
+            /**
+             * Is Hidden
+             * @description Hidden by a disliked place or by the owner ("Slėpti")
+             */
             is_hidden: boolean;
             /**
              * Hidden By
              * @description Ids of the active disliked locations hiding it
              */
             hidden_by: number[];
+            /**
+             * Hidden At
+             * @description When the owner hid it ("Slėpti"); null when not hidden by the owner
+             */
+            hidden_at: string | null;
             /**
              * Home Distance M
              * @description None while no home point is set
@@ -3528,6 +3552,11 @@ export interface components {
              * @description When the property's stage last took a different value
              */
             stage_changed_at: string | null;
+            /**
+             * Hidden At
+             * @description When the owner hid the property ("Slėpti"); null while shown
+             */
+            hidden_at: string | null;
         };
         /**
          * MarkIn
@@ -3556,6 +3585,11 @@ export interface components {
              * @description YYYY-MM-DD; null or '' clears
              */
             remind_at?: string | null;
+            /**
+             * Hidden
+             * @description true hides the property from the main lists ("Slėpti"), false shows it
+             */
+            hidden?: boolean;
         };
         /**
          * Stage

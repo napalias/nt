@@ -174,6 +174,7 @@ def _mark_out(mark: ListingMark) -> MarkOut:
         viewing_at=mark.viewing_at,
         remind_at=mark.remind_at,
         stage_changed_at=mark.stage_changed_at,
+        hidden_at=mark.hidden_at,
     )
 
 
@@ -196,6 +197,7 @@ def put_mark(request, listing_id: int, payload: MarkIn):
         stage=stage,
         viewing_at=payload.viewing_at if "viewing_at" in sent else services.KEEP,
         remind_at=payload.remind_at if "remind_at" in sent else services.KEEP,
+        hidden=payload.hidden if "hidden" in sent else None,
     )
     return _mark_out(mark)
 

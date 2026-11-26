@@ -122,6 +122,11 @@ class ListingMark(models.Model):
     remind_at = models.DateField(null=True, blank=True, db_index=True, verbose_name="Priminti")
     # When `stage` last took a different value (a clear counts); a repeat does not move it.
     stage_changed_at = models.DateTimeField(null=True, blank=True, verbose_name="Etapas pakeistas")
+    # Set aside by the owner ("Slėpti"): off the main lists, kept in the "Paslėpti" tab, for
+    # "maybe later". Unlike the stage "rejected" (a no). None = not hidden.
+    hidden_at = models.DateTimeField(
+        null=True, blank=True, db_index=True, verbose_name="Paslėpta savininko"
+    )
     updated_at = models.DateTimeField(auto_now=True, verbose_name="Atnaujinta")
 
     class Meta:

@@ -69,6 +69,36 @@ export async function setRejected(
 	});
 }
 
+/**
+ * "Slėpti": set the property aside for later (price too high for now, say). It leaves the
+ * main lists and waits in "Paslėpti", on all its portals; "Rodyti" brings it back. Unlike
+ * "Atmesti", it is not a no. The toast's "Atšaukti" reverses it.
+ */
+export async function setHidden(
+	item: FeedListing,
+	hide: boolean,
+	onsaved: (mark: Mark) => void
+): Promise<void> {
+	let mark: Mark;
+	try {
+		mark = await setMark(item.id, { hidden: hide });
+	} catch (e) {
+		toast.error(`Nepavyko pakeisti: ${errorMessage(e)}`);
+		return;
+	}
+	onsaved(mark);
+	toast.show(hide ? 'Paslėpta. Rasite skiltyje „Paslėpti“' : 'Skelbimas vėl rodomas sąraše', {
+		actionLabel: 'Atšaukti',
+		onaction: async () => {
+			try {
+				onsaved(await setMark(item.id, { hidden: !hide }));
+			} catch (e) {
+				toast.error(`Nepavyko atšaukti: ${errorMessage(e)}`);
+			}
+		}
+	});
+}
+
 /** Is this ad inside the disliked area? Used to take it off the list before the reload. */
 export const isInside = (loc: DislikedLocation, item: Pick<FeedListing, 'lat' | 'lng'>): boolean =>
 	distanceM(loc.lat, loc.lng, item.lat, item.lng) <= loc.radius_m;

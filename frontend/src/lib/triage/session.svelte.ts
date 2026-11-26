@@ -296,7 +296,7 @@ export class TriageSession {
 		this.items = this.items.map((i) => {
 			if (!i.hidden_by.includes(locationId)) return i;
 			const hidden_by = i.hidden_by.filter((h) => h !== locationId);
-			return { ...i, hidden_by, is_hidden: hidden_by.length > 0 };
+			return { ...i, hidden_by, is_hidden: hidden_by.length > 0 || i.hidden_at !== null };
 		});
 	}
 

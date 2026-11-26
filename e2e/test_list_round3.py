@@ -196,6 +196,29 @@ class ListRound3(E2ETestCase):
         self.open("/listings")
         expect(self.cards()).to_have_count(VISI)
 
+    def test_the_slepti_button_sets_an_ad_aside_in_the_hidden_tab_and_back(self):
+        listing = self.api.listing_id(OTHER_HOUSE)
+        self.addCleanup(self.api.mark, listing, hidden=False)
+        self.open("/listings?view=hidden")
+        hidden_before = self.cards().count()
+
+        self.open("/listings")
+        self.card(OTHER_HOUSE).get_by_role("button", name="Slėpti", exact=True).click()
+        expect(self.card(OTHER_HOUSE)).to_have_count(0)
+        expect(self.cards()).to_have_count(VISI - 1)
+        self.assertIsNotNone(self.api.get(f"/listings/{listing}")["hidden_at"])
+        # Hiding is not a no: the stage stays as it was.
+        self.assertEqual("", self.api.get(f"/listings/{listing}")["stage"])
+
+        self.open("/listings?view=hidden")
+        expect(self.cards()).to_have_count(hidden_before + 1)
+        self.card(OTHER_HOUSE).get_by_role("button", name="Rodyti", exact=True).click()
+        expect(self.card(OTHER_HOUSE)).to_have_count(0)
+        self.assertIsNone(self.api.get(f"/listings/{listing}")["hidden_at"])
+
+        self.open("/listings")
+        expect(self.cards()).to_have_count(VISI)
+
     # --- sort ---
 
     def test_sort_longest_on_the_market_lands_in_the_url(self):

@@ -35,6 +35,8 @@
 		onstage: (item: FeedListing, mark: Mark) => void;
 		/** "Atmesti" (or "Grąžinti" on a rejected property). Return the promise, like ondislike. */
 		onreject: (item: FeedListing) => Promise<void>;
+		/** "Slėpti" (or "Rodyti" on a property the owner hid). Return the promise. */
+		onhide: (item: FeedListing) => Promise<void>;
 		/** One clock for the whole list ("prieš 2 d."). */
 		now?: Date;
 	}
@@ -47,6 +49,7 @@
 		ondislike,
 		onstage,
 		onreject,
+		onhide,
 		now = new Date()
 	}: Props = $props();
 
@@ -80,6 +83,18 @@
 			await onreject(item);
 		} finally {
 			rejecting = false;
+		}
+	}
+
+	let hiding = $state(false);
+	const hiddenByMe = $derived(item.hidden_at !== null);
+
+	async function hide() {
+		hiding = true;
+		try {
+			await onhide(item);
+		} finally {
+			hiding = false;
 		}
 	}
 
@@ -304,7 +319,15 @@
 				<CompareToggle listingId={item.id} />
 				<Button
 					variant="quiet"
-					icon={rejected ? 'eye' : 'eye-off'}
+					icon={hiddenByMe ? 'eye' : 'eye-off'}
+					loading={hiding}
+					onclick={hide}
+				>
+					{hiddenByMe ? 'Rodyti' : 'Slėpti'}
+				</Button>
+				<Button
+					variant="quiet"
+					icon={rejected ? 'refresh' : 'x'}
 					loading={rejecting}
 					onclick={reject}
 				>

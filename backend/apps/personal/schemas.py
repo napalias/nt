@@ -166,6 +166,9 @@ class MarkOut(Schema):
     stage_changed_at: datetime | None = Field(
         description="When the property's stage last took a different value"
     )
+    hidden_at: datetime | None = Field(
+        description='When the owner hid the property ("Slėpti"); null while shown'
+    )
 
 
 class MarkIn(Schema):
@@ -180,6 +183,10 @@ class MarkIn(Schema):
         default=None, description="null or '' clears; a time without a zone is Lithuanian time"
     )
     remind_at: date | None = Field(default=None, description="YYYY-MM-DD; null or '' clears")
+    hidden: bool = Field(
+        default=None,
+        description='true hides the property from the main lists ("Slėpti"), false shows it',
+    )
 
     @field_validator("stage", "viewing_at", "remind_at", mode="before")
     @classmethod
@@ -338,8 +345,11 @@ class FeedListingOut(Schema):
     note: str = Field(description="The most recently edited note on any of its listings")
     keyword_score: float
     keyword_hits: list[Any] = Field(description="As stored by keyword scoring")
-    is_hidden: bool
+    is_hidden: bool = Field(description='Hidden by a disliked place or by the owner ("Slėpti")')
     hidden_by: list[int] = Field(description="Ids of the active disliked locations hiding it")
+    hidden_at: datetime | None = Field(
+        description='When the owner hid it ("Slėpti"); null when not hidden by the owner'
+    )
     home_distance_m: float | None = Field(description="None while no home point is set")
     is_reserved: bool = Field(description="The portal says the ad is reserved")
     land_purpose: str = Field(description="'' or a Listing.LandPurpose value")

@@ -25,6 +25,7 @@ class PropertyMark:
     stage_changed_at: datetime | None = None
     viewing_at: datetime | None = None
     remind_at: date | None = None
+    hidden_at: datetime | None = None
 
 
 def _written_key(mark: ListingMark) -> tuple:
@@ -48,7 +49,8 @@ def fold_marks(marks: Iterable[ListingMark]) -> PropertyMark:
     - the note most recently edited (else the first non-empty one);
     - the stage of the listing whose stage changed last (a cleared stage included), with that
       change's time; with no change time anywhere, the first non-empty stage;
-    - viewing time and reminder: the value on the most recently written mark that has one.
+    - viewing time, reminder and hidden ("Slėpti"): the value on the most recently written
+      mark that has one, so an ad that joins a hidden property is hidden with it.
     """
     own = list(marks)
     seen = [m.seen_at for m in own if m.seen_at is not None]
@@ -71,4 +73,5 @@ def fold_marks(marks: Iterable[ListingMark]) -> PropertyMark:
         stage_changed_at=stage_changed_at,
         viewing_at=_latest_value(own, "viewing_at"),
         remind_at=_latest_value(own, "remind_at"),
+        hidden_at=_latest_value(own, "hidden_at"),
     )

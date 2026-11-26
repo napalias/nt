@@ -147,6 +147,7 @@ def apply_mark(
     stage: str | None = None,
     viewing_at: datetime | None | Keep = KEEP,
     remind_at: date | None | Keep = KEEP,
+    hidden: bool | None = None,
     stage_stamp: datetime | None = None,
     now: datetime | None = None,
 ) -> ListingMark:
@@ -155,7 +156,8 @@ def apply_mark(
     Unfavouriting clears `favourited_at` (it says when the ad became a favourite); `seen`
     false clears `seen_at`. `stage` None leaves it, "" clears it; a different stage stamps
     `stage_changed_at` with `stage_stamp` (default: now). `viewing_at` and `remind_at` are
-    left alone with KEEP and cleared with None. A call that changes nothing on an unmarked ad
+    left alone with KEEP and cleared with None. `hidden` True stamps `hidden_at` (once),
+    False clears it, None leaves it. A call that changes nothing on an unmarked ad
     creates no row and returns an unsaved, empty mark."""
     if stage and stage not in ListingMark.Stage.values:
         raise ValueError(f"Unknown stage {stage!r}")
@@ -189,6 +191,12 @@ def apply_mark(
         if remind_at is not KEEP and remind_at != mark.remind_at:
             mark.remind_at = remind_at
             changed = True
+        if hidden is True and mark.hidden_at is None:
+            mark.hidden_at = now
+            changed = True
+        elif hidden is False and mark.hidden_at is not None:
+            mark.hidden_at = None
+            changed = True
         if changed:
             mark.save()
     return mark
@@ -203,6 +211,7 @@ def apply_mark_to_property(
     stage: str | None = None,
     viewing_at: datetime | None | Keep = KEEP,
     remind_at: date | None | Keep = KEEP,
+    hidden: bool | None = None,
     now: datetime | None = None,
 ) -> ListingMark:
     """Apply a mark change to the listing and every listing clustered with it.
@@ -229,6 +238,7 @@ def apply_mark_to_property(
             "stage": stage,
             "viewing_at": viewing_at,
             "remind_at": remind_at,
+            "hidden": hidden,
             "stage_stamp": stage_stamp,
             "now": now,
         }

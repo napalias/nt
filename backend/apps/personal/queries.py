@@ -19,11 +19,13 @@ from django.db.models import (
     BooleanField,
     Case,
     Exists,
+    ExpressionWrapper,
     F,
     FloatField,
     Func,
     IntegerField,
     OuterRef,
+    Q,
     QuerySet,
     Subquery,
     Value,
@@ -118,10 +120,13 @@ def _active_locations_covering(point_ref: OuterRef) -> QuerySet[DislikedLocation
     )
 
 
-def annotate_hidden(qs: QuerySet[Listing]) -> QuerySet[Listing]:
+def annotate_hidden(qs: QuerySet[Listing], also: Q | None = None) -> QuerySet[Listing]:
     """Adds `is_hidden`: True when the listing lies within the radius of any active disliked
-    location."""
-    return qs.annotate(is_hidden=Exists(_active_locations_covering(OuterRef("location"))))
+    location, or when `also` holds (the feed passes the owner's own "Slėpti")."""
+    covered = Exists(_active_locations_covering(OuterRef("location")))
+    if also is None:
+        return qs.annotate(is_hidden=covered)
+    return qs.annotate(is_hidden=ExpressionWrapper(Q(covered) | also, output_field=BooleanField()))
 
 
 def visible(qs: QuerySet[Listing]) -> QuerySet[Listing]:
