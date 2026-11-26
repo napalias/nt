@@ -260,7 +260,14 @@ class TestViews:
         data = feed(client)
 
         assert data["count"] == 0
-        assert data["counts"] == {"all": 0, "new": 0, "favourites": 0, "hidden": 0, "inactive": 0}
+        assert data["counts"] == {
+            "all": 0,
+            "new": 0,
+            "favourites": 0,
+            "hidden": 0,
+            "inactive": 0,
+            "rejected": 0,
+        }
 
     def test_counts_match_what_each_view_returns(self, client):
         make(first_seen_days_ago=5)

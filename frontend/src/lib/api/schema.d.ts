@@ -2236,7 +2236,7 @@ export interface components {
          */
         FeedFilters: {
             /** @default all */
-            view: "all" | "new" | "favourites" | "hidden" | "inactive";
+            view: "all" | "new" | "favourites" | "hidden" | "inactive" | "rejected";
             /**
              * Show Hidden
              * @description Hidden ads in all/new/inactive too
@@ -2348,7 +2348,7 @@ export interface components {
          * FeedView
          * @enum {string}
          */
-        FeedView: "all" | "new" | "favourites" | "hidden" | "inactive";
+        FeedView: "all" | "new" | "favourites" | "hidden" | "inactive" | "rejected";
         /** KeywordRuleOut */
         KeywordRuleOut: {
             /** Id */
@@ -2451,7 +2451,7 @@ export interface components {
         /** FeedPageParams */
         FeedPageParams: {
             /** @default all */
-            view: "all" | "new" | "favourites" | "hidden" | "inactive";
+            view: "all" | "new" | "favourites" | "hidden" | "inactive" | "rejected";
             /**
              * Show Hidden
              * @description Hidden ads in all/new/inactive too
@@ -2576,6 +2576,8 @@ export interface components {
             hidden: number;
             /** Inactive */
             inactive: number;
+            /** Rejected */
+            rejected: number;
         };
         /** FeedListingOut */
         FeedListingOut: {
@@ -4924,7 +4926,7 @@ export interface operations {
     apps_personal_export_api_export_listings: {
         parameters: {
             query?: {
-                view?: "all" | "new" | "favourites" | "hidden" | "inactive";
+                view?: "all" | "new" | "favourites" | "hidden" | "inactive" | "rejected";
                 /** @description Hidden ads in all/new/inactive too */
                 show_hidden?: boolean;
                 /** @description Inactive in all/new/hidden too */
@@ -5102,7 +5104,7 @@ export interface operations {
     apps_personal_feed_list_feed: {
         parameters: {
             query?: {
-                view?: "all" | "new" | "favourites" | "hidden" | "inactive";
+                view?: "all" | "new" | "favourites" | "hidden" | "inactive" | "rejected";
                 /** @description Hidden ads in all/new/inactive too */
                 show_hidden?: boolean;
                 /** @description Inactive in all/new/hidden too */
@@ -5175,7 +5177,7 @@ export interface operations {
     apps_personal_feed_feed_map: {
         parameters: {
             query?: {
-                view?: "all" | "new" | "favourites" | "hidden" | "inactive";
+                view?: "all" | "new" | "favourites" | "hidden" | "inactive" | "rejected";
                 /** @description Hidden ads in all/new/inactive too */
                 show_hidden?: boolean;
                 /** @description Inactive in all/new/hidden too */

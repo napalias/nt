@@ -11,7 +11,9 @@ export const VIEWS: { value: FeedView; label: string }[] = [
 	{ value: 'new', label: 'Nauji' },
 	{ value: 'favourites', label: 'Mėgstami' },
 	{ value: 'hidden', label: 'Paslėpti' },
-	{ value: 'inactive', label: 'Neaktualūs' }
+	{ value: 'inactive', label: 'Neaktualūs' },
+	// The properties the owner rejected ("Atmesti"). They leave every other tab and show only here.
+	{ value: 'rejected', label: 'Atmesta' }
 ];
 export const DEFAULT_VIEW: FeedView = 'all';
 
@@ -78,8 +80,6 @@ export interface Filters {
 	utilities: string[];
 	/** '' for no stage filter, 'any' for every property with a stage, else stage codes joined by commas. */
 	stage: string;
-	/** Rejected properties are left out unless this is on or the stage filter asks for them. */
-	showRejected: boolean;
 	/** Saved filter id as text, '' for none. */
 	saved: string;
 }
@@ -98,7 +98,6 @@ export const emptyFilters = (): Filters => ({
 	land: [],
 	utilities: [],
 	stage: '',
-	showRejected: false,
 	saved: ''
 });
 
@@ -143,7 +142,6 @@ export function parseFilters(params: URLSearchParams): Filters {
 		land: knownList(params.get('land'), LAND_PURPOSES),
 		utilities: knownList(params.get('utilities'), UTILITIES),
 		stage: parseStage(params.get('stage')),
-		showRejected: params.get('show_rejected') === '1',
 		saved: params.get('saved') ?? ''
 	};
 }
@@ -183,7 +181,6 @@ export function filtersToParams(filters: Filters, base: URLSearchParams): URLSea
 	set('land', filters.land.join(','));
 	set('utilities', filters.utilities.join(','));
 	set('stage', filters.stage);
-	set('show_rejected', filters.showRejected ? '1' : null);
 	set('saved', filters.saved);
 	out.delete('page');
 	return out;
@@ -206,7 +203,6 @@ export function activeFilterCount(f: Filters): number {
 		f.land.length > 0,
 		f.utilities.length > 0,
 		f.stage !== '',
-		f.showRejected,
 		f.saved !== ''
 	].filter(Boolean).length;
 }
@@ -234,9 +230,9 @@ export function toFeedQuery(
 		land_purpose: f.land.length ? f.land.join(',') : undefined,
 		utilities: f.utilities.length ? f.utilities.join(',') : undefined,
 		stage: f.stage || undefined,
-		// Rejected properties stay off the list by default. The switch, or a stage filter that
-		// names "rejected", brings them back (the API ANDs the two, so both cannot be sent).
-		hide_rejected: f.showRejected || stageAsksRejected(f.stage) ? undefined : true,
+		// Rejected properties stay off every tab but their own ("Atmesta"). A stage filter that
+		// names "rejected" brings them back (the API ANDs the two, so both cannot be sent).
+		hide_rejected: stageAsksRejected(f.stage) ? undefined : true,
 		saved_search: f.saved ? Number(f.saved) : undefined
 	};
 }

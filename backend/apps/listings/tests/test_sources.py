@@ -244,6 +244,14 @@ class TestScheduling:
             assert source.state == State.SCHEDULED
             assert source.fetch_mode == FetchMode.CURL_CFFI
 
+    def test_skelbiu_reads_past_the_old_page_cap_slowly(self):
+        # Six scans in a row stopped at 10 pages (2026-11-26): more pages, a longer gap
+        # between requests, and the time that takes.
+        source = get_source("skelbiu")
+        assert int(source.spider_args["max_pages"]) >= 25
+        assert source.delay_s >= 6
+        assert source.timeout_s >= 7200
+
     def test_tpdris_runs_weekly(self):
         assert get_source("tpdris").schedule == Schedule(hour=4, minute=0, day_of_week="sun")
 

@@ -145,20 +145,21 @@ class ListRound3(E2ETestCase):
 
     # --- rejected ---
 
-    def test_a_rejected_property_leaves_the_list_and_the_switch_brings_it_back(self):
+    def test_a_rejected_property_leaves_the_list_and_shows_only_in_its_tab(self):
         listing = self.api.listing_id(HOUSE)
         self.addCleanup(self.api.mark, listing, stage=None)
         self.api.mark(listing, stage="rejected")
         self.open("/listings")
         expect(self.cards()).to_have_count(VISI - 1)
         expect(self.card(HOUSE)).to_have_count(0)
+        expect(self.page.get_by_role("switch", name="Rodyti atmestus")).to_have_count(0)
 
-        self.page.get_by_role("switch", name="Rodyti atmestus").click()
-        expect(self.page).to_have_url(re.compile(r"[?&]show_rejected=1"))
-        expect(self.cards()).to_have_count(VISI)
+        self.page.get_by_role("link", name=re.compile(r"^Atmesta")).click()
+        expect(self.page).to_have_url(re.compile(r"[?&]view=rejected"))
+        expect(self.cards()).to_have_count(1)
         expect(self.stage_select(self.card(HOUSE))).to_have_value("rejected")
 
-        # Asking for the stage by name shows it without the switch.
+        # Asking for the stage by name shows it too.
         self.open("/listings?stage=rejected")
         expect(self.cards()).to_have_count(1)
         self.assertEqual({HOUSE}, self.titles())
@@ -176,6 +177,24 @@ class ListRound3(E2ETestCase):
         expect(self.card(OTHER_HOUSE)).to_have_count(1)
         expect(self.cards()).to_have_count(VISI)
         self.assertEqual("", self.api.get(f"/listings/{listing}")["stage"])
+
+    def test_the_atmesti_button_moves_an_ad_to_its_tab_and_back(self):
+        listing = self.api.listing_id(OTHER_HOUSE)
+        self.addCleanup(self.api.mark, listing, stage=None)
+        self.open("/listings")
+        self.card(OTHER_HOUSE).get_by_role("button", name="Atmesti", exact=True).click()
+        expect(self.card(OTHER_HOUSE)).to_have_count(0)
+        expect(self.cards()).to_have_count(VISI - 1)
+        self.assertEqual("rejected", self.api.get(f"/listings/{listing}")["stage"])
+
+        self.open("/listings?view=rejected")
+        expect(self.cards()).to_have_count(1)
+        self.card(OTHER_HOUSE).get_by_role("button", name="Grąžinti").click()
+        expect(self.cards()).to_have_count(0)
+        self.assertEqual("", self.api.get(f"/listings/{listing}")["stage"])
+
+        self.open("/listings")
+        expect(self.cards()).to_have_count(VISI)
 
     # --- sort ---
 

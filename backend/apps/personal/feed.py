@@ -13,8 +13,9 @@ always agree (they all go through `feed_queryset` and `view_q`):
   counts (`is_favourite`, `seen_at`, "new" when there is no previous visit, the `stage`
   filter), PUT mark writes to all of them (apps/personal/services.apply_mark_to_property),
   and a row shows them folded into one (apps/personal/marks.fold_marks).
-- `hide_rejected` leaves out a property whose stage is rejected (asked for by the list and
-  the triage page; off by default).
+- `hide_rejected` leaves a property whose stage is rejected ("Atmesta") out of every view
+  but `rejected` (asked for by the list, triage, the map and the export; off by default).
+  The `rejected` view lists only those properties, hidden or inactive ones too.
 - The land filters (`hide_reserved`, `land_purpose`, `utilities`) judge the property by its
   representative, like price and size. Days on market count from the first sighting on any
   of its portals; the price cuts are the representative's own history (apps/personal/facts).
@@ -122,6 +123,7 @@ class FeedContext:
     max_home_distance_m: int | None
     show_hidden: bool
     include_inactive: bool
+    hide_rejected: bool
     saved_search: SavedSearch | None
     now: datetime
 
@@ -144,6 +146,7 @@ def resolve_context(filters: FeedFilters, now: datetime | None = None) -> FeedCo
         max_home_distance_m=limit,
         show_hidden=show_hidden,
         include_inactive=filters.include_inactive,
+        hide_rejected=filters.hide_rejected,
         saved_search=search,
         now=now or timezone.now(),
     )
@@ -255,10 +258,8 @@ def _apply_filters(qs: QuerySet[Listing], filters: FeedFilters, ctx: FeedContext
     stages = _known(filters.stage, [*ListingMark.Stage.values, STAGE_ANY], "stage")
     if stages:
         qs = qs.filter(_stage_q(stages))
-    if filters.hide_rejected:
-        # A property is rejected when any of its listings carries that stage (marks are the
-        # property's). The owner's decision, so it is their switch: nothing hides it by default.
-        qs = qs.filter(~_stage_q([ListingMark.Stage.REJECTED]))
+    # `hide_rejected` is not a filter here: it is part of each view (`view_q`), so the
+    # "Atmesta" view still finds the rejected properties the other views leave out.
     if (filters.lat is None) != (filters.lng is None):
         raise HttpError(422, "lat and lng go together")
     if filters.lat is not None:
@@ -285,6 +286,11 @@ def _annotate(qs: QuerySet[Listing], ctx: FeedContext) -> QuerySet[Listing]:
         ),
         is_new=ExpressionWrapper(is_new, output_field=BooleanField()),
         price_dropped=ExpressionWrapper(_price_drop_q(ctx.now), output_field=BooleanField()),
+        # A property is rejected when any of its listings carries that stage (marks are the
+        # property's).
+        is_rejected=ExpressionWrapper(
+            _stage_q([ListingMark.Stage.REJECTED]), output_field=BooleanField()
+        ),
     )
 
 
@@ -296,17 +302,23 @@ def feed_queryset(filters: FeedFilters, ctx: FeedContext) -> QuerySet[Listing]:
 
 def view_q(view: FeedView, ctx: FeedContext) -> Q:
     """The one definition of each view, used by the list, the map and the tab counts."""
+    if view == FeedView.REJECTED:
+        # Every rejected property, wherever it lies and whether or not it is still listed:
+        # this tab is the one place they are kept.
+        return Q(is_rejected=True)
+    # The owner's "Atmesti" takes a property off every other view (`hide_rejected`).
+    kept = Q(is_rejected=False) if ctx.hide_rejected else _TRUE
     if view == FeedView.FAVOURITES:
-        return Q(is_favourite=True)
+        return kept & Q(is_favourite=True)
     shown = _TRUE if ctx.show_hidden else Q(is_hidden=False)
     if view == FeedView.INACTIVE:
-        return Q(is_active=False) & shown
+        return kept & Q(is_active=False) & shown
     active = _TRUE if ctx.include_inactive else Q(is_active=True)
     if view == FeedView.HIDDEN:
-        return active & Q(is_hidden=True)
+        return kept & active & Q(is_hidden=True)
     if view == FeedView.NEW:
-        return active & shown & Q(is_new=True)
-    return active & shown
+        return kept & active & shown & Q(is_new=True)
+    return kept & active & shown
 
 
 def view_counts(qs: QuerySet[Listing], ctx: FeedContext) -> dict[str, int]:

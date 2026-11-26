@@ -81,7 +81,7 @@ class MapPage(E2ETestCase):
         expect(self.page).not_to_have_url(re.compile(r"[?&]type="))
         expect(self.page.locator("p[aria-live=polite]").first).to_contain_text("10")
 
-    def test_a_rejected_property_is_off_the_map_until_hidden_ones_are_shown(self):
+    def test_a_rejected_property_stays_off_the_map(self):
         listing = self.api.listing_id("Kartenoje")
         self.addCleanup(self.api.mark, listing, stage=None)
         self.api.mark(listing, stage="rejected")
@@ -89,9 +89,9 @@ class MapPage(E2ETestCase):
         self.open_map()
         self.assertEqual(9, self.map_count())
         self.assertEqual(9, self.list_count(""))
-        # "Rodyti paslėptus" brings back the rejected one together with the disliked area's ad.
+        # "Rodyti paslėptus" brings back the disliked area's ad, never the rejected one.
         self.open_map("?hidden=1")
-        self.assertEqual(11, self.map_count())
+        self.assertEqual(10, self.map_count())
 
     def test_the_legend_tells_a_house_from_a_plot(self):
         self.open_map()

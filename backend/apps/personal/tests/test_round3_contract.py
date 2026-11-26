@@ -448,6 +448,31 @@ class TestFilters:
         assert len(ids(feed(client))) == 3  # off by default: a stage hides nothing
         assert feed(client, hide_rejected="true")["counts"]["all"] == 1
 
+    def test_the_rejected_view_lists_only_rejected_properties(self, client):
+        # "Atmesta": rejected ads leave every other tab and show only in this one, even
+        # while the other tabs hide them.
+        kept = make()
+        rejected = make()
+        on_two_portals = make()
+        sibling = make(source="skelbiu")
+        cluster(on_two_portals, sibling)
+        services.apply_mark(rejected, is_favourite=None, note=None, seen=None, stage="rejected")
+        services.apply_mark(sibling, is_favourite=None, note=None, seen=None, stage="rejected")
+
+        body = feed(client, view="rejected", hide_rejected="true")
+        assert len(ids(body)) == 2
+        assert kept.pk not in ids(body)
+        assert body["counts"]["rejected"] == 2
+        assert body["counts"]["all"] == 1
+        assert ids(feed(client, hide_rejected="true")) == [kept.pk]
+
+    def test_a_rejected_property_in_a_disliked_place_still_shows_in_the_rejected_view(self, client):
+        rejected = make()
+        services.apply_mark(rejected, is_favourite=None, note=None, seen=None, stage="rejected")
+        dislike(KRETINGA)
+
+        assert ids(feed(client, view="rejected", hide_rejected="true")) == [rejected.pk]
+
     def test_a_cleared_stage_is_no_stage(self, client):
         listing = make()
         services.apply_mark(listing, is_favourite=True, note=None, seen=None, stage="call")
@@ -471,7 +496,14 @@ class TestFilters:
 
         counts = feed(client, hide_reserved="true")["counts"]
 
-        assert counts == {"all": 1, "new": 1, "favourites": 0, "hidden": 1, "inactive": 0}
+        assert counts == {
+            "all": 1,
+            "new": 1,
+            "favourites": 0,
+            "hidden": 1,
+            "inactive": 0,
+            "rejected": 0,
+        }
 
     @pytest.mark.parametrize(
         "params",

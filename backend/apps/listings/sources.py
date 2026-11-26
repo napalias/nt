@@ -348,14 +348,17 @@ SOURCES: tuple[Source, ...] = (
         label="Skelbiu.lt",
         kind=Kind.LISTING,
         fetch_mode=FetchMode.CURL_CFFI,
-        delay_s=3,
+        # Six scans in a row hit the old 10-page cap (2026-11-26): 25 pages, read more slowly
+        # (6 s between requests), with two hours to do it.
+        delay_s=6,
+        timeout_s=7200,
         schedule=Schedule(hour=6, minute=40),
         targets=_houses(
             # A keyword search, not a category: the spider keeps only Kretinga district ads
             # under the Namai category, judged on each listing page. Pages are `/N`.
             "https://www.skelbiu.lt/paieska/namai-kretingoje/",
         ),
-        spider_args={**_REGION, "max_pages": "10"},
+        spider_args={**_REGION, "max_pages": "25"},
         mixed_feed=True,
         note=(
             "curl_cffi (Chrome TLS fingerprint): listing pages answer plain HTTP with a 403. "

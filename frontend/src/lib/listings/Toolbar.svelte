@@ -242,7 +242,6 @@
 	<div class="page-container flex flex-wrap items-center gap-x-6 gap-y-2 pb-3">
 		<Switch bind:checked={form.showHidden} label="Rodyti paslėptus" class="items-center" />
 		<Switch bind:checked={form.hideReserved} label="Slėpti rezervuotus" class="items-center" />
-		<Switch bind:checked={form.showRejected} label="Rodyti atmestus" class="items-center" />
 		<div class="flex items-center gap-2 max-sm:w-full max-sm:justify-between sm:ml-auto">
 			{#if plotFilters}
 				<Button

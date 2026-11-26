@@ -71,7 +71,7 @@ class StartTest(unittest.TestCase):
     def test_args_come_from_the_registry_and_can_be_overridden(self) -> None:
         s = spider()
         self.assertEqual(s.target, "house")
-        self.assertEqual(s.max_pages, 10)
+        self.assertEqual(s.max_pages, 25)
         self.assertEqual(s.region, "kretinga")
         self.assertEqual(spider(max_pages="1").max_pages, 1)
 

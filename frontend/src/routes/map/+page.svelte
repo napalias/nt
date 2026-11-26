@@ -81,9 +81,9 @@
 		return {
 			view,
 			show_hidden: hiddenOn,
-			// Like the list: a property the owner rejected is set aside. "Rodyti paslėptus" brings
-			// those back together with the ads in disliked areas.
-			hide_rejected: !hiddenOn,
+			// Like the list: a property the owner rejected is off the map for good; the list's
+			// "Atmesta" tab is the one place it shows.
+			hide_rejected: true,
 			include_inactive: inactiveOn,
 			saved_search: savedParam && Number.isFinite(saved) ? saved : null,
 			property_types: typeParam || null

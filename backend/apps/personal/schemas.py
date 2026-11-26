@@ -215,6 +215,9 @@ class FeedView(str, Enum):
     FAVOURITES = "favourites"
     HIDDEN = "hidden"
     INACTIVE = "inactive"
+    # "Atmesta": the properties the owner rejected, and only those; the other views leave
+    # them out while `hide_rejected` is on.
+    REJECTED = "rejected"
 
 
 class FeedSort(str, Enum):
@@ -364,6 +367,7 @@ class FeedCountsOut(Schema):
     favourites: int
     hidden: int
     inactive: int
+    rejected: int
 
 
 class FeedPageOut(Schema):

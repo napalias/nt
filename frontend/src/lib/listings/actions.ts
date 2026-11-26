@@ -9,9 +9,11 @@ import {
 	patchDislikedLocation,
 	setMark,
 	type DislikedLocation,
-	type FeedListing
+	type FeedListing,
+	type Mark
 } from '$lib/api/app';
 import { errorMessage } from '$lib/api/http';
+import { isStage } from '$lib/progress/stages';
 import { plural, toast } from '$lib/ui';
 import { distanceM } from '$lib/geo';
 
@@ -33,6 +35,38 @@ export async function toggleFavourite(item: FeedListing, apply: Apply): Promise<
 export async function saveNote(item: FeedListing, note: string, apply: Apply): Promise<void> {
 	const mark = await setMark(item.id, { note });
 	apply({ note: mark.note });
+}
+
+/**
+ * "Atmesti": give the property the stage rejected, which takes it off every tab but
+ * "Atmesta" (on all its portals: marks are the property's). With `restore`, the stage is
+ * cleared and the property comes back. The toast's "Atšaukti" puts the previous stage back.
+ * `onsaved` gets each saved mark, so the page can drop or return the card.
+ */
+export async function setRejected(
+	item: FeedListing,
+	restore: boolean,
+	onsaved: (mark: Mark) => void
+): Promise<void> {
+	const previous = item.stage;
+	let mark: Mark;
+	try {
+		mark = await setMark(item.id, { stage: restore ? null : 'rejected' });
+	} catch (e) {
+		toast.error(`Nepavyko pakeisti: ${errorMessage(e)}`);
+		return;
+	}
+	onsaved(mark);
+	toast.show(restore ? 'Skelbimas grąžintas į sąrašą' : 'Atmesta', {
+		actionLabel: 'Atšaukti',
+		onaction: async () => {
+			try {
+				onsaved(await setMark(item.id, { stage: isStage(previous) ? previous : null }));
+			} catch (e) {
+				toast.error(`Nepavyko atšaukti: ${errorMessage(e)}`);
+			}
+		}
+	});
 }
 
 /** Is this ad inside the disliked area? Used to take it off the list before the reload. */

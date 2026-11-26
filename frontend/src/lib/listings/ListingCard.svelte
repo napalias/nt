@@ -32,14 +32,36 @@
 		ondislike: (item: FeedListing) => Promise<void>;
 		/** The stage was saved (or an undo put it back): the page updates the item. */
 		onstage: (item: FeedListing, mark: Mark) => void;
+		/** "Atmesti" (or "Grąžinti" on a rejected property). Return the promise, like ondislike. */
+		onreject: (item: FeedListing) => Promise<void>;
 		/** One clock for the whole list ("prieš 2 d."). */
 		now?: Date;
 	}
 
-	let { item, tracker, onfavourite, onnote, ondislike, onstage, now = new Date() }: Props = $props();
+	let {
+		item,
+		tracker,
+		onfavourite,
+		onnote,
+		ondislike,
+		onstage,
+		onreject,
+		now = new Date()
+	}: Props = $props();
 
 	let imageFailed = $state(false);
 	let disliking = $state(false);
+	let rejecting = $state(false);
+	const rejected = $derived(item.stage === 'rejected');
+
+	async function reject() {
+		rejecting = true;
+		try {
+			await onreject(item);
+		} finally {
+			rejecting = false;
+		}
+	}
 
 	const photo = $derived(item.photo_urls[0]);
 	const unseen = $derived(!item.seen_at);
@@ -248,6 +270,14 @@
 					{item.note ? 'Keisti pastabą' : 'Pastaba'}
 				</Button>
 				<CompareToggle listingId={item.id} />
+				<Button
+					variant="quiet"
+					icon={rejected ? 'eye' : 'eye-off'}
+					loading={rejecting}
+					onclick={reject}
+				>
+					{rejected ? 'Grąžinti' : 'Atmesti'}
+				</Button>
 				<Button
 					variant="quiet"
 					icon="map-pin"

@@ -17,7 +17,13 @@
 	import { errorMessage } from '$lib/api/http';
 	import CompareTray from '$lib/compare/CompareTray.svelte';
 	import ExportCsvButton from '$lib/export/ExportCsvButton.svelte';
-	import { dislikePlace, isInside, toggleFavourite, saveNote } from '$lib/listings/actions';
+	import {
+		dislikePlace,
+		isInside,
+		saveNote,
+		setRejected,
+		toggleFavourite
+	} from '$lib/listings/actions';
 	import ListingCard from '$lib/listings/ListingCard.svelte';
 	import NoteDialog from '$lib/listings/NoteDialog.svelte';
 	import {
@@ -191,7 +197,11 @@
 	 * when a stage filter is on (the card may no longer match) and when an undo returns a card the
 	 * list had already dropped. */
 	function onstage(item: FeedListing, mark: Mark) {
-		const rejectedAway = mark.stage === 'rejected' && query.hide_rejected === true;
+		// In "Atmesta" a property leaves once it is no longer rejected; elsewhere once it is.
+		const rejectedAway =
+			view === 'rejected'
+				? mark.stage !== 'rejected'
+				: mark.stage === 'rejected' && query.hide_rejected === true;
 		const onScreen = items.some((i) => i.id === item.id);
 		if (rejectedAway) {
 			items = items.filter((i) => i.id !== item.id);
@@ -209,6 +219,9 @@
 
 	const ondislike = (item: FeedListing) =>
 		dislikePlace(item, { onhidden: hideInside, onundone: () => void load(true) });
+
+	const onreject = (item: FeedListing) =>
+		setRejected(item, item.stage === 'rejected', (mark) => onstage(item, mark));
 
 	// --- Paging and empty states ---
 	function pageHref(n: number): string {
@@ -243,6 +256,11 @@
 		inactive: {
 			title: 'Neaktualių skelbimų nėra',
 			description: 'Skelbimai, kurie dingo iš svetainių, bus rodomi čia, ne ištrinti.'
+		},
+		rejected: {
+			title: 'Atmestų skelbimų nėra',
+			description:
+				'Paspauskite „Atmesti“ prie skelbimo: jis dings iš visų sąrašų ir bus rodomas tik čia.'
 		}
 	};
 
@@ -309,7 +327,16 @@
 		<ul class="flex flex-col gap-3">
 			{#each items as item (item.id)}
 				<li>
-					<ListingCard {item} {tracker} {now} {onfavourite} {onnote} {ondislike} {onstage} />
+					<ListingCard
+						{item}
+						{tracker}
+						{now}
+						{onfavourite}
+						{onnote}
+						{ondislike}
+						{onstage}
+						{onreject}
+					/>
 				</li>
 			{/each}
 		</ul>
