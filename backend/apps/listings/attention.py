@@ -5,10 +5,13 @@ handler (scrapers/realestate_spiders/captcha.py) calls `open_for_block`. That op
 refreshes, the one open AttentionItem of that source and kind (never a pile of rows), tells
 the owner once per item, and marks the source's browser session as needing a person.
 
-The owner then solves it by hand in the source's browser profile (docs/BROWSER_SESSIONS.md)
-and says so: `resolve` closes the item and queues `tasks.resume_after_attention`, which runs
-the source again through the same profile. `dismiss` closes it without a scan. Nothing is
-ever deleted.
+For a session source the crawl also opens the blocked page in the live browser
+(apps/listings/live_browser.take_over_block), where the owner sees it on /activity. He solves
+it by hand in the source's browser profile (docs/BROWSER_SESSIONS.md) and says so: `resolve`
+(or closing that live browser session) closes the item and queues
+`tasks.resume_after_attention`, which runs the source again through the same profile.
+`dismiss` closes it without a scan; either closes a live browser session opened for the item.
+Nothing is ever deleted.
 
 The removed-ad guard (apps/listings/lifecycle.py) opens a `mass_miss` item through
 `open_for_mass_miss` when it takes a complete scan for a broken one, and closes it through
@@ -79,6 +82,11 @@ def session_command(spider: str) -> str:
     return f"pnpm session {spider}"
 
 
+def activity_url() -> str:
+    """The activity page, where the live browser shows the source's profile (/activity)."""
+    return f"{settings.APP_BASE_URL.rstrip('/')}/activity"
+
+
 def source_label(spider: str) -> str:
     try:
         return get_source(spider).label
@@ -129,12 +137,12 @@ def what_to_do(
         return _mass_miss_steps(spider, url, since, property_type)
     if kind in SESSION_KINDS and is_session_source(spider):
         return (
-            f"1. Terminale paleiskite: {session_command(spider)}\n"
-            f"2. Naršyklėje atsidarykite {settings.BROWSER_SESSION_VIEW_URL}\n"
-            "3. Ten išspręskite patikrą arba prisijunkite patys (programa slaptažodžių "
-            "nesaugo), tada uždarykite naršyklės langą.\n"
-            "4. Čia paspauskite „Sutvarkyta, tęsti skenavimą“: šaltinis bus nuskaitytas iš "
-            "naujo su ta pačia naršyklės sesija."
+            f"1. Atsidarykite {activity_url()}: gyvoje naršyklėje rodomas šio šaltinio "
+            "profilis su užblokuotu puslapiu (jei ne, spauskite „Spręsti naršyklėje“).\n"
+            "2. Ten išspręskite patikrą arba prisijunkite patys (programa slaptažodžių "
+            "nesaugo).\n"
+            "3. Paspauskite „Uždaryti“ arba „Išspręsta“: šaltinis bus nuskaitytas iš naujo "
+            "toje pačioje naršyklėje su ta pačia sesija."
         )
     if kind in SESSION_KINDS:
         where = f" ({url})" if url else ""
@@ -206,7 +214,21 @@ def open_for_block(spider: str, kind: str, url: str, run_id: int | None) -> Atte
     item, _ = open_item(spider, kind, url, _run_of(spider, run_id), message)
     if kind in SESSION_KINDS and is_session_source(spider):
         record_session_status(spider, SourceState.Session.NEEDS_HUMAN)
+        _take_over(item)
     return item
+
+
+def _take_over(item: AttentionItem) -> None:
+    """Open the blocked page in the live browser for the owner (apps/listings/live_browser.py).
+    Best effort: the item and the message are what matter, so this never fails the block."""
+    from apps.listings import live_browser
+
+    try:
+        live_browser.take_over_block(item)
+    except Exception:
+        logger.warning(
+            "Could not open %s's blocked page in the live browser", item.spider, exc_info=True
+        )
 
 
 def open_for_mass_miss(
@@ -298,7 +320,7 @@ def notification_text(item: AttentionItem) -> tuple[str, str]:
         "Ką daryti:",
         steps_for(item),
         "",
-        "Visi laukiantys dalykai: puslapis /scans (eilė „Reikia dėmesio“).",
+        f"Visi laukiantys dalykai: {activity_url()} (skiltis „Reikia jūsų“) ir puslapis /scans.",
     ]
     return subject, "\n".join(lines)
 
@@ -358,13 +380,24 @@ def resolve(item: AttentionItem, note: str = "") -> AttentionItem:
     from apps.listings.tasks import resume_after_attention
 
     closed = _close(item, AttentionItem.Status.RESOLVED, note, resume=True)
+    _close_live_browser(closed)
     transaction.on_commit(lambda: resume_after_attention.delay(closed.pk))
     return closed
 
 
 def dismiss(item: AttentionItem, note: str = "") -> AttentionItem:
     """The owner does not want this fixed: close the item, queue nothing."""
-    return _close(item, AttentionItem.Status.DISMISSED, note, resume=False)
+    closed = _close(item, AttentionItem.Status.DISMISSED, note, resume=False)
+    _close_live_browser(closed)
+    return closed
+
+
+def _close_live_browser(item: AttentionItem) -> None:
+    """A live browser session opened for this item closes with it: the resume scan would
+    otherwise wait behind it on the one screen."""
+    from apps.listings import live_browser
+
+    live_browser.close_for_item(item.pk)
 
 
 def clear(item: AttentionItem, note: str) -> AttentionItem:

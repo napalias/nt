@@ -745,3 +745,16 @@ def resume_after_attention(item_id: int) -> dict:
     from apps.listings import attention
 
     return attention.resume(item_id)
+
+
+# --- The live browser: a source's profile opened for the owner (apps/listings/live_browser.py) --
+
+
+@shared_task
+def open_live_browser(session_id: int) -> dict:
+    """Open one LiveBrowserSession on the live browser's screen and keep it until the owner
+    closes it or its time is up. Routed to the `browser` queue (apps/listings/routing.py), so
+    it waits for a scan on that screen to end, and a scan waits for it."""
+    from apps.listings import live_browser
+
+    return live_browser.run_session(session_id)

@@ -32,7 +32,7 @@ def email_only(settings):
 @pytest.fixture
 def session_on(settings):
     settings.BROWSER_SESSION_SOURCES = ["aruodas"]
-    settings.BROWSER_SESSION_VIEW_URL = "http://localhost:6080/vnc.html"
+    settings.APP_BASE_URL = "http://app.test/"
 
 
 def _open(spider="aruodas", kind="captcha", url=URL, run=None, message="m"):
@@ -90,8 +90,9 @@ class TestNotify:
         message = mail.outbox[0]
         assert message.to == ["digest@example.test"]
         assert "Aruodas.lt" in message.subject
-        assert "pnpm session aruodas" in message.body
-        assert "http://localhost:6080/vnc.html" in message.body
+        # The live browser on the activity page is the way to solve it, not a terminal.
+        assert "http://app.test/activity" in message.body
+        assert "pnpm session" not in message.body
         assert AttentionItem.objects.get().notified_at is not None
 
     def test_no_recipient_claims_nothing(self, settings):
@@ -308,9 +309,10 @@ class TestApi:
         assert row["status"] == "open" and row["status_label"] == "Laukia"
         assert row["url"] == URL
         assert row["session_source"] is True
+        # The terminal path still works; the page points at the live browser.
         assert row["session_command"] == "pnpm session aruodas"
-        assert row["session_url"] == "http://localhost:6080/vnc.html"
-        assert "pnpm session aruodas" in row["what_to_do"]
+        assert row["session_url"] == "http://app.test/activity"
+        assert "http://app.test/activity" in row["what_to_do"]
         for key in ("created_at", "last_seen_at", "notified_at", "resolved_at"):
             assert key in row
 

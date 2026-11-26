@@ -355,7 +355,8 @@ class AruodasCleanupTest(unittest.TestCase):
     def test_obeys_robots_and_passes_no_hiding_flags(self) -> None:
         settings = self.spider_cls.custom_settings
         self.assertNotIn("ROBOTSTXT_OBEY", settings)
-        self.assertNotIn("args", settings["PLAYWRIGHT_LAUNCH_OPTIONS"])
+        # The launch options are the project's (headless or headed, nothing else).
+        self.assertNotIn("PLAYWRIGHT_LAUNCH_OPTIONS", settings)
         self.assertIsNone(settings["PLAYWRIGHT_PROCESS_REQUEST_HEADERS"])
 
     def test_docstring_names_perimeterx_not_cloudflare_as_the_wall(self) -> None:

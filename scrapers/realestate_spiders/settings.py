@@ -6,6 +6,7 @@
 #     https://docs.scrapy.org/en/latest/topics/settings.html
 
 import os
+from collections.abc import Mapping
 
 BOT_NAME = "realestate_spiders"
 
@@ -52,7 +53,17 @@ DOWNLOAD_HANDLERS = {
 }
 
 PLAYWRIGHT_BROWSER_TYPE = "chromium"
-PLAYWRIGHT_LAUNCH_OPTIONS = {"headless": True}
+
+
+def browser_headed(environ: Mapping[str, str] = os.environ) -> bool:
+    """BROWSER_HEADED=1 is set only in the live browser (docker-compose.yml `live_browser`):
+    its crawls show on the virtual screen the owner watches on /activity. Everywhere else the
+    browser stays headless. Only this changes: no flag, user agent or header is added."""
+    return environ.get("BROWSER_HEADED") == "1"
+
+
+BROWSER_HEADED = browser_headed()
+PLAYWRIGHT_LAUNCH_OPTIONS = {"headless": not BROWSER_HEADED}
 
 # ---------------------------------------------------------------------------
 # Block detection: challenge/captcha/login pages (also HTTP 200 ones), 401/403/429 and
@@ -138,7 +149,8 @@ BROWSER_SESSION_MAX_PAGES = int(os.environ.get("BROWSER_SESSION_MAX_PAGES", "30"
 BROWSER_SESSION_MAX_PAGES_PER_DAY = int(os.environ.get("BROWSER_SESSION_MAX_PAGES_PER_DAY", "60"))
 # How long a scan may hold the profile lock before the session browser may take it over.
 BROWSER_SESSION_SCAN_HOLD_S = 7200
-BROWSER_SESSION_HEADLESS = True
+# A session crawl's persistent context: headed in the live browser, like every other crawl.
+BROWSER_SESSION_HEADLESS = not BROWSER_HEADED
 
 # Record each run (pages, found, new, updated, dropped) for the frontend /scans page.
 EXTENSIONS = {

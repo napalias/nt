@@ -591,3 +591,71 @@ class AttentionItem(models.Model):
 
     def __str__(self) -> str:
         return f"{self.spider}: {self.kind} ({self.status})"
+
+
+class LiveBrowserSession(models.Model):
+    """One time a source's browser profile was opened for the owner in the live browser.
+
+    The live browser (compose service `live_browser`, docs/BROWSER_SESSIONS.md) is a headed
+    Chromium on a virtual screen that the owner watches and drives from /activity. It also
+    runs the scans of browser sources, one thing at a time, so a session waits in the
+    `browser` queue until the screen is free. `manual` sessions are opened from the page;
+    `block` ones are opened by a crawl that met a CAPTCHA, check or login wall
+    (apps/listings/live_browser.take_over_block), and closing one resolves its attention item,
+    which re-runs the scan in the same browser. Never deleted."""
+
+    class Purpose(models.TextChoices):
+        MANUAL = "manual", "Atidaryta jums"
+        BLOCK = "block", "Patikrai išspręsti"
+
+    class Status(models.TextChoices):
+        QUEUED = "queued", "Eilėje"
+        OPEN = "open", "Atidaryta"
+        CLOSED = "closed", "Uždaryta"
+        FAILED = "failed", "Nepavyko"
+
+    ACTIVE_STATUSES = (Status.QUEUED, Status.OPEN)
+
+    source = models.CharField(max_length=32, db_index=True, verbose_name="Šaltinis")
+    url = models.URLField(max_length=1000, verbose_name="Adresas")
+    purpose = models.CharField(
+        max_length=8, choices=Purpose.choices, default=Purpose.MANUAL, verbose_name="Paskirtis"
+    )
+    attention_item = models.ForeignKey(
+        AttentionItem,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="live_browser_sessions",
+        verbose_name="Įspėjimas",
+    )
+    status = models.CharField(
+        max_length=8,
+        choices=Status.choices,
+        default=Status.QUEUED,
+        db_index=True,
+        verbose_name="Būsena",
+    )
+    # True while the session is queued or open, NULL after. Unique, and Postgres lets any
+    # number of rows hold NULL, so at most one session holds the one screen at a time, even
+    # when two requests race.
+    holds_screen = models.BooleanField(
+        null=True, blank=True, unique=True, default=True, verbose_name="Užima ekraną"
+    )
+    minutes = models.PositiveSmallIntegerField(verbose_name="Trukmė, min.")
+    close_requested = models.BooleanField(default=False, verbose_name="Paprašyta uždaryti")
+    requested_at = models.DateTimeField(
+        default=timezone.now, db_index=True, verbose_name="Paprašyta"
+    )
+    started_at = models.DateTimeField(null=True, blank=True, verbose_name="Atidaryta")
+    ends_at = models.DateTimeField(null=True, blank=True, verbose_name="Užsidarys")
+    ended_at = models.DateTimeField(null=True, blank=True, verbose_name="Uždaryta")
+    note = models.CharField(max_length=200, blank=True, verbose_name="Pastaba")
+
+    class Meta:
+        verbose_name = "Gyvos naršyklės sesija"
+        verbose_name_plural = "Gyvos naršyklės sesijos"
+        ordering = ["-requested_at", "-pk"]
+
+    def __str__(self) -> str:
+        return f"{self.source} {self.purpose} ({self.status})"

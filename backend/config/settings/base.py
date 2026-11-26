@@ -111,11 +111,11 @@ CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="redis://redis:6379/0")
 CELERY_RESULT_BACKEND = CELERY_BROKER_URL
 CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
-# run_spider shells out to `scrapy`, which only exists in the scrapers image.
-# It goes to the `scraping` queue, consumed by the `scraper_worker` compose service.
-CELERY_TASK_ROUTES = {
-    "apps.listings.tasks.run_spider": {"queue": "scraping"},
-}
+# run_spider shells out to `scrapy`, which only exists in the scrapers image. A router
+# (apps/listings/routing.py) sends it to `browser` for sources that scan in a browser (the
+# `live_browser` service, headed, on the screen /activity shows) and to `scraping` for the
+# rest (`scraper_worker`). open_live_browser goes to `browser` too. Every other task: `celery`.
+CELERY_TASK_ROUTES = ("apps.listings.routing.route_task",)
 
 # --- App-specific ---
 DEFAULT_SEARCH_RADIUS_M = 5000
@@ -258,13 +258,45 @@ SCAN_CAP_LOOKBACK = env.int("SCAN_CAP_LOOKBACK", default=40)
 # Sources that scan through a persistent browser profile. The scrapers read the same env var
 # (scrapers/realestate_spiders/settings.py). Empty: no source uses a session.
 BROWSER_SESSION_SOURCES = env.list("BROWSER_SESSION_SOURCES", default=[])
-# Where the owner sees the session browser (`pnpm session <source>`, noVNC on 127.0.0.1).
-BROWSER_SESSION_VIEW_URL = env(
-    "BROWSER_SESSION_VIEW_URL",
-    default="http://localhost:6080/vnc.html?autoconnect=1&resize=scale",
-)
+# Messages and attention items point the owner at the activity page (APP_BASE_URL/activity),
+# where the live browser shows the source's profile (apps/listings/live_browser.py).
 # Most items GET /api/attention/ returns.
 ATTENTION_LIST_LIMIT = 200
+# Where the profiles live in the scrapers containers (the `browser_profiles` volume).
+BROWSER_PROFILES_DIR = env("BROWSER_PROFILES_DIR", default="/profiles")
+# How long a profile opened for the owner stays open at most (live browser and
+# `pnpm session`); also the cap on the minutes POST /api/live-browser/open accepts.
+BROWSER_SESSION_VIEW_MINUTES = env.int("BROWSER_SESSION_VIEW_MINUTES", default=30)
+
+# --- Live browser and the activity page (apps/listings/live_browser.py, activity_api.py) ---
+# A crawl in the live browser that meets a CAPTCHA, check or login wall opens the blocked page
+# there for the owner (a "block" session). Off: only the attention item and the message.
+LIVE_BROWSER_TAKE_OVER = env.bool("LIVE_BROWSER_TAKE_OVER", default=True)
+# Is a worker consuming the `browser` queue? Celery's ping waits this long for answers, and
+# the answer (with the queue snapshot) is reused for this long.
+LIVE_BROWSER_PING_TIMEOUT_S = env.float("LIVE_BROWSER_PING_TIMEOUT_S", default=1.0)
+LIVE_BROWSER_STATUS_CACHE_S = env.int("LIVE_BROWSER_STATUS_CACHE_S", default=5)
+# How often an open session checks for a close request or its end time.
+LIVE_BROWSER_POLL_S = env.float("LIVE_BROWSER_POLL_S", default=2.0)
+# Chromium gets this long to quit after being asked, then it is killed.
+LIVE_BROWSER_STOP_GRACE_S = env.int("LIVE_BROWSER_STOP_GRACE_S", default=10)
+# A session still queued after this long is not opened any more (it waited behind scans for
+# hours, or no worker took it): it is marked failed and frees the screen.
+LIVE_BROWSER_QUEUE_MAX_MINUTES = env.int("LIVE_BROWSER_QUEUE_MAX_MINUTES", default=180)
+# An open session this long past its end time lost its worker (a restart): marked failed.
+LIVE_BROWSER_STALE_GRACE_MINUTES = env.int("LIVE_BROWSER_STALE_GRACE_MINUTES", default=5)
+# Origins allowed to open or close the live browser: a POST from any other web page in the
+# owner's own browser is refused. The dev server's screen proxy keeps the same rule
+# (frontend/vite.config.ts).
+LIVE_BROWSER_ALLOWED_ORIGINS = env.list(
+    "LIVE_BROWSER_ALLOWED_ORIGINS",
+    default=["http://localhost:5173", "http://127.0.0.1:5173"],
+)
+# The activity page: how many finished runs and live browser sessions it lists, and how old
+# a "running" row may be before it counts as a leftover of a killed crawl, not a scan.
+ACTIVITY_RECENT_RUNS = env.int("ACTIVITY_RECENT_RUNS", default=30)
+ACTIVITY_SESSIONS = env.int("ACTIVITY_SESSIONS", default=10)
+ACTIVITY_RUNNING_MAX_HOURS = env.int("ACTIVITY_RUNNING_MAX_HOURS", default=6)
 
 # --- Daily digest (apps/search/digest.py, apps/listings/channels.py) ---
 # Where mail goes. The defaults are the local Mailpit container, so with them nothing leaves
