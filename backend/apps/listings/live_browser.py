@@ -730,23 +730,28 @@ def run_session(
         _finish(session.pk, S.FAILED, note)
         return {"session": session_id, "result": S.FAILED, "note": _clip_note(note)}
 
+    # Queued -> open only if it is still queued: "Uždaryti" may have closed it meanwhile.
+    started = timezone.now()
+    ends_at = started + timedelta(minutes=session.minutes)
+    opened = LiveBrowserSession.objects.filter(pk=session.pk, status=S.QUEUED).update(
+        status=S.OPEN, started_at=started, ends_at=ends_at
+    )
+    if not opened:
+        lock.release()
+        return {"session": session_id, "result": "closed before it opened"}
+
     browser: Browser | None = None
     ended: Ended | None = None
     try:
         command = chromium_command(executable(), profile(session.source), session.url)
         browser = launch(command)
-        started = timezone.now()
-        ends_at = started + timedelta(minutes=session.minutes)
-        LiveBrowserSession.objects.filter(pk=session.pk).update(
-            status=S.OPEN, started_at=started, ends_at=ends_at
-        )
         logger.info(
             "Live browser session %d open: %s until %s", session.pk, session.source, ends_at
         )
         ended = _watch(session.pk, browser, ends_at, sleep)
     except Exception as exc:
         logger.exception("Live browser session %d failed", session_id)
-        _finish(session.pk, S.FAILED, f"Naršyklė neatsidarė: {type(exc).__name__}")
+        _finish(session.pk, S.FAILED, f"Naršyklė neatsidarė arba nutrūko: {type(exc).__name__}")
         return {"session": session_id, "result": S.FAILED}
     finally:
         if browser is not None:

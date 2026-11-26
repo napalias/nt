@@ -14,11 +14,12 @@ export DISPLAY=:99
 SCREEN=1366x900
 
 # The managed Chromium policy (what the browser may open; no downloads, password manager,
-# autofill or sign-in), written where Playwright's Chromium reads it: a Chromium build reads
-# /etc/chromium, a Chrome for Testing build /etc/opt/chrome_for_testing (which one Playwright
-# ships depends on the CPU). Written before any Chromium starts. Every browser here reads it,
-# the scans' too; it blocks nothing a scan needs, and DevTools stay on (Playwright drives the
-# browser through them).
+# autofill or sign-in), written where Playwright's Chromium reads it. Checked in this image
+# (Playwright 1.65, chromium-1255, arm64): /etc/opt/chrome_for_testing is the folder it reads;
+# /etc/chromium is written too, for a build that reads that one instead. Written before any
+# Chromium starts. Every browser here reads it, the scans' too; it blocks nothing a scan needs,
+# and DevTools stay on (Playwright drives the browser through them; devtools:// pages are
+# blocked).
 for dir in /etc/chromium/policies/managed /etc/opt/chrome_for_testing/policies/managed; do
   mkdir -p "$dir"
   cp /app/live/chromium-policy.json "$dir/nt-live-browser.json"

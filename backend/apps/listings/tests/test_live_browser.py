@@ -643,6 +643,21 @@ class TestRunSession:
         assert harness.run(session.pk)["result"] == S.CLOSED
         assert harness.locked == [] and harness.commands == []
 
+    def test_closed_while_the_lock_was_taken_never_opens(self):
+        """ "Uždaryti" lands between the task's first look and its switch to open."""
+        session = _session()
+
+        class ClosingLock(FakeLock):
+            def acquire(self):
+                super().acquire()
+                live_browser.request_close()
+
+        harness = Harness(lock=ClosingLock())
+        assert harness.run(session.pk)["result"] == "closed before it opened"
+        session.refresh_from_db()
+        assert session.status == S.CLOSED and session.holds_screen is None
+        assert harness.commands == [] and harness.lock.released == 1
+
     def test_waited_too_long(self, settings):
         settings.LIVE_BROWSER_QUEUE_MAX_MINUTES = 60
         session = _session(requested_at=timezone.now() - timedelta(minutes=61))

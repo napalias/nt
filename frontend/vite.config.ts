@@ -45,7 +45,9 @@ const TARGET = ['es2022', 'chrome89', 'edge89', 'firefox89', 'safari15'];
 export default defineConfig({
 	plugins: [sveltekit()],
 	build: { target: TARGET },
-	optimizeDeps: { esbuildOptions: { target: TARGET } },
+	// Pre-bundled at start: found only at its first (dynamic) import, the dev server would
+	// re-bundle then and reload the page the first time the screen is shown.
+	optimizeDeps: { include: ['@novnc/novnc'], esbuildOptions: { target: TARGET } },
 	server: {
 		host: '0.0.0.0',
 		port: PORT,

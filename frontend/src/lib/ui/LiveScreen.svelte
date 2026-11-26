@@ -39,7 +39,7 @@
 		viewOnly = $bindable(false),
 		socketPath = '/live-browser/socket',
 		preview,
-		label = 'Gyva naršyklė',
+		label = 'Naršyklės ekranas',
 		class: className = ''
 	}: Props = $props();
 

@@ -65,7 +65,10 @@ nt/
 │   │   │                       #   store.py (save one scraped ad), normalize.py, textnorm.py,
 │   │   │                       #   scrub.py, lifecycle.py (removed ads), health.py (retries,
 │   │   │                       #   source health), attention.py + attention_api.py (needs-attention
-│   │   │                       #   queue), channels.py (e-mail/Telegram), blocks.py, notify.py
+│   │   │                       #   queue), channels.py (e-mail/Telegram), blocks.py, notify.py,
+│   │   │                       #   live_browser.py (LiveBrowserSession: a profile opened for the
+│   │   │                       #   owner; take-over on a block), routing.py (Celery queue per
+│   │   │                       #   source), activity_api.py (/api/activity, /api/live-browser)
 │   │   ├── personal/           # the owner's layer: marks (favourite, note, stage, viewing date,
 │   │   │                       #   reminder; marks.py folds a property's marks), disliked places,
 │   │   │                       #   home point, keyword rules + scoring; feed.py = GET /api/listings,
@@ -96,26 +99,29 @@ nt/
 │   │   ├── browser_session.py  # persistent browser profile per source
 │   │   └── captcha.py          # CaptchaHandler: "human" (needs-attention item) or "noop"
 │   ├── recon/                  # `pnpm inspect` and the research notes on each site (SITES.md)
-│   ├── session/                # view.sh: the session browser behind `pnpm session`
+│   ├── live/                   # the live browser container: start.sh (screen, stream, worker),
+│   │                           #   chromium-policy.json (what its Chromium may open)
+│   ├── session/                # view.sh: the older session browser (compose profile `session`)
 │   ├── tests/                  # stdlib unittest
 │   ├── pyproject.toml
-│   ├── Dockerfile, Dockerfile.session
+│   ├── Dockerfile, Dockerfile.live, Dockerfile.session
 │   └── scrapy.cfg
 └── frontend/                   # SvelteKit
     ├── src/
     │   ├── routes/             # listings (+ [id], [id]/print), triage, progress, compare, map,
-    │   │                       #   filters, keywords, locations, settings, duplicates, scans;
+    │   │                       #   filters, keywords, locations, settings, duplicates, scans,
+    │   │                       #   activity (Veikla: live browser, running, needs you, done);
     │   │                       #   older: /, finder, search, searches,
     │   │                       #   preferences, property; ui = design-system page
     │   ├── lib/
-    │   │   ├── api/            # typed clients: app.ts, dedup.ts, digest.ts, keywords.ts,
-    │   │   │                   #   market.ts, scrapes.ts, http.ts (fetch helpers), older client.ts;
-    │   │   │                   #   schema.d.ts is generated from OpenAPI
+    │   │   ├── api/            # typed clients: activity.ts, app.ts, dedup.ts, digest.ts,
+    │   │   │                   #   keywords.ts, market.ts, scrapes.ts, http.ts (fetch helpers),
+    │   │   │                   #   older client.ts; schema.d.ts is generated from OpenAPI
     │   │   ├── ui/             # shared primitives (Button, Card, Dialog, Field, Badge, Toaster,
-    │   │   │                   #   ...), imported as `from '$lib/ui'`
+    │   │   │                   #   LiveScreen, ...), imported as `from '$lib/ui'`
     │   │   ├── geo.ts          # the one geometry module (distance, circle polygon, bounds)
     │   │   └── listings/, map/, locations/, filters/, duplicates/, scans/, settings/,
-    │   │       triage/, progress/, compare/, market/, export/
+    │   │       triage/, progress/, compare/, market/, export/, activity/
     │   │                       # per-page components and helpers
     │   └── app.html
     ├── package.json
@@ -136,12 +142,12 @@ pnpm status               # list containers
 
 # Scan now through the long-running scraper_worker (default: domoplius skelbiu alio realu, 2 pages)
 pnpm scrape
-pnpm scrape alio 5        # one spider, 5 pages
+pnpm scrape alio 5        # one spider, 5 pages (a browser source is queued for live_browser)
 
 # Map a site before writing or fixing a spider (report in scrapers/recon/out/)
 pnpm inspect domoplius
 
-# Browser session for a source (docs/BROWSER_SESSIONS.md); noVNC on http://localhost:6080
+# Open a source's profile in the live browser (docs/BROWSER_SESSIONS.md); see it on /activity
 pnpm session <source> [url]
 pnpm session-status <source>
 pnpm session-release <source>
@@ -217,6 +223,7 @@ docker compose down -v
 | Disliked places | http://localhost:5173/locations |
 | Settings (radius, home point, digest card) | http://localhost:5173/settings |
 | Duplicates review | http://localhost:5173/duplicates |
+| Activity: live browser, running and queued scans, needs you, done today | http://localhost:5173/activity (the screen comes through the dev server's `/live-browser/socket` proxy; the `live_browser` container publishes no port) |
 | Scan health, needs-attention list and history | http://localhost:5173/scans (ScrapeRun rows written by `realestate_spiders.extensions.ScrapeRunRecorder`) |
 | Older pages | `/` (dashboard), `/finder`, `/search`, `/searches`, `/preferences`, `/property/<id>`; `/ui` is the design-system page, not in the menu |
 | Backend API | http://localhost:8000/api |
@@ -224,7 +231,7 @@ docker compose down -v
 | OpenAPI docs | http://localhost:8000/api/docs |
 | Nominatim | http://localhost:7070 |
 | Mailpit UI | http://localhost:8025 |
-| Session browser (noVNC) | http://localhost:6080/vnc.html?autoconnect=1&resize=scale, only while `pnpm session <source>` runs; 127.0.0.1 only |
+| Older session browser (noVNC) | http://localhost:6080/vnc.html?autoconnect=1&resize=scale, only while `docker compose --profile session run --rm --service-ports session_browser <source>` runs; 127.0.0.1 only |
 | Postgres | localhost:5433 (user: postgres / pass: postgres); every port is bound to 127.0.0.1 only |
 
 ## Environment variables
@@ -248,7 +255,7 @@ Everything else is optional and documented, with its default, in `.env.example`:
 - Test files go in `apps/<app>/tests/` (not a top-level `tests/` directory)
 - Use `baker.make(Listing)` to create model instances in tests — don't write manual factory functions
 - `conftest.py` at `backend/conftest.py` for shared fixtures (db, client, etc.); it also keeps every test away from TypeSafe and Telegram
-- **Run tests through `scripts/wt.sh`.** It runs the suite for the checkout you are in (the main repo or a worktree of it) against a throwaway database named for that checkout (`realestate_<slug>`, pytest's test database `test_realestate_<slug>`), never the real `realestate` one, and blanks `ANTHROPIC_API_KEY` and `TYPESAFE_API_KEY` so no test can make a paid call. It needs only `docker compose up -d postgres redis`.
+- **Run tests through `scripts/wt.sh`.** It runs the suite for the checkout you are in (the main repo or a worktree of it) against a throwaway database named for that checkout (`realestate_<slug>`, pytest's test database `test_realestate_<slug>`), never the real `realestate` one, and blanks `ANTHROPIC_API_KEY` and `TYPESAFE_API_KEY` so no test can make a paid call. Its Celery uses Redis database 15, which no worker reads, so a task a test or private app queues never runs on the real workers; a private frontend's live browser socket points at `nt-wt-<checkout>-live`, never the stack's `live_browser`. It needs only `docker compose up -d postgres redis`.
 
 ```bash
 bash scripts/wt.sh backend pytest -q --reuse-db                        # backend (whole suite)
@@ -322,8 +329,9 @@ bash scripts/wt.sh up && bash scripts/wt.sh e2e && bash scripts/wt.sh down   # b
 - **GeoDjango on Apple Silicon / Linux ARM** can have GDAL version mismatches. The Dockerfile pins a working combo; don't change `python:3.12-slim` casually.
 - **Scrapy from inside Docker network**: it talks to `nominatim:8080`, not `localhost:7070`. Use the `NOMINATIM_URL` env var.
 - **The scrapers container shares the backend volume** (`./backend:/backend`) so it can import Django models for the write pipeline. Don't break this.
-- **Scrapers container uses `profiles: ["manual"]`** — it doesn't start with `docker compose up`. You must explicitly run it with `docker compose run --rm scrapers ...`. The scheduled scans and `pnpm scrape` use the other scrapers-image service, `scraper_worker`, which does start with `docker compose up` (concurrency 1: one spider at a time).
-- **The `session_browser` service (compose profile `session`) is also not started by `docker compose up`.** `pnpm session <source>` runs it in the foreground; its image is built on first use. It and the scans share the `browser_profiles` volume through a lock file, so a scan will not run on a profile you have open.
+- **Scrapers container uses `profiles: ["manual"]`** — it doesn't start with `docker compose up`. You must explicitly run it with `docker compose run --rm scrapers ...`. The scheduled scans and `pnpm scrape` use the other scrapers-image services, `scraper_worker` and `live_browser`, which do start with `docker compose up` (concurrency 1 each: one spider at a time per worker).
+- **Browser scans run in `live_browser`, on the `browser` queue, not in `scraper_worker`.** `CELERY_TASK_ROUTES` is a router (`apps/listings/routing.py`): `run_spider` for a source with fetch mode playwright or in `BROWSER_SESSION_SOURCES` goes to `browser`, the rest to `scraping`; `open_live_browser` goes to `browser`. That worker has concurrency 1 and one screen, so a scan and a profile opened for the owner wait for each other on purpose. A new route, a new queue or a new beat entry needs `pnpm restart` (the workers and beat read them at start); the `live_browser` image is built by the first `pnpm start` after it appears (`pnpm start --build` after a Dockerfile.live change). Its websocket (6080) is on the compose network only; the browser reaches it through the dev server proxy (`frontend/vite.config.ts`, Origin and Host checked), never a published port.
+- **The older `session_browser` service (compose profile `session`) is not started by `docker compose up`.** `pnpm session` no longer uses it (it opens the profile in the live browser); run it by hand only as a fallback. It, the live browser and the scans share the `browser_profiles` volume through a lock file, so two of them never open one profile at once.
 - **Scraper tests write to the database `DATABASE_URL` names.** In the containers that is the real one (a past test run opened fake needs-attention items there). Use `bash scripts/wt.sh scrapers ...`.
 - **Old rows can jam removed-ad detection.** When a scan misses more than `LIFECYCLE_MAX_MISSED_SHARE` of a source's active ads, the mass-miss guard takes it for a broken scan, counts no misses, and opens a `mass_miss` needs-attention item that names the fix: `manage.py retire_listings --source <spider> --not-seen-since <date> --dry-run`, then without `--dry-run`.
 - **A full Docker disk stops Postgres.** At 100% the database answers "No space left on device" and takes no writes. Images and build cache are what fill it, not the databases.

@@ -61,12 +61,9 @@
 								)} · {formatDuration(run.started_at, run.finished_at, now)}
 							</span>
 							<span class="ml-auto text-sm text-ink tabular-nums">
-								{#if run.items_new > 0}
-									{formatNumber(run.items_new)}
-									{plural(run.items_new, 'naujas', 'nauji', 'naujų')}
-								{:else}
-									rasta {formatNumber(run.items_found)}
-								{/if}
+								{run.items_new > 0
+									? `${formatNumber(run.items_new)} ${plural(run.items_new, 'naujas', 'nauji', 'naujų')}`
+									: `rasta ${formatNumber(run.items_found)}`}
 							</span>
 						</a>
 					</li>

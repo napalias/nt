@@ -21,6 +21,7 @@ Open http://localhost:5173. The header shows the four pages used most (Skelbimai
 | `/locations` | Nemėgstamos vietos | Places whose ads you do not want to see: radius, undo. |
 | `/settings` | Nustatymai | Default radius, home point, maximum distance from home, and the daily digest card (status, preview, send now). |
 | `/duplicates` | Dublikatai | The same property on several portals. Clear matches are merged by the system; unsure pairs wait for you. A wrong merge can be undone. |
+| `/activity` | Veikla | What runs now and what waits, what needs you, and what got done today. On top, the **live browser** ("Gyva naršyklė"): a real Chromium on the server that you watch and drive. The scans of browser sources run there where you can see them; "Atidaryti naršyklę" opens a source's profile for you (log in, pass a check); a scan that meets a CAPTCHA opens the blocked page there by itself. "Uždaryti" or "Išspręsta" then scans the source again in the same browser. |
 | `/scans` | Nuskaitymai | Is each source working, what needs your attention (CAPTCHA, login), and the history of every scan with its drop reasons. |
 
 Older pages that still exist (under **Ankstesni puslapiai**): `/` (dashboard), `/finder` (Atranka, ads evaluated by the AI against `HOUSE_CRITERIA.md`), `/search` (Paieška, full-screen map with radius search and the government layers), `/searches` (Paieškos, old saved searches), `/preferences` (Prioritetai, what the AI learned from your likes and dislikes), `/property/<id>` (plot report). `/ui` is the design-system page used while building; it is not in the menu.
@@ -49,9 +50,9 @@ pnpm restart          # stop, then start
 pnpm logs             # follow the logs of every service; pnpm logs scraper_worker for one
 pnpm status           # list containers
 pnpm scrape           # scan the main portals now (domoplius, skelbiu, alio, realu), 2 pages each
-pnpm scrape alio 5    # one spider, 5 pages
+pnpm scrape alio 5    # one spider, 5 pages (a browser source is queued for the live browser)
 pnpm inspect domoplius            # map a site before writing or fixing a spider
-pnpm session <source> [url]       # open a source's browser profile by hand (see below)
+pnpm session <source> [url]       # open a source's profile in the live browser (/activity)
 pnpm session-status <source>      # who holds that profile
 pnpm session-release <source>     # remove a lock left behind by a process that died
 ```
@@ -61,20 +62,20 @@ URLs:
 | Service | URL |
 |---------|-----|
 | Frontend | http://localhost:5173 |
+| Activity and the live browser | http://localhost:5173/activity |
 | Scan health and history | http://localhost:5173/scans |
 | Backend API | http://localhost:8000/api |
 | API docs | http://localhost:8000/api/docs |
 | Admin | http://localhost:8000/admin |
 | Mailpit (local mail inbox) | http://localhost:8025 |
-| Session browser (only while `pnpm session` runs) | http://localhost:6080 |
 
-Every port is bound to `127.0.0.1`. Postgres is on `localhost:5433`.
+Every port is bound to `127.0.0.1`. Postgres is on `localhost:5433`. The live browser's screen has no port of its own: it reaches `/activity` through the frontend only.
 
 Optional fake data: `docker compose exec backend python manage.py seed_listings 20`
 
 ## Scanning websites
 
-Scans run by themselves once the stack is up. Celery beat queues one scan per enabled source every day (times and start URLs are in `backend/apps/listings/sources.py`, the one registry that also drives `/scans`), and the `scraper_worker` container runs them one at a time. A failed scan is retried after 10, 30 and 90 minutes; a scan whose time passed while the computer slept or the stack was off is run late: every 10 minutes, and when a worker starts, each source that has not been scanned since its last scheduled time gets one scan, queued 10 minutes apart. So after you open the lid in the morning the missed scans start within minutes. Watch with `pnpm logs scraper_worker`.
+Scans run by themselves once the stack is up. Celery beat queues one scan per enabled source every day (times and start URLs are in `backend/apps/listings/sources.py`, the one registry that also drives `/scans`), and the `scraper_worker` container runs them one at a time. Sources that need a real browser (Infostatyba, TPDRIS, and any source in `BROWSER_SESSION_SOURCES`) run in the `live_browser` container instead, also one at a time, in a visible browser you can watch on `/activity`. A failed scan is retried after 10, 30 and 90 minutes; a scan whose time passed while the computer slept or the stack was off is run late: every 10 minutes, and when a worker starts, each source that has not been scanned since its last scheduled time gets one scan, queued 10 minutes apart. So after you open the lid in the morning the missed scans start within minutes. Watch with `pnpm logs scraper_worker`.
 
 Every run is recorded: pages, ads found, new, updated, dropped and why. See them on `/scans`.
 
@@ -134,9 +135,9 @@ Check the result without sending anything: the card on `/settings`, or `docker c
 - Two copies of a brand-new property on two portals are announced separately until the nightly duplicate check links them.
 - After changing `INSTANT_ALERT_EVERY_MINUTES`, restart the stack so the scheduler picks it up.
 
-## Manual browser session (CAPTCHA, login)
+## The live browser (CAPTCHA, login)
 
-Some sites only answer a browser that has logged in or passed a check. For a source that is switched on in `BROWSER_SESSION_SOURCES`, a scan uses a persistent browser profile. When it meets a CAPTCHA, a bot check or a login wall it opens a needs-attention item on `/scans`, tells you once, and stops that source politely. You then run `pnpm session <source>`, open http://localhost:6080/vnc.html?autoconnect=1&resize=scale, log in or pass the check yourself, close the window, and press "Išspręsta" on `/scans`. The source is scanned again with the same profile. No CAPTCHA solver is plugged in. Full steps, limits and the variables: `docs/BROWSER_SESSIONS.md`.
+Some sites only answer a browser that has logged in or passed a check. For a source that is switched on in `BROWSER_SESSION_SOURCES`, a scan uses a persistent browser profile, in the live browser. When it meets a CAPTCHA, a bot check or a login wall it opens a needs-attention item, tells you once (the message links to `/activity`), stops that source politely, and opens the blocked page in the live browser for you. On http://localhost:5173/activity you log in or pass the check yourself in that browser, then press "Uždaryti" (or "Išspręsta"): the source is scanned again, in the same browser, with the same profile. To open a profile yourself: "Atidaryti naršyklę" on `/activity`, or `pnpm session <source> [url]`. No CAPTCHA solver is plugged in. Full steps, what is and is not enforced, and the variables: `docs/BROWSER_SESSIONS.md`.
 
 ## AI classification
 
@@ -197,7 +198,8 @@ Do not run the scraper tests with `docker compose exec scraper_worker python -m 
 
 ```
 backend/apps/
-├── listings/     # Listing model, source registry, store, lifecycle, health, attention queue, channels
+├── listings/     # Listing model, source registry, store, lifecycle, health, attention queue, channels,
+│                 #   live browser (live_browser.py, routing.py) and the activity API
 ├── personal/     # your layer: marks, notes, disliked places, home point, keyword rules, the listing feed
 ├── search/       # radius search, saved filters, daily digest
 ├── classifier/   # AI classification, feedback, duplicate matching, description cleanup
@@ -210,9 +212,10 @@ backend/apps/
 
 scrapers/realestate_spiders/     # spiders, pipelines, middlewares, browser_session.py, captcha.py
 scrapers/recon/                  # pnpm inspect and the research notes on each site
+scrapers/Dockerfile.live, live/  # the live browser container: screen, stream, Chromium policy
 frontend/src/routes/             # pages (see the table above)
 frontend/src/lib/                # api/ (typed clients), ui/ (shared components), geo.ts, per-page modules
-docs/BROWSER_SESSIONS.md         # manual browser sessions and the needs-attention queue
+docs/BROWSER_SESSIONS.md         # the live browser, browser sessions and the needs-attention queue
 scripts/                         # stack.sh (pnpm commands), wt.sh (tests and private app copy)
 ```
 
