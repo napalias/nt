@@ -8,7 +8,9 @@
 #   pnpm logs             follow logs of every service
 #   pnpm status           list containers and their state
 #   pnpm scrape           scan the main listing portals now (domoplius, skelbiu, alio, realu)
-#   pnpm scrape alio 5    scan one spider, 5 pages (any spider: infostatyba, tpdris, ...)
+#   pnpm scrape alio 5    scan one spider, 5 pages (any spider: infostatyba, tpdris, ...). A source
+#                         that scans in a browser is queued for the live browser instead (watch it
+#                         on http://localhost:5173/activity); the others run here and now.
 #   pnpm inspect domoplius --follow 2
 #                         fetch a site with plain HTTP, curl_cffi and Playwright, give a verdict
 #                         (plain | curl_cffi | playwright | blocked) and wall kind (captcha | login |
@@ -17,8 +19,9 @@
 #                         (see scrapers/recon/SITES.md). Honors robots.txt, 3 s (10 s slow hosts)
 #                         between requests; --document-only loads just the HTML.
 #   pnpm session aruodas [url]
-#                         open a source's browser profile at http://localhost:6080 (127.0.0.1
-#                         only) to log in or pass a check by hand (docs/BROWSER_SESSIONS.md)
+#                         open a source's browser profile in the live browser, shown on
+#                         http://localhost:5173/activity, to log in or pass a check by hand
+#                         (docs/BROWSER_SESSIONS.md)
 #   pnpm session-status aruodas | pnpm session-release aruodas
 #                         who holds that profile; remove a lock left by a dead process
 #   pnpm disk             free space on Docker's disk, measured where Postgres sees it (works with
@@ -33,7 +36,8 @@
 #                         a real restore. It never restores over the live database, and no
 #                         command here can.
 #
-# Scheduled scans run by themselves in the scraper_worker container (see config/celery.py).
+# Scheduled scans run by themselves: in the scraper_worker container, and those of browser
+# sources in the live_browser container (see config/celery.py, apps/listings/routing.py).
 #
 # Safety rules for the three database commands (the only code here that creates or drops a database):
 #   - the live database (NT_LIVE_DB, default "realestate") is only ever read: pg_dump, and counts
@@ -124,6 +128,7 @@ start() {
   Frontend   http://localhost:5173
   API docs   http://localhost:8000/api/docs
   Admin      http://localhost:8000/admin
+  Activity   http://localhost:5173/activity  (the live browser: what scans do, what needs you)
   Mailpit    http://localhost:8025
 
   pnpm logs | pnpm status | pnpm restart | pnpm stop
@@ -143,9 +148,21 @@ scrape() {
   ensure_docker
   # Reuse the long-running scraper_worker container (same image, mounts and env as
   # the `scrapers` service) instead of building/starting a second container.
-  docker compose up -d scraper_worker >/dev/null
+  docker compose up -d scraper_worker backend >/dev/null
+  local queue
   for spider in "${spiders[@]}"; do
     step "Scanning $spider (max $pages pages)"
+    # A source that scans in a browser runs in the live browser, one task at a time with the
+    # scheduled ones there: queue it (apps/listings/routing.py) instead of a second browser here.
+    if ! queue=$(docker compose exec -T backend python manage.py live_browser queue "$spider"); then
+      failed+=("$spider")
+      continue
+    fi
+    if [ "$(printf %s "$queue" | tr -d '[:space:]')" = browser ]; then
+      docker compose exec -T backend python manage.py live_browser scan "$spider" \
+        --max-pages "$pages" || failed+=("$spider")
+      continue
+    fi
     if ! docker compose exec -T scraper_worker scrapy crawl "$spider" -a max_pages="$pages" \
       -s LOG_LEVEL=INFO; then
       failed+=("$spider")
@@ -524,7 +541,7 @@ The drill is done. A real restore is never done by this command, so the database
 always survives one. To do it by hand:
 
   1. Stop everything that writes (Postgres stays up):
-       docker compose stop backend celery_worker celery_beat scraper_worker
+       docker compose stop backend celery_worker celery_beat scraper_worker live_browser
   2. Create a NEW database from the dump (a new name; never reuse "$LIVE_DB"):
        docker exec $PG_CONTAINER createdb -U $PG_USER $target
 EOF
@@ -551,10 +568,12 @@ main() {
     status) docker compose ps ;;
     scrape) scrape "$@" ;;
     session)
-      # The session browser for one source (docs/BROWSER_SESSIONS.md), in the foreground.
-      [ $# -ge 1 ] || { echo "usage: pnpm session <source> [url]"; exit 2; }
+      # Open one source's profile in the live browser (docs/BROWSER_SESSIONS.md); you see and
+      # drive it on /activity. The same checks as the page's "Atidaryti naršyklę".
+      [ $# -ge 1 ] && [ $# -le 2 ] || { echo "usage: pnpm session <source> [url]"; exit 2; }
       ensure_docker
-      docker compose --profile session run --rm --service-ports session_browser "$@"
+      docker compose up -d backend live_browser >/dev/null
+      docker compose exec -T backend python manage.py live_browser open "$@"
       ;;
     session-status | session-release)
       # Who holds a source's browser profile; release removes a lock left by a dead process.

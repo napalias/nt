@@ -202,6 +202,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/activity/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Activity
+         * @description Everything /activity shows: the live browser, running and queued scans, what needs
+         *     the owner, today's numbers, the latest finished runs and live browser sessions.
+         */
+        get: operations["apps_listings_activity_api_get_activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/attention/": {
         parameters: {
             query?: never;
@@ -809,6 +830,70 @@ export interface paths {
         get: operations["apps_personal_feed_feed_detail"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/live-browser/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Live Browser
+         * @description What the live browser's screen shows now, and whether the live browser is there.
+         */
+        get: operations["apps_listings_activity_api_get_live_browser"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/live-browser/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Live Browser
+         * @description Open a source's profile in the live browser for the owner. 422 for a source not in the
+         *     registry, a page off its site, or a closed attention item; 409 when a session already
+         *     holds the screen; 503 when no live browser runs. A scan on the screen finishes first:
+         *     the session waits in the queue meanwhile (status "queued").
+         */
+        post: operations["apps_listings_activity_api_open_live_browser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/live-browser/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close Live Browser
+         * @description Close the session that holds the screen (an open one within a few seconds, a queued
+         *     one at once). 409 when none does.
+         */
+        post: operations["apps_listings_activity_api_close_live_browser"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1824,6 +1909,231 @@ export interface components {
              * @default
              */
             reason: string;
+        };
+        /** ActivityOut */
+        ActivityOut: {
+            live_browser: components["schemas"]["LiveBrowserOut"];
+            /** Running */
+            running: components["schemas"]["RunningOut"][];
+            /** Queued */
+            queued: components["schemas"]["QueuedOut"][];
+            /** Queue Known */
+            queue_known: boolean;
+            /** Attention Open */
+            attention_open: components["schemas"]["AttentionOpenOut"][];
+            /** Recent */
+            recent: components["schemas"]["RecentRunOut"][];
+            today: components["schemas"]["TodayOut"];
+            /** Sessions */
+            sessions: components["schemas"]["SessionOut"][];
+            /** Sources */
+            sources: components["schemas"]["SourceOptionOut"][];
+        };
+        /** AttentionOpenOut */
+        AttentionOpenOut: {
+            /** Id */
+            id: number;
+            /** Spider */
+            spider: string;
+            /** Label */
+            label: string;
+            /** Kind */
+            kind: string;
+            /** Kind Label */
+            kind_label: string;
+            /** Url */
+            url: string;
+            /** Message */
+            message: string;
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /** Browser Url */
+            browser_url: string | null;
+            /** Solves In Browser */
+            solves_in_browser: boolean;
+        };
+        /** LiveBrowserOut */
+        LiveBrowserOut: {
+            /** Available */
+            available: boolean;
+            /** State */
+            state: string;
+            /** Source */
+            source: string | null;
+            /** Label */
+            label: string | null;
+            /** Url */
+            url: string | null;
+            /** Started At */
+            started_at: string | null;
+            /** Ends At */
+            ends_at: string | null;
+            /** Session Id */
+            session_id: number | null;
+            /** Session Status */
+            session_status: string | null;
+            /** Purpose */
+            purpose: string | null;
+            /** Attention Item Id */
+            attention_item_id: number | null;
+            /** Running Run Id */
+            running_run_id: number | null;
+        };
+        /** QueuedOut */
+        QueuedOut: {
+            /** Task */
+            task: string;
+            /** Spider */
+            spider: string;
+            /** Label */
+            label: string;
+            /** Queue */
+            queue: string;
+            /** Eta */
+            eta: string | null;
+            /** Session Id */
+            session_id: number | null;
+        };
+        /** RecentRunOut */
+        RecentRunOut: {
+            /** Id */
+            id: number;
+            /** Spider */
+            spider: string;
+            /** Label */
+            label: string;
+            /** Status */
+            status: string;
+            /** Status Label */
+            status_label: string;
+            /** Property Type */
+            property_type: string;
+            /** Trigger */
+            trigger: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Items Found */
+            items_found: number;
+            /** Items New */
+            items_new: number;
+            /** Items Updated */
+            items_updated: number;
+            /** Items Dropped */
+            items_dropped: number;
+            /** Needs Human */
+            needs_human: boolean;
+        };
+        /** RunningOut */
+        RunningOut: {
+            /** Id */
+            id: number;
+            /** Spider */
+            spider: string;
+            /** Label */
+            label: string;
+            /** Property Type */
+            property_type: string;
+            /** Trigger */
+            trigger: string;
+            /** Attempt */
+            attempt: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Pages Crawled */
+            pages_crawled: number;
+            /** Items Found */
+            items_found: number;
+            /** Items New */
+            items_new: number;
+            /** Items Updated */
+            items_updated: number;
+            /** In Browser */
+            in_browser: boolean;
+        };
+        /** SessionOut */
+        SessionOut: {
+            /** Id */
+            id: number;
+            /** Source */
+            source: string;
+            /** Label */
+            label: string;
+            /** Url */
+            url: string;
+            /** Purpose */
+            purpose: string;
+            /** Purpose Label */
+            purpose_label: string;
+            /** Status */
+            status: string;
+            /** Status Label */
+            status_label: string;
+            /** Attention Item Id */
+            attention_item_id: number | null;
+            /** Minutes */
+            minutes: number;
+            /** Close Requested */
+            close_requested: boolean;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Ends At */
+            ends_at: string | null;
+            /** Ended At */
+            ended_at: string | null;
+            /** Note */
+            note: string;
+        };
+        /** SourceOptionOut */
+        SourceOptionOut: {
+            /** Spider */
+            spider: string;
+            /** Label */
+            label: string;
+            /** Start Url */
+            start_url: string;
+            /** In Browser */
+            in_browser: boolean;
+        };
+        /** TodayOut */
+        TodayOut: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Runs */
+            runs: number;
+            /** Ok */
+            ok: number;
+            /** Failed */
+            failed: number;
+            /** Needs Human */
+            needs_human: number;
+            /** New Ads */
+            new_ads: number;
+            /** Running */
+            running: number;
         };
         /** AttentionItemOut */
         AttentionItemOut: {
@@ -3033,6 +3343,17 @@ export interface components {
              * Format: date-time
              */
             changed_at: string;
+        };
+        /** OpenIn */
+        OpenIn: {
+            /** Source */
+            source: string;
+            /** Url */
+            url?: string | null;
+            /** Minutes */
+            minutes?: number | null;
+            /** Attention Item Id */
+            attention_item_id?: number | null;
         };
         /** MarketContextOut */
         MarketContextOut: {
@@ -4344,6 +4665,26 @@ export interface operations {
             };
         };
     };
+    apps_listings_activity_api_get_activity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityOut"];
+                };
+            };
+        };
+    };
     apps_listings_attention_api_list_items: {
         parameters: {
             query?: {
@@ -5267,6 +5608,124 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    apps_listings_activity_api_get_live_browser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveBrowserOut"];
+                };
+            };
+        };
+    };
+    apps_listings_activity_api_open_live_browser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    apps_listings_activity_api_close_live_browser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

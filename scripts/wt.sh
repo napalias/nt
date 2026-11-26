@@ -59,9 +59,13 @@ fi
 cpus=()
 if [ -n "${WT_CPUS:-}" ]; then cpus=(--cpus "$WT_CPUS"); fi
 
-# Common: the main checkout's .env (its values are never printed), AI keys blanked.
+# Common: the main checkout's .env (its values are never printed), AI keys blanked. Celery
+# talks to a Redis database of its own (15) that no worker reads: a task a private app or a
+# test queues (a resume scan, a live browser session) must never reach the real workers,
+# which would run it against the real database and the owner's browser profiles.
 common=(--network "$network" --env-file "$main/.env"
-  -e "DATABASE_URL=$db_url" -e ANTHROPIC_API_KEY= -e TYPESAFE_API_KEY= -e JEV_MODE=off)
+  -e "DATABASE_URL=$db_url" -e ANTHROPIC_API_KEY= -e TYPESAFE_API_KEY= -e JEV_MODE=off
+  -e CELERY_BROKER_URL=redis://redis:6379/15)
 
 with_pip() {
   # Prefix the command with a pip install when WT_PIP is set.
@@ -117,8 +121,11 @@ print(json.dumps(api.get_openapi_schema()))
       -v "$root/backend:/app" -w /app nt-backend \
       sh -c "$(with_pip)python manage.py migrate --noinput && exec python manage.py runserver 0.0.0.0:8000" \
       >/dev/null
+    # The live browser's screen: never the stack's (it shows the owner's real profiles), only
+    # a container this checkout starts itself under that name, if any.
     docker run -d --rm --name "nt-wt-${host}-frontend" ${cpus[@]+"${cpus[@]}"} --network "$network" \
       -e "API_PROXY_TARGET=http://nt-wt-${host}-backend:8000" \
+      -e "LIVE_BROWSER_SOCKET_TARGET=ws://nt-wt-${host}-live:6080" \
       -v "$root/frontend:/app" -v "nt_wt_node_modules_${slug}:/app/node_modules" -w /app node:20-alpine \
       sh -c 'corepack enable >/dev/null 2>&1 && pnpm install --frozen-lockfile --silent && exec pnpm dev --host 0.0.0.0' \
       >/dev/null

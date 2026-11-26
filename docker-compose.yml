@@ -124,6 +124,37 @@ services:
       redis:
         condition: service_healthy
 
+  # The live browser (docs/BROWSER_SESSIONS.md): a virtual screen with a real, headed Chromium,
+  # shown on http://localhost:5173/activity ("Gyva naršyklė"). Its worker consumes the `browser`
+  # queue, one task at a time: scans of browser sources (fetch mode playwright, or a session
+  # source) run here, headed, and a source's profile opened for you ("Atidaryti naršyklę", or a
+  # crawl that met a CAPTCHA) shows here too. Same mounts and env as scraper_worker. No `ports:`
+  # on purpose: the screen's websocket (6080) is on the compose network only, and the
+  # frontend's dev server proxies it to the page with an Origin and Host check.
+  live_browser:
+    build:
+      context: ./scrapers
+      dockerfile: Dockerfile.live
+    image: nt-live-browser
+    container_name: re_live_browser
+    command: celery -A config worker -Q browser -c 1 -n browser@%h -l info
+    working_dir: /app
+    volumes:
+      - ./scrapers:/app
+      - ./backend:/backend
+      - browser_profiles:/profiles
+    env_file: .env
+    environment:
+      PYTHONPATH: /backend
+      DISPLAY: ":99"
+      BROWSER_HEADED: "1"
+    shm_size: 1gb
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   # Scrapy is run on demand from your host or via:
   #   docker compose run --rm scrapers scrapy crawl domoplius
   scrapers:
@@ -141,9 +172,11 @@ services:
       postgres:
         condition: service_healthy
 
-  # The session browser: a headed Chromium on one source's persistent profile, shown through
-  # noVNC at http://localhost:6080 (127.0.0.1 only). Not started by `docker compose up`:
-  # `pnpm session <source> [url]` runs it in the foreground and removes it afterwards.
+  # The older session browser: a headed Chromium on one source's persistent profile, shown
+  # through noVNC at http://localhost:6080 (127.0.0.1 only). Not started by `docker compose up`.
+  # The live browser above replaced it as the way to solve a block (`pnpm session` now opens the
+  # profile there); kept for now as a fallback:
+  #   docker compose --profile session run --rm --service-ports session_browser <source> [url]
   # It needs no database and no secrets, so it gets no env_file.
   session_browser:
     build:

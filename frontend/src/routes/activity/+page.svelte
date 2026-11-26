@@ -1,0 +1,129 @@
+<script lang="ts">
+	/*
+	 * /activity, "Veikla": what does what, what is active, what is done. The live browser (a
+	 * real Chromium the owner watches and drives), the scans running and queued, what needs
+	 * him, and today's results. One API answer, polled every 3 s while the tab is visible.
+	 */
+	import { onMount } from 'svelte';
+	import { getActivity, type Activity } from '$lib/api/activity';
+	import { Button, Card, ErrorNotice, PageHeader, Skeleton } from '$lib/ui';
+	import { Loader } from '$lib/scans/loader.svelte';
+	import DoneSection from '$lib/activity/DoneSection.svelte';
+	import LiveBrowserCard from '$lib/activity/LiveBrowserCard.svelte';
+	import NeedsYouSection from '$lib/activity/NeedsYouSection.svelte';
+	import NowSection from '$lib/activity/NowSection.svelte';
+	import { BUSY_STATES } from '$lib/activity/labels';
+
+	const POLL_MS = 3000;
+
+	const activity = new Loader<Activity>(() => getActivity());
+	let now = $state(new Date());
+	let refreshing = $state(false);
+
+	// The screen shows by itself while something happens on it; the owner's own choice wins.
+	let screenChoice = $state<boolean | null>(null);
+	const busy = $derived(BUSY_STATES.has(activity.data?.live_browser.state ?? ''));
+	const screenShown = $derived(screenChoice ?? busy);
+
+	function refresh() {
+		now = new Date();
+		return activity.load(true);
+	}
+
+	async function refreshByHand() {
+		refreshing = true;
+		try {
+			await activity.load(false);
+			now = new Date();
+		} finally {
+			refreshing = false;
+		}
+	}
+
+	onMount(() => {
+		activity.load();
+		const tick = () => {
+			if (document.visibilityState === 'visible') refresh();
+		};
+		const timer = setInterval(tick, POLL_MS);
+		document.addEventListener('visibilitychange', tick);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener('visibilitychange', tick);
+		};
+	});
+
+	const runHref = (spider: string, runId: number) =>
+		`/scans?${new URLSearchParams({ spider, run: String(runId) })}#istorija`;
+</script>
+
+<svelte:head>
+	<title>Veikla — NT Paieška</title>
+</svelte:head>
+
+<PageHeader
+	sticky
+	title="Veikla"
+	description="Kas dabar vyksta, ko reikia iš jūsų ir kas jau padaryta. Gyva naršyklė rodo, ką daro nuskaitymas, ir leidžia jums įsikišti."
+>
+	{#snippet actions()}
+		<Button variant="quiet" icon="refresh" loading={refreshing} onclick={refreshByHand}>
+			Atnaujinti
+		</Button>
+	{/snippet}
+</PageHeader>
+
+<div class="page-container flex flex-col gap-8 pb-12 pt-6">
+	{#if activity.error !== undefined && !activity.data}
+		<ErrorNotice
+			title="Nepavyko užkrauti veiklos"
+			error={activity.error}
+			onretry={() => activity.load()}
+		/>
+	{:else if !activity.data}
+		<div aria-busy="true" class="flex flex-col gap-8">
+			<Card>
+				<div class="flex flex-col gap-3">
+					<Skeleton width="30%" />
+					<Skeleton width="50%" />
+					<Skeleton variant="block" height="12rem" />
+				</div>
+			</Card>
+			{#each Array(3) as _, i (i)}
+				<Card>
+					<div class="flex flex-col gap-3">
+						<Skeleton width="20%" />
+						<Skeleton />
+						<Skeleton width="70%" />
+					</div>
+				</Card>
+			{/each}
+		</div>
+	{:else}
+		{@const data = activity.data}
+		<LiveBrowserCard
+			live={data.live_browser}
+			sources={data.sources}
+			sessions={data.sessions}
+			{now}
+			{screenShown}
+			onscreen={(shown) => (screenChoice = shown)}
+			onchanged={refresh}
+		/>
+		<NowSection
+			running={data.running}
+			queued={data.queued}
+			queueKnown={data.queue_known}
+			{now}
+			{runHref}
+		/>
+		<NeedsYouSection
+			items={data.attention_open}
+			live={data.live_browser}
+			{now}
+			onchanged={refresh}
+			onopened={() => (screenChoice = true)}
+		/>
+		<DoneSection today={data.today} recent={data.recent} {now} {runHref} />
+	{/if}
+</div>

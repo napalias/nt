@@ -106,14 +106,13 @@
 			</div>
 		{/if}
 		{#if item.session_url}
+			<!-- The live browser on /activity shows the source's profile, opened at the blocked page. -->
 			<p class="mt-3 text-sm">
 				<a
-					href={item.session_url}
-					target="_blank"
-					rel="noopener"
+					href="/activity"
 					class="font-medium text-brand-700 underline-offset-2 hover:underline"
 				>
-					Atidaryti naršyklės langą
+					Spręsti gyvoje naršyklėje (Veikla)
 				</a>
 			</p>
 		{/if}
