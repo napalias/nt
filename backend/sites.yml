@@ -14,6 +14,20 @@
 # `status: skip` keeps a site listed without building a crawler; say why in `note`.
 # A site with no spider and no status is waiting for a crawler.
 
+# Search phrases for site discovery. Once BRAVE_SEARCH_API_KEY is in .env, the app asks the
+# Brave Search API for each phrase every Monday (or when you press "Ieškoti dabar" on /sites)
+# and suggests sites it does not scan yet. Only these phrases are sent; nothing is added to
+# the list below until you press "Pridėti į sąrašą" on the page. Written in Lithuanian, as
+# the ads are: houses, farmsteads and land plots in the Kretinga district. Keep it short (the
+# free plan is limited); this list stays above `sites:` so pasted links land at the end.
+searches:
+  - parduodamas namas Kretingos r.
+  - parduodamas sklypas Kretingos rajone
+  - namai Kretinga skelbimai
+  - sodyba Kretingos r.
+  - žemės sklypas Kretinga pardavimas
+  - nekilnojamasis turtas Kretingos rajone
+
 sites:
   # --- Listing portals ---
   - name: Domoplius.lt

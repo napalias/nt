@@ -1,15 +1,20 @@
 """The owner's site list on a page (/sites): every site in sites.yml with its state, and a box
 to paste links into. Pasted links become items waiting for a crawler (sites_file.add_links);
-/project:add-sites in Claude Code builds the crawlers. Mac only: the LAN gateway's allowlist
-does not name these routes."""
+/project:add-sites in Claude Code builds the crawlers. Also the suggestions of site discovery
+(apps/listings/discovery.py): sites the Brave Search API found, which the owner adds to the list
+or dismisses. Mac only: the LAN gateway's allowlist does not name these routes."""
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from django.conf import settings
+from django.shortcuts import get_object_or_404
 from ninja import Router, Schema
 from ninja.errors import HttpError
 
-from apps.listings import sites_file
+from apps.listings import discovery, sites_file
+from apps.listings.models import DiscoveredSite, DiscoveryRun
 from apps.listings.sources import get_source
 
 router = Router(tags=["sites"])
@@ -26,10 +31,50 @@ class SiteOut(Schema):
     state: str  # on | off | skip | new | unknown (a spider the registry does not have)
 
 
+class ExampleOut(Schema):
+    url: str
+    title: str
+    query: str  # the search phrase that found this page
+
+
+class SuggestionOut(Schema):
+    id: int
+    host: str
+    url: str
+    title: str
+    description: str
+    examples: list[ExampleOut]
+    searches: list[str]
+    first_seen_at: datetime
+    times_seen: int
+
+
+class DiscoveryRunOut(Schema):
+    started_at: datetime
+    finished_at: datetime | None
+    searches_sent: int
+    results: int
+    new_sites: int
+    error: str  # a short Lithuanian text when the run stopped early, else ""
+
+
+class DiscoveryOut(Schema):
+    enabled: bool  # BRAVE_SEARCH_API_KEY is set
+    last_run: DiscoveryRunOut | None
+    searches: list[str]  # the phrases in sites.yml (read-only here)
+    suggestions: list[SuggestionOut]  # status "suggested", newest first
+
+
 class SitesOut(Schema):
     sites: list[SiteOut]
     errors: list[str]  # where sites.yml and apps/listings/sources.py disagree
     file: str  # where the list lives, for the page's help line
+    discovery: DiscoveryOut
+
+
+class SuggestionActionOut(Schema):
+    id: int
+    status: str  # added | dismissed
 
 
 class LinksIn(Schema):
@@ -71,6 +116,38 @@ def _check_origin(request) -> None:
         raise HttpError(403, "Šis adresas negali keisti svetainių sąrašo")
 
 
+def _discovery(report: sites_file.Report) -> DiscoveryOut:
+    suggestions = DiscoveredSite.objects.filter(status=DiscoveredSite.Status.SUGGESTED)[
+        : settings.SITE_DISCOVERY_LIST_MAX
+    ]
+    return DiscoveryOut(
+        enabled=discovery.enabled(),
+        last_run=DiscoveryRunOut.model_validate(run, from_attributes=True)
+        if (run := DiscoveryRun.objects.first())
+        else None,
+        searches=report.searches,
+        suggestions=[
+            SuggestionOut(
+                id=row.pk,
+                host=row.host,
+                url=row.url,
+                title=row.title,
+                description=row.description,
+                examples=[
+                    ExampleOut(
+                        url=e.get("url", ""), title=e.get("title", ""), query=e.get("query", "")
+                    )
+                    for e in row.examples
+                ],
+                searches=row.searches,
+                first_seen_at=row.first_seen_at,
+                times_seen=row.times_seen,
+            )
+            for row in suggestions
+        ],
+    )
+
+
 @router.get("/", response=SitesOut)
 def list_sites(request):
     report = sites_file.load(sites_file.SITES_FILE)
@@ -81,7 +158,49 @@ def list_sites(request):
         ],
         errors=report.errors,
         file="sites.yml",
+        discovery=_discovery(report),
     )
+
+
+@router.post("/discover", response=DiscoveryRunOut)
+def discover_now(request):
+    """Run site discovery now, in this request: at most SITE_DISCOVERY_MAX_SEARCHES requests to
+    Brave a second apart, so it takes about ten seconds. 409 while no key is set."""
+    _check_origin(request)
+    if not discovery.enabled():
+        raise HttpError(409, "Paieška išjungta: nėra BRAVE_SEARCH_API_KEY")
+    run = discovery.run_discovery()
+    if run is None:  # the key vanished between the two lines
+        raise HttpError(409, "Paieška išjungta: nėra BRAVE_SEARCH_API_KEY")
+    return DiscoveryRunOut.model_validate(run, from_attributes=True)
+
+
+def _open_suggestion(suggestion_id: int) -> DiscoveredSite:
+    row = get_object_or_404(DiscoveredSite, pk=suggestion_id)
+    if row.status != DiscoveredSite.Status.SUGGESTED:
+        raise HttpError(409, "Šis pasiūlymas jau išspręstas")
+    return row
+
+
+@router.post("/suggestions/{suggestion_id}/add", response=SuggestionActionOut)
+def add_suggestion(request, suggestion_id: int):
+    """Put the suggested site into sites.yml (waiting for a crawler) and mark it added."""
+    _check_origin(request)
+    row = _open_suggestion(suggestion_id)
+    try:
+        discovery.add_suggestion(row)
+    except ValueError as exc:
+        raise HttpError(409, f"Sąrašas nepakeistas: {exc}") from exc
+    return SuggestionActionOut(id=row.pk, status=row.status)
+
+
+@router.post("/suggestions/{suggestion_id}/dismiss", response=SuggestionActionOut)
+def dismiss_suggestion(request, suggestion_id: int):
+    """ "Nedomina": the site is never suggested again (the row stays)."""
+    _check_origin(request)
+    row = _open_suggestion(suggestion_id)
+    discovery.dismiss_suggestion(row)
+    return SuggestionActionOut(id=row.pk, status=row.status)
 
 
 @router.post("/links", response=LinksOut)

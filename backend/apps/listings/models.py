@@ -659,3 +659,62 @@ class LiveBrowserSession(models.Model):
 
     def __str__(self) -> str:
         return f"{self.source} {self.purpose} ({self.status})"
+
+
+class DiscoveredSite(models.Model):
+    """A site the weekly search (apps/listings/discovery.py, Brave Search API) found that
+    sites.yml does not list. It is only a suggestion: `added` and `dismissed` are set by the
+    owner on /sites, and a row is never deleted, so a dismissed site is not suggested again."""
+
+    class Status(models.TextChoices):
+        SUGGESTED = "suggested", "Pasiūlyta"
+        ADDED = "added", "Pridėta"
+        DISMISSED = "dismissed", "Nedomina"
+
+    host = models.CharField(max_length=255, unique=True, verbose_name="Svetainė")
+    url = models.URLField(max_length=1000, verbose_name="Pirmoji rasta nuoroda")
+    title = models.CharField(max_length=300, blank=True, verbose_name="Pavadinimas")
+    description = models.TextField(blank=True, verbose_name="Aprašymas")
+    status = models.CharField(
+        max_length=10,
+        choices=Status.choices,
+        default=Status.SUGGESTED,
+        db_index=True,
+        verbose_name="Būsena",
+    )
+    # Up to SITE_DISCOVERY_EXAMPLES result pages of this host, newest kept:
+    # [{"url": ..., "title": ..., "query": ...}].
+    examples = models.JSONField(default=list, blank=True, verbose_name="Pavyzdžiai")
+    # The search phrases that found the site.
+    searches = models.JSONField(default=list, blank=True, verbose_name="Paieškos frazės")
+    first_seen_at = models.DateTimeField(default=timezone.now, verbose_name="Pirmą kartą rasta")
+    last_seen_at = models.DateTimeField(default=timezone.now, verbose_name="Paskutinį kartą rasta")
+    times_seen = models.PositiveIntegerField(default=1, verbose_name="Kiek kartų rasta")
+
+    class Meta:
+        verbose_name = "Rasta svetainė"
+        verbose_name_plural = "Rastos svetainės"
+        ordering = ["-first_seen_at", "-pk"]
+
+    def __str__(self) -> str:
+        return f"{self.host} ({self.status})"
+
+
+class DiscoveryRun(models.Model):
+    """One run of site discovery, so /sites can say when it last ran and how it went. `error`
+    is a short Lithuanian text for the page when the run stopped early (bad key, rate limit)."""
+
+    started_at = models.DateTimeField(default=timezone.now, verbose_name="Pradėta")
+    finished_at = models.DateTimeField(null=True, blank=True, verbose_name="Baigta")
+    searches_sent = models.PositiveSmallIntegerField(default=0, verbose_name="Išsiųsta paieškų")
+    results = models.PositiveIntegerField(default=0, verbose_name="Rasta rezultatų")
+    new_sites = models.PositiveIntegerField(default=0, verbose_name="Naujų svetainių")
+    error = models.CharField(max_length=200, blank=True, verbose_name="Klaida")
+
+    class Meta:
+        verbose_name = "Svetainių paieška"
+        verbose_name_plural = "Svetainių paieškos"
+        ordering = ["-started_at", "-pk"]
+
+    def __str__(self) -> str:
+        return f"{self.started_at:%Y-%m-%d %H:%M}: {self.new_sites} new"

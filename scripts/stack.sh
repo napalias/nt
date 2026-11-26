@@ -27,6 +27,8 @@
 #   pnpm sites            every site in sites.yml with its state (on, off, skip, NEW), checked
 #                         against the source registry; /project:add-sites builds the NEW ones
 #   pnpm sites add        add the links copied to the clipboard (one item per site, no repeats)
+#   pnpm discover         search for ad sites not in sites.yml now (Brave Search API; the
+#                         suggestions appear on /sites); needs BRAVE_SEARCH_API_KEY in .env
 #   pnpm lan              the join link and QR code for phones on the home Wi-Fi (only while
 #                         sharing is on in Nustatymai > Telefonas ir kiti įrenginiai)
 #   pnpm disk             free space on Docker's disk, measured where Postgres sees it (works with
@@ -625,6 +627,13 @@ main() {
       else
         docker compose exec -T backend python manage.py sites --file - < backend/sites.yml
       fi
+      ;;
+    discover)
+      # Site discovery now (what the weekly job does): the `searches:` phrases of sites.yml go
+      # to the Brave Search API and new sites show up as suggestions on /sites. Needs
+      # BRAVE_SEARCH_API_KEY in .env; says how to turn it on when it is missing.
+      ensure_docker
+      docker compose exec -T backend python manage.py discover_sites
       ;;
     disk) disk "$@" ;;
     backup) backup "$@" ;;

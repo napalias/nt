@@ -4,7 +4,12 @@ source registry (`apps/listings/sources.py`).
 The file is the owner's inventory: every site the app checks, plus the ones he wants checked
 next. The registry stays the one place that says how a site is crawled and whether it is on.
 `check` says what is new (a site with no crawler yet), what is skipped, and where the two
-disagree. Plain Python like the registry (no Django), so any container can run it.
+disagree. Plain Python like the registry; the one Django import is `settings`, for the
+longest `searches:` list.
+
+The file may also hold a top-level `searches:` list of phrases for site discovery
+(apps/listings/discovery.py): what the Brave Search API is asked, weekly, to find sites the app
+does not scan yet.
 """
 
 from __future__ import annotations
@@ -18,6 +23,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import yaml
+from django.conf import settings
 
 from apps.listings.sources import SOURCES, Source
 
@@ -45,6 +51,8 @@ class Site:
 class Report:
     sites: list[Site] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    # The phrases site discovery sends to the search API (the optional `searches:` list).
+    searches: list[str] = field(default_factory=list)
 
     @property
     def wanted(self) -> list[Site]:
@@ -113,7 +121,35 @@ def parse(text: str) -> Report:
         site = _parse_item(index, raw, report.errors)
         if site is not None:
             report.sites.append(site)
+    report.searches = _parse_searches(data.get("searches"), report.errors)
     return report
+
+
+def _parse_searches(raw: object, errors: list[str]) -> list[str]:
+    """The optional top-level `searches:` list: non-empty, distinct texts, at most
+    SITE_DISCOVERY_MAX_SEARCHES_LISTED of them."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        errors.append("'searches:' must be a list of search phrases")
+        return []
+    searches: list[str] = []
+    seen: set[str] = set()
+    for index, item in enumerate(raw):
+        where = f"search {index + 1}"
+        if not isinstance(item, str) or not item.strip():
+            errors.append(f"{where}: a search phrase must be a non-empty text")
+            continue
+        phrase = " ".join(item.split())
+        if phrase.casefold() in seen:
+            errors.append(f"{where}: '{phrase}' is listed twice")
+            continue
+        seen.add(phrase.casefold())
+        searches.append(phrase)
+    limit = settings.SITE_DISCOVERY_MAX_SEARCHES_LISTED
+    if len(searches) > limit:
+        errors.append(f"'searches:' has {len(searches)} phrases; the most allowed is {limit}")
+    return searches
 
 
 def check(text: str, sources: Iterable[Source] = SOURCES) -> Report:
@@ -187,6 +223,15 @@ def site_host(url: str) -> str:
     return _url_key(url) if host in _SHARED_HOSTS else host
 
 
+def _searches_key_after_sites(text: str) -> int | None:
+    """Offset of the `searches:` line when it is written below `sites:` (top level)."""
+    sites_at = re.search(r"^sites:", text, re.MULTILINE)
+    searches_at = re.search(r"^searches:", text, re.MULTILINE)
+    if sites_at and searches_at and searches_at.start() > sites_at.start():
+        return searches_at.start()
+    return None
+
+
 @dataclass
 class AddResult:
     added: list[Site] = field(default_factory=list)
@@ -227,7 +272,14 @@ def add_links(text: str, path: Path = SITES_FILE, today: date | None = None) -> 
     for site in result.added:
         lines.append(f"  - name: {_yaml_str(site.name)}\n    url: {_yaml_str(site.url)}\n")
     updated = original if original.endswith("\n") else original + "\n"
-    updated += "".join(lines)
+    block = "".join(lines)
+    # New items end the `sites:` list. When `searches:` is written below it, they go in front
+    # of that key, or they would land in the wrong list.
+    cut = _searches_key_after_sites(updated)
+    if cut is None:
+        updated += block
+    else:
+        updated = updated[:cut] + block.lstrip("\n") + "\n" + updated[cut:]
     after = parse(updated)
     if after.errors or len(after.sites) != len(report.sites) + len(result.added):
         raise ValueError("Adding the links would break sites.yml; nothing was written")

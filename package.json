@@ -14,6 +14,7 @@
     "session-release": "bash scripts/stack.sh session-release",
     "lan": "bash scripts/stack.sh lan",
     "sites": "bash scripts/stack.sh sites",
+    "discover": "bash scripts/stack.sh discover",
     "disk": "bash scripts/stack.sh disk",
     "backup": "bash scripts/stack.sh backup",
     "restore-check": "bash scripts/stack.sh restore-check"

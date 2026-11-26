@@ -64,7 +64,7 @@ if [ -n "${WT_CPUS:-}" ]; then cpus=(--cpus "$WT_CPUS"); fi
 # test queues (a resume scan, a live browser session) must never reach the real workers,
 # which would run it against the real database and the owner's browser profiles.
 common=(--network "$network" --env-file "$main/.env"
-  -e "DATABASE_URL=$db_url" -e ANTHROPIC_API_KEY= -e TYPESAFE_API_KEY= -e JEV_MODE=off
+  -e "DATABASE_URL=$db_url" -e ANTHROPIC_API_KEY= -e TYPESAFE_API_KEY= -e BRAVE_SEARCH_API_KEY= -e JEV_MODE=off
   -e CELERY_BROKER_URL=redis://redis:6379/15)
 
 with_pip() {

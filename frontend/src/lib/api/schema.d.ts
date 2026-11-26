@@ -1448,6 +1448,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sites/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discover Now
+         * @description Run site discovery now, in this request: at most SITE_DISCOVERY_MAX_SEARCHES requests to
+         *     Brave a second apart, so it takes about ten seconds. 409 while no key is set.
+         */
+        post: operations["apps_listings_sites_api_discover_now"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/suggestions/{suggestion_id}/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Suggestion
+         * @description Put the suggested site into sites.yml (waiting for a crawler) and mark it added.
+         */
+        post: operations["apps_listings_sites_api_add_suggestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/suggestions/{suggestion_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss Suggestion
+         * @description "Nedomina": the site is never suggested again (the row stays).
+         */
+        post: operations["apps_listings_sites_api_dismiss_suggestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sites/links": {
         parameters: {
             query?: never;
@@ -4485,6 +4546,43 @@ export interface components {
              */
             first_seen_at: string;
         };
+        /** DiscoveryOut */
+        DiscoveryOut: {
+            /** Enabled */
+            enabled: boolean;
+            last_run: components["schemas"]["DiscoveryRunOut"] | null;
+            /** Searches */
+            searches: string[];
+            /** Suggestions */
+            suggestions: components["schemas"]["SuggestionOut"][];
+        };
+        /** DiscoveryRunOut */
+        DiscoveryRunOut: {
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Searches Sent */
+            searches_sent: number;
+            /** Results */
+            results: number;
+            /** New Sites */
+            new_sites: number;
+            /** Error */
+            error: string;
+        };
+        /** ExampleOut */
+        ExampleOut: {
+            /** Url */
+            url: string;
+            /** Title */
+            title: string;
+            /** Query */
+            query: string;
+        };
         /** SiteOut */
         SiteOut: {
             /** Name */
@@ -4506,6 +4604,38 @@ export interface components {
             errors: string[];
             /** File */
             file: string;
+            discovery: components["schemas"]["DiscoveryOut"];
+        };
+        /** SuggestionOut */
+        SuggestionOut: {
+            /** Id */
+            id: number;
+            /** Host */
+            host: string;
+            /** Url */
+            url: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** Examples */
+            examples: components["schemas"]["ExampleOut"][];
+            /** Searches */
+            searches: string[];
+            /**
+             * First Seen At
+             * Format: date-time
+             */
+            first_seen_at: string;
+            /** Times Seen */
+            times_seen: number;
+        };
+        /** SuggestionActionOut */
+        SuggestionActionOut: {
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
         };
         /** AddedOut */
         AddedOut: {
@@ -6741,6 +6871,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SitesOut"];
+                };
+            };
+        };
+    };
+    apps_listings_sites_api_discover_now: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoveryRunOut"];
+                };
+            };
+        };
+    };
+    apps_listings_sites_api_add_suggestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suggestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionActionOut"];
+                };
+            };
+        };
+    };
+    apps_listings_sites_api_dismiss_suggestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suggestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionActionOut"];
                 };
             };
         };

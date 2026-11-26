@@ -309,6 +309,51 @@ ACTIVITY_RECENT_RUNS = env.int("ACTIVITY_RECENT_RUNS", default=30)
 ACTIVITY_SESSIONS = env.int("ACTIVITY_SESSIONS", default=10)
 ACTIVITY_RUNNING_MAX_HOURS = env.int("ACTIVITY_RUNNING_MAX_HOURS", default=6)
 
+# --- Site discovery (apps/listings/discovery.py): Brave Search finds ad sites not scanned yet ---
+# The official Brave Search API. Empty key = the feature is off: no request, no row, and /sites
+# says how to turn it on. Only the search phrases from sites.yml and the key leave the machine;
+# no result page is ever fetched.
+BRAVE_SEARCH_API_KEY = env("BRAVE_SEARCH_API_KEY", default="")
+BRAVE_SEARCH_URL = env("BRAVE_SEARCH_URL", default="https://api.search.brave.com/res/v1/web/search")
+# Where and in which language the results are wanted (Brave's `country` and `search_lang`).
+SITE_DISCOVERY_COUNTRY = env("SITE_DISCOVERY_COUNTRY", default="LT")
+SITE_DISCOVERY_LANGUAGE = env("SITE_DISCOVERY_LANGUAGE", default="lt")
+# Results asked for per search (Brave's maximum is 20).
+SITE_DISCOVERY_RESULTS_PER_SEARCH = env.int("SITE_DISCOVERY_RESULTS_PER_SEARCH", default=20)
+# Most search phrases sent in one run (the rest of sites.yml's `searches:` wait for the next).
+SITE_DISCOVERY_MAX_SEARCHES = env.int("SITE_DISCOVERY_MAX_SEARCHES", default=10)
+# Longest `searches:` list sites.yml may hold.
+SITE_DISCOVERY_MAX_SEARCHES_LISTED = env.int("SITE_DISCOVERY_MAX_SEARCHES_LISTED", default=30)
+# Seconds between two requests (Brave's free plan allows about one request a second).
+SITE_DISCOVERY_GAP_S = env.float("SITE_DISCOVERY_GAP_S", default=1.1)
+SITE_DISCOVERY_TIMEOUT_S = env.float("SITE_DISCOVERY_TIMEOUT_S", default=15.0)
+# Most suggestions /sites lists at once (newest first).
+SITE_DISCOVERY_LIST_MAX = env.int("SITE_DISCOVERY_LIST_MAX", default=100)
+# Result pages kept per suggested site, as examples.
+SITE_DISCOVERY_EXAMPLES = env.int("SITE_DISCOVERY_EXAMPLES", default=5)
+# Hosts that are never ad sites (and their subdomains); a result there is skipped.
+SITE_DISCOVERY_IGNORE_HOSTS = env.list(
+    "SITE_DISCOVERY_IGNORE_HOSTS",
+    default=[
+        "google.com",
+        "wikipedia.org",
+        "youtube.com",
+        "registrucentras.lt",
+        "rekvizitai.vz.lt",
+        "lrs.lt",
+        "lrt.lt",
+        "delfi.lt",
+        "15min.lt",
+        "tiktok.com",
+        "pinterest.com",
+        "reddit.com",
+    ],
+)
+# Weekly run, local time (Europe/Vilnius). Day 1 = Monday.
+SITE_DISCOVERY_DAY_OF_WEEK = env.int("SITE_DISCOVERY_DAY_OF_WEEK", default=1)
+SITE_DISCOVERY_HOUR = env.int("SITE_DISCOVERY_HOUR", default=6)
+SITE_DISCOVERY_MINUTE = env.int("SITE_DISCOVERY_MINUTE", default=30)
+
 # --- Daily digest (apps/search/digest.py, apps/listings/channels.py) ---
 # Where mail goes. The defaults are the local Mailpit container, so with them nothing leaves
 # this machine: read it in the Mailpit inbox at http://localhost:8025. For a real mailbox set

@@ -92,6 +92,16 @@ OTHER_ENTRIES = {
         "task": "apps.listings.tasks.notify_scrape_problems",
         "schedule": crontab(minute=45),
     },
+    # Site discovery (apps/listings/discovery.py): once a week, Brave Search suggests ad sites
+    # the app does not scan yet. A quiet no-op until BRAVE_SEARCH_API_KEY is in .env.
+    "discover-sites": {
+        "task": "apps.listings.tasks.discover_sites",
+        "schedule": crontab(
+            day_of_week=settings.SITE_DISCOVERY_DAY_OF_WEEK,
+            hour=settings.SITE_DISCOVERY_HOUR,
+            minute=settings.SITE_DISCOVERY_MINUTE,
+        ),
+    },
     # Scans whose time passed while the laptop slept or the stack was off get one late run.
     # Checked every few minutes and on worker start, so it follows a wake-up closely.
     "catch-up-missed-scans": {

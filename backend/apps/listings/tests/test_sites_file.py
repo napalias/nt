@@ -26,6 +26,77 @@ def test_the_real_file_lists_every_registry_source_and_nothing_wrong():
     assert {s.spider for s in report.linked} == {s.spider for s in SOURCES}
 
 
+def test_the_real_file_has_search_phrases_for_discovery():
+    report = load()
+    assert 4 <= len(report.searches) <= 6
+    assert all("Kreting" in phrase for phrase in report.searches)
+
+
+# --- The `searches:` list (site discovery) -------------------------------------------------------
+
+
+ONE_SITE = "  - name: A\n    url: https://a.lt\n"
+
+
+def test_searches_are_optional_and_read_in_order():
+    assert parse(_file(ONE_SITE)).searches == []
+    text = "searches:\n  - namai   Kretinga \n  - sklypas\n" + _file(ONE_SITE)
+    report = parse(text)
+    assert report.errors == []
+    assert report.searches == ["namai Kretinga", "sklypas"]  # spaces tidied
+
+
+@pytest.mark.parametrize(
+    ("block", "expected"),
+    [
+        ("searches: namai\n", "must be a list"),
+        ("searches:\n  - ''\n", "search 1: a search phrase must be a non-empty text"),
+        ("searches:\n  - 12\n", "non-empty text"),
+        ("searches:\n  - {a: b}\n", "non-empty text"),
+        ("searches:\n  - namai\n  - NAMAI \n", "search 2: 'NAMAI' is listed twice"),
+    ],
+)
+def test_bad_searches_are_named(block, expected):
+    report = parse(block + _file(ONE_SITE))
+    assert any(expected in e for e in report.errors), report.errors
+
+
+def test_too_many_searches_are_an_error(settings):
+    settings.SITE_DISCOVERY_MAX_SEARCHES_LISTED = 2
+    report = parse("searches:\n  - a\n  - b\n  - c\n" + _file(ONE_SITE))
+    assert any("most allowed is 2" in e for e in report.errors)
+
+
+def test_searches_do_not_change_what_check_says_about_sites():
+    text = "searches:\n  - namai\n" + _file(_all_registered())
+    assert check(text).errors == []
+
+
+def test_pasted_links_land_in_sites_even_when_searches_is_written_below(tmp_path):
+    path = tmp_path / "sites.yml"
+    path.write_text(
+        "sites:\n  - name: A\n    url: https://a.lt\n\n# phrases\nsearches:\n  - namai\n",
+        encoding="utf-8",
+    )
+    result = add_links("naujas.lt", path=path)
+    text = path.read_text(encoding="utf-8")
+    report = parse(text)
+    assert [s.name for s in result.added] == ["naujas.lt"]
+    assert report.errors == [] and [s.name for s in report.sites] == ["A", "naujas.lt"]
+    assert report.searches == ["namai"]
+    assert text.index("naujas.lt") < text.index("searches:")
+
+
+def test_pasted_links_still_end_the_file_when_searches_is_above(tmp_path):
+    path = tmp_path / "sites.yml"
+    path.write_text("searches:\n  - namai\nsites:\n  - name: A\n    url: https://a.lt\n")
+    add_links("naujas.lt", path=path)
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("searches:\n  - namai\nsites:") and text.rstrip().endswith(
+        'url: "https://naujas.lt"'
+    )
+
+
 def test_the_root_link_points_at_the_same_file():
     root = SITES_FILE.parents[1] / "sites.yml"
     if root.exists():  # the repo root is not mounted in every test container

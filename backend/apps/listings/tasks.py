@@ -758,3 +758,25 @@ def open_live_browser(session_id: int) -> dict:
     from apps.listings import live_browser
 
     return live_browser.run_session(session_id)
+
+
+# --- Site discovery (apps/listings/discovery.py) ---
+
+
+@shared_task
+def discover_sites() -> dict:
+    """Weekly: ask the Brave Search API for ad sites sites.yml does not list and store them as
+    suggestions for /sites. Default queue (a few HTTP calls, no crawl). With no
+    BRAVE_SEARCH_API_KEY it does nothing."""
+    from apps.listings import discovery
+
+    run = discovery.run_discovery()
+    if run is None:
+        return {"enabled": False}
+    return {
+        "enabled": True,
+        "searches": run.searches_sent,
+        "results": run.results,
+        "new_sites": run.new_sites,
+        "error": run.error,
+    }

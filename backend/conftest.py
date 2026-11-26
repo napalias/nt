@@ -75,3 +75,10 @@ def no_live_browser_publish(monkeypatch):
     publish = MagicMock(name="open_live_browser.apply_async")
     monkeypatch.setattr(open_live_browser, "apply_async", publish)
     return publish
+
+
+@pytest.fixture(autouse=True)
+def no_live_brave(settings):
+    """Tests never call Brave Search: the containers' .env may carry a real key. A test of site
+    discovery sets a fake key and mocks the HTTP session."""
+    settings.BRAVE_SEARCH_API_KEY = ""
