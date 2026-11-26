@@ -186,6 +186,8 @@ class Lightbox(PhotoCase):
         expect(self.box_counter(2, total)).to_be_visible()
         self.page.keyboard.press("Escape")
         expect(self.lightbox()).to_be_hidden()
+        # The closed lightbox unmounts its contents; until then its counter is a second match.
+        expect(self.page.locator("dialog").get_by_text(f"2 / {total}", exact=True)).to_have_count(0)
         # The page behind follows the photo that was last looked at, and has its scroll back.
         expect(self.counter(2, total)).to_be_visible()
         self.assertEqual("", self.page.evaluate("document.documentElement.style.overflow"))
@@ -281,3 +283,28 @@ class PhotoBrowsingOnAPhone(PhotoCase):
         swipe(-100, 90)  # mostly vertical: the page scrolls, the photo stays
         self.page.wait_for_timeout(300)
         expect(self.counter(3, total)).to_be_visible()
+
+
+class CardPhotos(PhotoCase):
+    """/listings: a card's photo opens the photos full screen, "Plačiau" opens the ad."""
+
+    def test_the_card_photo_opens_the_lightbox_not_the_ad(self):
+        self.open("/listings")
+        card = self.card(KURMAICIAI)
+        card.get_by_role("button", name=re.compile(r"^Žiūrėti nuotraukas")).click()
+        lightbox = self.page.get_by_role("dialog", name=re.compile(r"nuotraukos$"))
+        expect(lightbox).to_be_visible()
+        expect(self.page).to_have_url(re.compile(r"/listings(\?|$)"))
+        expect(lightbox.get_by_text("1 / 3", exact=True)).to_be_visible()
+        self.page.keyboard.press("ArrowRight")
+        expect(lightbox.get_by_text("2 / 3", exact=True)).to_be_visible()
+        self.page.keyboard.press("Escape")
+        expect(lightbox).to_be_hidden()
+        expect(self.page).to_have_url(re.compile(r"/listings(\?|$)"))
+
+    def test_placiau_opens_the_ad(self):
+        self.open("/listings")
+        self.card(KURMAICIAI).get_by_role("link", name="Plačiau").click()
+        listing = self.api.listing_id(KURMAICIAI)
+        expect(self.page).to_have_url(re.compile(rf"/listings/{listing}$"))
+        expect(self.page.get_by_role("heading", level=1)).to_contain_text(KURMAICIAI)

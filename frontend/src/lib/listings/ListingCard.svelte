@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { FeedListing, Mark } from '$lib/api/app';
+	import { getListing, type FeedListing, type Mark } from '$lib/api/app';
 	import CompareToggle from '$lib/compare/CompareToggle.svelte';
 	import { formatViewing } from '$lib/progress/when';
 	import StageSelect from '$lib/progress/StageSelect.svelte';
@@ -15,6 +15,7 @@
 		formatPlot,
 		formatPrice,
 		formatRelativeDate,
+		Lightbox,
 		plural
 	} from '$lib/ui';
 	import Badges from './Badges.svelte';
@@ -51,6 +52,25 @@
 
 	let imageFailed = $state(false);
 	let disliking = $state(false);
+
+	// The photo opens a lightbox, not the ad ("Plačiau" opens the ad). The list sends only the
+	// first few photos: they show at once, and the ad's full list replaces them once loaded.
+	let lightboxOpen = $state(false);
+	let lightboxIndex = $state(0);
+	let allPhotos = $state<string[] | null>(null);
+	const lightboxPhotos = $derived(allPhotos ?? item.photo_urls);
+
+	async function openPhotos() {
+		lightboxIndex = 0;
+		lightboxOpen = true;
+		if (allPhotos === null && item.photo_count > item.photo_urls.length) {
+			try {
+				allPhotos = (await getListing(item.id)).photo_urls;
+			} catch {
+				// The first photos stay; the full list is a nicety, not worth an error.
+			}
+		}
+	}
 	let rejecting = $state(false);
 	const rejected = $derived(item.stage === 'rejected');
 
@@ -64,6 +84,9 @@
 	}
 
 	const photo = $derived(item.photo_urls[0]);
+	const canZoom = $derived(Boolean(photo) && !imageFailed);
+	const photoBox =
+		'relative block min-h-[7.5rem] w-full bg-gray-100 text-left sm:row-span-3 lg:col-start-1 lg:row-span-2 lg:row-start-1';
 	const unseen = $derived(!item.seen_at);
 	const muted = $derived(!item.is_active || item.is_hidden);
 
@@ -124,35 +147,43 @@
 	}
 </script>
 
+{#snippet photoInside()}
+	{#if photo && !imageFailed}
+		<img
+			src={photo}
+			alt=""
+			loading="lazy"
+			decoding="async"
+			onerror={() => (imageFailed = true)}
+			class={cx('absolute inset-0 size-full object-cover', !item.is_active && 'opacity-60')}
+		/>
+	{:else}
+		<span class="absolute inset-0 flex items-center justify-center px-2 text-center text-xs text-ink-subtle">
+			Nėra nuotraukos
+		</span>
+	{/if}
+	{#if item.photo_count > 1}
+		<span class="absolute bottom-1.5 left-1.5 rounded-full bg-gray-900/70 px-2 py-0.5 text-xs tabular-nums text-white">
+			{item.photo_count} nuotr.
+		</span>
+	{/if}
+{/snippet}
+
 <div use:trackSeen={{ tracker, id: item.id, active: unseen }}>
 	<Card as="article" padding="none" {muted} class="grid grid-cols-[7.5rem_minmax(0,1fr)] overflow-hidden sm:grid-cols-[13rem_minmax(0,1fr)]">
-		<!-- Photo: the same link as the title, so it stays out of the tab order. -->
-		<a
-			href="/listings/{item.id}"
-			tabindex="-1"
-			aria-hidden="true"
-			class="relative block min-h-[7.5rem] bg-gray-100 sm:row-span-3 lg:col-start-1 lg:row-span-2 lg:row-start-1"
-		>
-			{#if photo && !imageFailed}
-				<img
-					src={photo}
-					alt=""
-					loading="lazy"
-					decoding="async"
-					onerror={() => (imageFailed = true)}
-					class={cx('absolute inset-0 size-full object-cover', !item.is_active && 'opacity-60')}
-				/>
-			{:else}
-				<span class="absolute inset-0 flex items-center justify-center px-2 text-center text-xs text-ink-subtle">
-					Nėra nuotraukos
-				</span>
-			{/if}
-			{#if item.photo_count > 1}
-				<span class="absolute bottom-1.5 left-1.5 rounded-full bg-gray-900/70 px-2 py-0.5 text-xs tabular-nums text-white">
-					{item.photo_count} nuotr.
-				</span>
-			{/if}
-		</a>
+		<!-- Photo: opens the photos full screen. With none, it is not a button. -->
+		{#if canZoom}
+			<button
+				type="button"
+				aria-label="Žiūrėti nuotraukas: {item.title}"
+				onclick={openPhotos}
+				class="{photoBox} cursor-zoom-in"
+			>
+				{@render photoInside()}
+			</button>
+		{:else}
+			<div class={photoBox}>{@render photoInside()}</div>
+		{/if}
 
 		<div class="min-w-0 p-3 sm:p-4 lg:col-start-2 lg:row-start-1 lg:pr-56">
 			<div class="flex flex-wrap items-center gap-1.5">
@@ -258,6 +289,7 @@
 						Atidaryti {primary.source_label}
 					</Button>
 				{/if}
+				<Button variant="secondary" href="/listings/{item.id}">Plačiau</Button>
 				<Button
 					variant={item.is_favourite ? 'secondary' : 'quiet'}
 					icon="star"
@@ -310,4 +342,12 @@
 			/>
 		</div>
 	</Card>
+	{#if canZoom}
+		<Lightbox
+			bind:open={lightboxOpen}
+			bind:index={lightboxIndex}
+			photos={lightboxPhotos}
+			title={item.title}
+		/>
+	{/if}
 </div>
