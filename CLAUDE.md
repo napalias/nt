@@ -55,6 +55,7 @@ nt/
 │   ├── stack.sh                # behind `pnpm start|stop|logs|status|scrape|inspect|session*`
 │   ├── wt.sh                   # tests and a private app copy for THIS checkout (see Testing)
 │   └── hooks/                  # check-syntax.sh, post-test-report.sh (see Hooks)
+├── lan_gateway/                # nginx config of the LAN door for phones (policy: apps/personal/lan.py)
 ├── .claude/                    # settings, custom commands, agent-rules.md (rules for parallel agents)
 ├── backend/                    # Django project
 │   ├── config/                 # settings (base/dev/prod), celery (beat schedule), urls, wsgi
@@ -141,6 +142,9 @@ pnpm scrape alio 5        # one spider, 5 pages
 # Map a site before writing or fixing a spider (report in scrapers/recon/out/)
 pnpm inspect domoplius
 
+# Join link + QR code for phones on the home Wi-Fi (only while sharing is on in /settings)
+pnpm lan
+
 # Browser session for a source (docs/BROWSER_SESSIONS.md); noVNC on http://localhost:6080
 pnpm session <source> [url]
 pnpm session-status <source>
@@ -225,7 +229,8 @@ docker compose down -v
 | Nominatim | http://localhost:7070 |
 | Mailpit UI | http://localhost:8025 |
 | Session browser (noVNC) | http://localhost:6080/vnc.html?autoconnect=1&resize=scale, only while `pnpm session <source>` runs; 127.0.0.1 only |
-| Postgres | localhost:5433 (user: postgres / pass: postgres); every port is bound to 127.0.0.1 only |
+| Postgres | localhost:5433 (user: postgres / pass: postgres); every port is bound to 127.0.0.1 only, except the LAN gateway |
+| LAN gateway (phones on the home Wi-Fi) | http://<Mac's Wi-Fi address>:5180 (`LAN_PORT`), the one 0.0.0.0 port; join link and QR on /settings or `pnpm lan`; refuses everything until sharing is on |
 
 ## Environment variables
 
@@ -337,6 +342,7 @@ bash scripts/wt.sh up && bash scripts/wt.sh e2e && bash scripts/wt.sh down   # b
 - **The change log is not the price history.** `ListingChange` (written in `store._record_changes`) holds what else the seller changed; prices stay in `PriceChange`. For reserved, land purpose and utilities the old value is re-read from the stored `raw_data`, so a column that was never filled is not logged as a change.
 - **An instant alert row is written only after a channel delivered the message.** `InstantAlert` rows with empty `channels` were only counted in a flood message (`INSTANT_ALERT_FLOOD_AFTER`), not listed; the digest tags only listed ones. A new beat entry or interval needs a restart of `celery_beat` (`pnpm restart`).
 - **Django settings split**: `config/settings/base.py`, `dev.py`, `prod.py`. Use `DJANGO_SETTINGS_MODULE=config.settings.dev` in `.env`.
+- **The LAN gateway is the one port on 0.0.0.0, and every new API route or page is denied there until it is on the allowlist.** `lan_gateway` (nginx, `lan_gateway/`, off in `prod.yml`) lets phones on the home Wi-Fi read and mark ads; it asks `GET /api/lan/auth` about every request, and `backend/apps/personal/lan.py` decides (sharing on, the `nt_lan` cookie equal to the current key, method + path on `API_RULES`/`PAGE_RULES`/`ASSET_RULES`). `LanGatewayMiddleware` applies the same rules to every gateway API request. A page a phone should use needs its route and every API call it makes added there, with tests in `apps/personal/tests/test_lan.py` and `e2e/test_lan.py`; hide links to Mac-only pages with `macOnlyShown()` from `src/lib/lan.svelte.ts`. Never add a route to the allowlist that changes settings, filters, keywords, scans or sends anything. The Mac's address reaches the backend as `LAN_HOST`, read on the host by `pnpm start`/`restart`; a plain `docker compose up` leaves it empty.
 
 ## Data principles
 

@@ -751,6 +751,69 @@ export interface paths {
         patch: operations["apps_personal_keywords_api_update_rule"];
         trace?: never;
     };
+    "/api/lan/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Me
+         * @description Whether this page runs on a device of the home network (through the gateway). The
+         *     frontend hides links to Mac-only pages there; the gateway is what refuses them.
+         */
+        get: operations["apps_personal_lan_api_me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lan/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Share */
+        get: operations["apps_personal_lan_api_get_share"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Share
+         * @description Turn sharing on (makes the key the first time) or off (every device is refused at its
+         *     next request; the same key works again once sharing is back on).
+         */
+        patch: operations["apps_personal_lan_api_patch_share"];
+        trace?: never;
+    };
+    "/api/lan/settings/new-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post New Key
+         * @description Replace the key, which signs every device out. Only while sharing is on.
+         */
+        post: operations["apps_personal_lan_api_post_new_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/listings/": {
         parameters: {
             query?: never;
@@ -917,6 +980,7 @@ export interface paths {
         /**
          * Create Disliked Location
          * @description From an ad (`listing_id`: its location, label from its city or address) or a point.
+         *     A device on the home Wi-Fi may only send what "Nepatinka ši vieta" sends (lan.py).
          */
         post: operations["apps_personal_api_create_disliked_location"];
         delete?: never;
@@ -940,7 +1004,8 @@ export interface paths {
         head?: never;
         /**
          * Patch Disliked Location
-         * @description Edit radius, label, note; `is_active: false` is the undo, `true` restores it.
+         * @description Edit radius, label, note; `is_active: false` is the undo, `true` restores it. A device
+         *     on the home Wi-Fi may only send the undo (lan.py).
          */
         patch: operations["apps_personal_api_patch_disliked_location"];
         trace?: never;
@@ -2447,6 +2512,33 @@ export interface components {
             weight?: number | null;
             /** Is Active */
             is_active?: boolean | null;
+        };
+        /** LanMeOut */
+        LanMeOut: {
+            /** Lan */
+            lan: boolean;
+        };
+        /** LanShareOut */
+        LanShareOut: {
+            /** Enabled */
+            enabled: boolean;
+            /** Host */
+            host: string | null;
+            /** Port */
+            port: number;
+            /** Join Path */
+            join_path: string | null;
+            /** Join Url */
+            join_url: string | null;
+            /** Qr Svg */
+            qr_svg: string | null;
+            /** Qr Unavailable */
+            qr_unavailable: ("no_host" | "no_library") | null;
+        };
+        /** LanShareIn */
+        LanShareIn: {
+            /** Enabled */
+            enabled: boolean;
         };
         /** FeedPageParams */
         FeedPageParams: {
@@ -5135,6 +5227,99 @@ export interface operations {
             };
         };
     };
+    apps_personal_lan_api_me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LanMeOut"];
+                };
+            };
+        };
+    };
+    apps_personal_lan_api_get_share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LanShareOut"];
+                };
+            };
+        };
+    };
+    apps_personal_lan_api_patch_share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LanShareIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LanShareOut"];
+                };
+            };
+        };
+    };
+    apps_personal_lan_api_post_new_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LanShareOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     apps_personal_feed_list_feed: {
         parameters: {
             query?: {
@@ -5500,6 +5685,15 @@ export interface operations {
                     "application/json": components["schemas"]["DislikedLocationOut"];
                 };
             };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description Unprocessable Entity */
             422: {
                 headers: {
@@ -5533,6 +5727,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DislikedLocationOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
             /** @description Not Found */

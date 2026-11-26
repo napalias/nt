@@ -6,6 +6,7 @@
  * need the same calls. Types come from the generated `schema.d.ts`, never hand-written.
  * Add a call here when a page needs one that is missing; do not make a second copy in a page.
  */
+import { onLanDevice } from '$lib/lan.svelte';
 import { getJson, sendJson, type QueryValue } from './http';
 import type { components } from './schema';
 
@@ -65,8 +66,13 @@ export const getSettings = (init?: RequestInit) =>
 export const patchSettings = (patch: SettingsPatch) =>
 	sendJson<Settings>('/api/me/settings', patch, 'PATCH');
 
-/** Call once when the list opens, before loading the feed. */
-export const recordVisit = () => sendJson<Visit>('/api/me/visit');
+/**
+ * Call once when the list opens, before loading the feed. On a phone of the home Wi-Fi nothing
+ * is recorded (null): "new since the last visit" is the owner's clock on the Mac, and the LAN
+ * gateway refuses it anyway.
+ */
+export const recordVisit = async (): Promise<Visit | null> =>
+	(await onLanDevice()) ? null : sendJson<Visit>('/api/me/visit');
 
 // --- Disliked locations (never deleted: undo is `is_active: false`) ---
 

@@ -3,14 +3,16 @@
 	import { page } from '$app/stores';
 	import { onMount } from 'svelte';
 	import { getAttentionCount } from '$lib/api/scrapes';
+	import { macOnlyShown, onLanDevice } from '$lib/lan.svelte';
 	import { AttentionIndicator, Icon, Toaster, attention, cx } from '$lib/ui';
 
 	let { children } = $props();
 
 	// Keep the header's needs-attention count current on every page: when the app opens, on each
 	// navigation, and once a minute. A failed read leaves the last count (the /scans page itself
-	// shows the error and a retry).
+	// shows the error and a retry). Not on a phone of the home Wi-Fi: /scans is Mac-only.
 	async function refreshAttention() {
+		if (await onLanDevice()) return;
 		try {
 			attention.count = await getAttentionCount();
 		} catch {
@@ -137,6 +139,9 @@
 				{/each}
 			</nav>
 
+			<!-- On a phone of the home Wi-Fi (lib/lan.svelte.ts) every page behind "Daugiau" is
+			     Mac-only, and so is the needs-attention indicator: neither is shown there. -->
+			{#if macOnlyShown()}
 			<!-- Slot for the small "needs attention" indicator. It renders nothing until
 			     `attention.count` (lib/ui/attention.svelte.ts) is above 0. -->
 			<AttentionIndicator />
@@ -186,6 +191,7 @@
 					</nav>
 				{/if}
 			</div>
+			{/if}
 		</div>
 	</header>
 {/if}

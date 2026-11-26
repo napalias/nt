@@ -75,6 +75,7 @@ A test fails on any of these even if it never looks:
 | `test_duplicates.py` | the unsure pair shows both ads; answer, then "Atšaukti" in the hold: nothing is sent (checked through the API); the merged group |
 | `test_scans.py` | the needs-attention item with its steps; dismiss asks first; the header count follows; sources and history |
 | `test_phone.py` | 390 px wide: list (also with the filter panel open), map and scans do not scroll sideways |
+| `test_lan.py` | the LAN door through the real nginx gateway (`wt.sh up` starts a private one, reachable here as http://localhost): sharing off refuses everything; join with the right, wrong and old key; the cookie's flags; a new key signs devices out; Mac-only pages and API refused; path tricks, forged headers, the websocket and big bodies refused; marks go through, drawing an area does not; the join link is rate-limited; a 390 px phone joins and uses the list, an ad, the map, compare, triage and progress with no refused call and no Mac-only link; the /settings card: on, new key, off |
 
 ## Deliberately not covered
 

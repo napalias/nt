@@ -54,7 +54,9 @@ server {
 
     add_header X-Frame-Options "DENY" always;
     add_header X-Content-Type-Options "nosniff" always;
-    add_header Referrer-Policy "same-origin" always;
+    # Other sites (portal photos, map tiles) see only this origin, never a path or a query;
+    # OpenStreetMap's tile servers want a referrer from browsers, so it is not dropped.
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 
     # The join link. The only route without the cookie check: it is how a device gets one.
     location = /lan/join {
@@ -73,6 +75,9 @@ server {
         proxy_set_header X-Original-URI "";
         proxy_set_header X-Original-Method "";
         proxy_pass http://$nt_backend;
+        # The backend's own refusal page (403) passes; a crash never shows Django's debug page.
+        proxy_intercept_errors on;
+        error_page 500 502 503 504 /_nt_lan/unavailable.html;
     }
 
     # The backend's API.

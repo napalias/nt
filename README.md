@@ -1,6 +1,6 @@
 # NT Paieška — Real Estate Research for Lithuania
 
-A private tool for finding a house or a land plot in the Kretinga area. It scrapes listing portals every day, puts the same property from different portals on one card, and keeps your own marks on top: favourites, notes, places you do not like, saved filters, keyword scores. Government data (permits, planning documents, cadastre, restrictions) sits behind the same map. It runs on your own computer in Docker and listens on `127.0.0.1` only.
+A private tool for finding a house or a land plot in the Kretinga area. It scrapes listing portals every day, puts the same property from different portals on one card, and keeps your own marks on top: favourites, notes, places you do not like, saved filters, keyword scores. Government data (permits, planning documents, cadastre, restrictions) sits behind the same map. It runs on your own computer in Docker and listens on `127.0.0.1` only, with one exception you switch on yourself: phones and other devices on your home Wi-Fi can read and mark ads (see [Phones and other devices on the home Wi-Fi](#phones-and-other-devices-on-the-home-wi-fi)).
 
 Nothing is ever deleted. "Remove" always means "switch off" (an inactive flag with a reason), so a mistake can be undone. The UI is in Lithuanian.
 
@@ -19,7 +19,7 @@ Open http://localhost:5173. The header shows the four pages used most (Skelbimai
 | `/filters` | Filtrai | Saved filters: price, property type, plot size, keywords. A filter is switched off, never deleted. The digest uses them, and "Pranešti iškart" on a filter sends a new matching ad within minutes. |
 | `/keywords` | Raktažodžiai | Word-stem rules with weights. An ad's score is the sum of the weights of the rules it matches. Changing a rule re-scores every ad. |
 | `/locations` | Nemėgstamos vietos | Places whose ads you do not want to see: radius, undo. |
-| `/settings` | Nustatymai | Default radius, home point, maximum distance from home, and the daily digest card (status, preview, send now). |
+| `/settings` | Nustatymai | Default radius, home point, maximum distance from home, the daily digest card (status, preview, send now), and "Telefonas ir kiti įrenginiai" (let phones on the home Wi-Fi in, their link and QR code, sign them all out). |
 | `/duplicates` | Dublikatai | The same property on several portals. Clear matches are merged by the system; unsure pairs wait for you. A wrong merge can be undone. |
 | `/scans` | Nuskaitymai | Is each source working, what needs your attention (CAPTCHA, login), and the history of every scan with its drop reasons. |
 
@@ -54,6 +54,7 @@ pnpm inspect domoplius            # map a site before writing or fixing a spider
 pnpm session <source> [url]       # open a source's browser profile by hand (see below)
 pnpm session-status <source>      # who holds that profile
 pnpm session-release <source>     # remove a lock left behind by a process that died
+pnpm lan              # the phones' join link and QR code in the terminal (only while sharing is on)
 ```
 
 URLs:
@@ -68,7 +69,21 @@ URLs:
 | Mailpit (local mail inbox) | http://localhost:8025 |
 | Session browser (only while `pnpm session` runs) | http://localhost:6080 |
 
-Every port is bound to `127.0.0.1`. Postgres is on `localhost:5433`.
+Every port is bound to `127.0.0.1` except one: the LAN gateway on port 5180 (`LAN_PORT`), which lets nothing through until you switch sharing on (next section). Postgres is on `localhost:5433`.
+
+## Phones and other devices on the home Wi-Fi
+
+A phone, tablet or another computer on the same Wi-Fi as the Mac can open the list, an ad, the map, compare, triage and progress, and mark ads: favourite, note, stage, viewing date and reminder, "Slėpti" / "Rodyti", "Atmesti", seen, "Nepatinka ši vieta" and its undo. Everything else stays on the Mac: settings, saved filters and keywords (a device can pick a saved filter, not edit one), disliked places, duplicates, scans and the needs-attention list, the CSV export and print sheet, the API docs and admin, and anything that starts a scan or sends the digest. A device does not move the "new since the last visit" clock; that stays the Mac's.
+
+**Turn it on.** On the Mac open **Nustatymai → Telefonas ir kiti įrenginiai** and switch on "Leisti namų Wi-Fi įrenginiams". The card shows a link and its QR code. Scan the QR code with the phone's camera (or open the link): the phone lands on the list and stays signed in for a year. `pnpm lan` prints the same link and QR code in the terminal. The first time a device connects, macOS may ask whether to allow incoming connections for Docker: allow it.
+
+**Who can use it.** Anyone on the home Wi-Fi who gets this link can see and mark ads, so share it only with people you trust. The connection is plain HTTP inside your home network. Never forward port 5180 on your router: that would put the door on the internet.
+
+**The link changes when the Mac's address changes** (for example after the router restarts). `pnpm start` and `pnpm restart` read the Mac's current address; after a change, run `pnpm restart` and scan the new QR code. If the card says the address is unknown, find it in System Settings → Wi-Fi → Details → IP address and open `http://<address>:5180` followed by the path the card shows.
+
+**Sign every device out** with "Naujas raktas" on the same card: the old link and every device's sign-in stop working at once, and devices you still want need to scan the new QR code. Switching sharing off refuses every device until you switch it back on; the same link then works again.
+
+**How it works.** The `lan_gateway` container (nginx, `lan_gateway/`) is the only way in from the network. Before it passes on any request it asks the backend, which checks three things: sharing is on, the device holds the sign-in cookie from the current link, and the page or API call is on the allowlist in `backend/apps/personal/lan.py`. Everything else is refused, so a page or API route added later stays Mac-only until it is added there. Hot reload is off for devices, so after a code change reload the page on the phone.
 
 Optional fake data: `docker compose exec backend python manage.py seed_listings 20`
 
