@@ -2,6 +2,8 @@
 
     python manage.py sites            read backend/sites.yml
     python manage.py sites --file -   read the list from stdin
+    python manage.py sites add        add the links in the text on stdin (pnpm sites add: the
+                                      clipboard); a site already listed is named, not added
 
 Prints every site with its state (on, off, skipped, waiting for a crawler) and every place the
 file and apps/listings/sources.py disagree. Exit code 1 when they disagree; a site waiting for a
@@ -15,7 +17,7 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
-from apps.listings.sites_file import SITES_FILE, Site, check
+from apps.listings.sites_file import SITES_FILE, Site, add_links, check
 from apps.listings.sources import get_source
 
 
@@ -33,10 +35,20 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument(
-            "--file", default=str(SITES_FILE), help="Path to the list, or - for stdin"
+            "action",
+            nargs="?",
+            choices=["list", "add"],
+            default="list",
+            help="list (default) or add: read pasted text from stdin and add its links",
+        )
+        parser.add_argument(
+            "--file", default=str(SITES_FILE), help="Path to the list, or - for stdin (list only)"
         )
 
     def handle(self, *args, **options) -> None:
+        if options["action"] == "add":
+            self._add(Path(options["file"]))
+            return
         path = options["file"]
         text = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
         report = check(text)
@@ -57,3 +69,20 @@ class Command(BaseCommand):
             for error in report.errors:
                 self.stderr.write(f"  - {error}")
             raise CommandError(f"{len(report.errors)} problem(s) in sites.yml")
+
+    def _add(self, path: Path) -> None:
+        try:
+            result = add_links(sys.stdin.read(), path=path)
+        except ValueError as exc:
+            raise CommandError(str(exc)) from exc
+        if result.found == 0:
+            self.stdout.write("No links found in the pasted text.")
+            return
+        for site in result.added:
+            self.stdout.write(f"  added  {site.url}")
+        for url, existing in result.duplicates:
+            self.stdout.write(f"  already listed as {existing}: {url}")
+        self.stdout.write(
+            f"\n{len(result.added)} added, {len(result.duplicates)} already listed. "
+            "Build the new ones: type /project:add-sites in Claude Code."
+        )

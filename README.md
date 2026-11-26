@@ -59,7 +59,7 @@ pnpm lan              # the phones' join link and QR code in the terminal (only 
 pnpm sites            # every site in sites.yml and its state: on, off, skip, NEW (no crawler yet)
 ```
 
-**Adding a site.** `sites.yml` in the repo root lists every site the app checks. Found one that is missing? Add an item with its `name` and `url` (no `spider`), then type `/project:add-sites` in Claude Code: it checks robots.txt and the terms, maps the site, builds and tests the crawler, and links it in the file, or marks it `status: skip` with the reason (a login wall, Facebook, a page with no ads).
+**Adding a site.** `sites.yml` in the repo root lists every site the app checks; the **Svetainės** page (`/sites`, Sistema menu) shows it with each site's state. Found some that are missing? Paste the links (any text, one or many) into the box on that page, or copy them and run `pnpm sites add`; a site already listed is named, not added twice. Or add an item to the file by hand with its `name` and `url` (no `spider`). Then type `/project:add-sites` in Claude Code: it checks robots.txt and the terms, maps the site, builds and tests the crawler, and links it in the file, or marks it `status: skip` with the reason (a login wall, Facebook, a page with no ads).
 
 URLs:
 

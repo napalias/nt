@@ -9,8 +9,11 @@ disagree. Plain Python like the registry (no Django), so any container can run i
 
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -143,3 +146,90 @@ def check(text: str, sources: Iterable[Source] = SOURCES) -> Report:
 
 def load(path: Path = SITES_FILE) -> Report:
     return check(path.read_text(encoding="utf-8"))
+
+
+# --- Pasted links ------------------------------------------------------------------------------
+
+# A full address, or a bare one the owner typed ("auroras.lt", "www.x.lt/namai"). Trailing
+# punctuation from a sentence or a list is not part of it.
+_LINK = re.compile(
+    r"(?:https?://)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}(?::\d+)?(?:/[^\s<>\"']*)?",
+    re.IGNORECASE,
+)
+_TRAILING = ".,;:!?)]}»\"'"
+
+
+def extract_links(text: str) -> list[str]:
+    """Every address in the pasted text, in order, as https:// URLs. Emails are not links."""
+    links = []
+    for match in _LINK.finditer(text):
+        start = match.start()
+        if start > 0 and text[start - 1] == "@":
+            continue  # the domain of an e-mail address
+        link = match.group(0).rstrip(_TRAILING)
+        if not re.match(r"https?://", link, re.IGNORECASE):
+            link = f"https://{link}"
+        links.append(link)
+    return links
+
+
+# Hosts where each page is someone else's (a group, a profile): there the whole address names
+# the site, so two Facebook groups are two items.
+_SHARED_HOSTS = frozenset(
+    {"facebook.com", "m.facebook.com", "instagram.com", "linkedin.com", "youtube.com"}
+)
+
+
+def site_host(url: str) -> str:
+    """The site an address belongs to: its host without www., lower case (on a shared host
+    such as facebook.com, the host and path)."""
+    host = (urlsplit(url).hostname or "").lower().removeprefix("www.")
+    return _url_key(url) if host in _SHARED_HOSTS else host
+
+
+@dataclass
+class AddResult:
+    added: list[Site] = field(default_factory=list)
+    # (pasted link, name of the item already in the file for that site)
+    duplicates: list[tuple[str, str]] = field(default_factory=list)
+    found: int = 0  # links found in the pasted text
+
+
+def _yaml_str(value: str) -> str:
+    return json.dumps(value, ensure_ascii=False)  # a JSON string is a valid YAML scalar
+
+
+def add_links(text: str, path: Path = SITES_FILE, today: date | None = None) -> AddResult:
+    """Append every pasted link whose site is not in the file yet, as a site waiting for a
+    crawler. One item per site: a link to a site already listed (by host, www. ignored),
+    or pasted twice, is reported, not added. Appends text, so the owner's comments and
+    layout stay; the file is checked before it is written and left alone on any doubt."""
+    original = path.read_text(encoding="utf-8")
+    report = parse(original)
+    if report.errors:
+        raise ValueError("sites.yml has problems; fix them first: " + "; ".join(report.errors))
+    known = {site_host(s.url): s.name for s in report.sites}
+    result = AddResult()
+    links = extract_links(text)
+    result.found = len(links)
+    for link in links:
+        host = site_host(link)
+        if host in known:
+            result.duplicates.append((link, known[host]))
+            continue
+        site = Site(name=host, url=link)
+        known[host] = site.name
+        result.added.append(site)
+    if not result.added:
+        return result
+    when = (today or date.today()).isoformat()
+    lines = [f"\n  # --- Pasted {when}: waiting for a crawler (/project:add-sites) ---\n"]
+    for site in result.added:
+        lines.append(f"  - name: {_yaml_str(site.name)}\n    url: {_yaml_str(site.url)}\n")
+    updated = original if original.endswith("\n") else original + "\n"
+    updated += "".join(lines)
+    after = parse(updated)
+    if after.errors or len(after.sites) != len(report.sites) + len(result.added):
+        raise ValueError("Adding the links would break sites.yml; nothing was written")
+    path.write_text(updated, encoding="utf-8")
+    return result

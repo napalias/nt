@@ -111,3 +111,143 @@ def test_the_command_lists_states_and_fails_on_a_mismatch(tmp_path):
     bad.write_text(_file("  - name: Kitas\n    url: https://kitas.lt\n"))
     with pytest.raises(CommandError):
         call_command("sites", "--file", str(bad), stdout=StringIO(), stderr=StringIO())
+
+
+# --- Pasted links ------------------------------------------------------------------------------
+
+from datetime import date  # noqa: E402
+
+from apps.listings.sites_file import add_links, extract_links, parse  # noqa: E402
+
+BASE = (
+    "# my notes stay\n"
+    "sites:\n"
+    "  - name: Domoplius.lt\n    url: https://domoplius.lt\n    spider: domoplius\n"
+    "  - name: FB grupe\n    url: https://www.facebook.com/groups/1/\n    status: skip\n"
+)
+
+
+@pytest.fixture
+def list_file(tmp_path):
+    path = tmp_path / "sites.yml"
+    path.write_text(BASE, encoding="utf-8")
+    return path
+
+
+def test_links_are_found_in_any_pasted_text():
+    text = (
+        "Rasta: https://www.naujas.lt/namai, ir auroras.lt.\n"
+        "- www.kitas-nt.lt/kretinga)\n"
+        "rašykite info@agentura.lt\n"
+    )
+    assert extract_links(text) == [
+        "https://www.naujas.lt/namai",
+        "https://auroras.lt",
+        "https://www.kitas-nt.lt/kretinga",
+    ]
+
+
+def test_new_sites_are_appended_and_the_rest_of_the_file_is_kept(list_file):
+    result = add_links(
+        "https://naujas.lt/namai\nkitas.lt", path=list_file, today=date(2026, 11, 26)
+    )
+
+    assert [(s.name, s.url) for s in result.added] == [
+        ("naujas.lt", "https://naujas.lt/namai"),
+        ("kitas.lt", "https://kitas.lt"),
+    ]
+    text = list_file.read_text(encoding="utf-8")
+    assert text.startswith(BASE)  # comments and items untouched
+    assert "# --- Pasted 2026-11-26" in text
+    report = parse(text)
+    assert report.errors == []
+    assert [s.name for s in report.sites if s.wanted] == ["naujas.lt", "kitas.lt"]
+
+
+def test_a_site_already_listed_or_pasted_twice_is_not_added(list_file):
+    result = add_links(
+        "https://www.domoplius.lt/skelbimai\nnaujas.lt\nhttps://naujas.lt/kita",
+        path=list_file,
+    )
+
+    assert [s.name for s in result.added] == ["naujas.lt"]
+    assert result.duplicates == [
+        ("https://www.domoplius.lt/skelbimai", "Domoplius.lt"),
+        ("https://naujas.lt/kita", "naujas.lt"),
+    ]
+    assert result.found == 3
+
+
+def test_another_facebook_group_is_another_site_but_the_same_one_is_not(list_file):
+    result = add_links(
+        "https://facebook.com/groups/1\nhttps://www.facebook.com/groups/2/", path=list_file
+    )
+    assert [s.url for s in result.added] == ["https://www.facebook.com/groups/2/"]
+    assert [d[1] for d in result.duplicates] == ["FB grupe"]
+
+
+def test_nothing_new_leaves_the_file_byte_for_byte(list_file):
+    add_links("domoplius.lt", path=list_file)
+    assert list_file.read_text(encoding="utf-8") == BASE
+
+
+def test_a_broken_file_is_never_written(tmp_path):
+    path = tmp_path / "sites.yml"
+    path.write_text("sites:\n  - name: [broken\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        add_links("naujas.lt", path=path)
+    assert path.read_text(encoding="utf-8") == "sites:\n  - name: [broken\n"
+
+
+@pytest.mark.django_db
+def test_the_api_lists_sites_and_adds_links(client, tmp_path, monkeypatch):
+    from apps.listings import sites_file
+
+    path = tmp_path / "sites.yml"
+    path.write_text(BASE, encoding="utf-8")
+    monkeypatch.setattr(sites_file, "SITES_FILE", path)
+
+    body = client.get("/api/sites/").json()
+    assert [(s["name"], s["state"]) for s in body["sites"]] == [
+        ("Domoplius.lt", "on"),
+        ("FB grupe", "skip"),
+    ]
+
+    resp = client.post(
+        "/api/sites/links",
+        data='{"text": "naujas.lt domoplius.lt"}',
+        content_type="application/json",
+    )
+    assert resp.status_code == 200
+    assert resp.json()["added"] == [{"name": "naujas.lt", "url": "https://naujas.lt"}]
+    assert resp.json()["duplicates"] == [
+        {"url": "https://domoplius.lt", "existing": "Domoplius.lt"}
+    ]
+    states = [s["state"] for s in client.get("/api/sites/").json()["sites"]]
+    assert states == ["on", "skip", "new"]
+
+
+@pytest.mark.django_db
+def test_another_website_cannot_write_the_list(client, tmp_path, monkeypatch):
+    from apps.listings import sites_file
+
+    path = tmp_path / "sites.yml"
+    path.write_text(BASE, encoding="utf-8")
+    monkeypatch.setattr(sites_file, "SITES_FILE", path)
+    resp = client.post(
+        "/api/sites/links",
+        data='{"text": "evil.lt"}',
+        content_type="application/json",
+        HTTP_ORIGIN="https://evil.example",
+    )
+    assert resp.status_code == 403
+    assert path.read_text(encoding="utf-8") == BASE
+
+
+def test_the_add_command_reads_pasted_text_from_stdin(list_file, monkeypatch):
+    monkeypatch.setattr("sys.stdin", StringIO("naujas.lt\nhttps://domoplius.lt/x"))
+    out = StringIO()
+    call_command("sites", "add", "--file", str(list_file), stdout=out)
+    assert "added  https://naujas.lt" in out.getvalue()
+    assert "already listed as Domoplius.lt" in out.getvalue()
+    assert "naujas.lt" in list_file.read_text(encoding="utf-8")

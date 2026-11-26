@@ -9,6 +9,7 @@ from apps.developers.api import router as developers_router
 from apps.listings.activity_api import activity_router, live_router
 from apps.listings.api import router as scrapes_router
 from apps.listings.attention_api import router as attention_router
+from apps.listings.sites_api import router as sites_router
 from apps.listings.system_api import router as system_router
 from apps.permits.api import router as permits_router
 from apps.personal.api import router as personal_router
@@ -39,6 +40,7 @@ api.add_router("/layers/", cadastre_router)
 api.add_router("/permits/", permits_router)
 api.add_router("/planning/", planning_router)
 api.add_router("/scrapes/", scrapes_router)
+api.add_router("/sites/", sites_router)
 api.add_router("/system/", system_router)
 
 

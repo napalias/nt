@@ -1431,6 +1431,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sites/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Sites */
+        get: operations["apps_listings_sites_api_list_sites"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Links
+         * @description Add every pasted link whose site is not listed yet. One item per site.
+         */
+        post: operations["apps_listings_sites_api_add_links"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/disk": {
         parameters: {
             query?: never;
@@ -4448,6 +4485,56 @@ export interface components {
              */
             first_seen_at: string;
         };
+        /** SiteOut */
+        SiteOut: {
+            /** Name */
+            name: string;
+            /** Url */
+            url: string;
+            /** Spider */
+            spider: string;
+            /** Note */
+            note: string;
+            /** State */
+            state: string;
+        };
+        /** SitesOut */
+        SitesOut: {
+            /** Sites */
+            sites: components["schemas"]["SiteOut"][];
+            /** Errors */
+            errors: string[];
+            /** File */
+            file: string;
+        };
+        /** AddedOut */
+        AddedOut: {
+            /** Name */
+            name: string;
+            /** Url */
+            url: string;
+        };
+        /** DuplicateOut */
+        DuplicateOut: {
+            /** Url */
+            url: string;
+            /** Existing */
+            existing: string;
+        };
+        /** LinksOut */
+        LinksOut: {
+            /** Found */
+            found: number;
+            /** Added */
+            added: components["schemas"]["AddedOut"][];
+            /** Duplicates */
+            duplicates: components["schemas"]["DuplicateOut"][];
+        };
+        /** LinksIn */
+        LinksIn: {
+            /** Text */
+            text: string;
+        };
         /** DiskOut */
         DiskOut: {
             /** Free Gb */
@@ -6634,6 +6721,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NewListingOut"][];
+                };
+            };
+        };
+    };
+    apps_listings_sites_api_list_sites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SitesOut"];
+                };
+            };
+        };
+    };
+    apps_listings_sites_api_add_links: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinksIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinksOut"];
                 };
             };
         };

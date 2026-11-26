@@ -19,7 +19,7 @@ It is a single-owner tool with a personal layer on top (`apps/personal`): one ca
 
 **See `GOV_DATA_SOURCES.md` for the full breakdown of Lithuanian data sources** and how each feeds into the app.
 
-**`sites.yml` (`backend/sites.yml`, linked at the repo root) is the owner's list of every site the app checks and the ones he wants checked.** An item with no `spider` and no `status: skip` waits for a crawler: `/project:add-sites` builds those (`.claude/commands/add-sites.md`), `pnpm sites` shows the list with each site's state. Every registry source must be listed there (`apps/listings/tests/test_sites_file.py` fails otherwise), so a new source means a `sites.yml` item with its `spider`. `NT_SOURCES.md` keeps the background notes on Lithuanian portals, local agencies and brokers.
+**`sites.yml` (`backend/sites.yml`, linked at the repo root) is the owner's list of every site the app checks and the ones he wants checked.** An item with no `spider` and no `status: skip` waits for a crawler: `/project:add-sites` builds those (`.claude/commands/add-sites.md`), `pnpm sites` and the `/sites` page show the list with each site's state; pasted links (the `/sites` box, `pnpm sites add`) are appended by `apps/listings/sites_file.add_links`, one item per site (host without www.; a Facebook-style shared host by full address), never rewriting the owner's text. Every registry source must be listed there (`apps/listings/tests/test_sites_file.py` fails otherwise), so a new source means a `sites.yml` item with its `spider`. `NT_SOURCES.md` keeps the background notes on Lithuanian portals, local agencies and brokers.
 
 ## Stack — non-negotiable choices
 
@@ -223,6 +223,7 @@ docker compose down -v
 | Progress board (stages, viewings, reminders) | http://localhost:5173/progress |
 | Compare 2 to 4 ads | http://localhost:5173/compare?ids=1,2 |
 | Map | http://localhost:5173/map |
+| Site list (sites.yml) and the paste-links box | http://localhost:5173/sites |
 | Saved filters (with the instant-alert switch) | http://localhost:5173/filters |
 | Keyword rules | http://localhost:5173/keywords |
 | Disliked places | http://localhost:5173/locations |

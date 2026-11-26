@@ -60,6 +60,7 @@
 			links: [
 				{ href: '/activity', label: 'Veikla' },
 				{ href: '/scans', label: 'Nuskaitymai' },
+				{ href: '/sites', label: 'Svetainės' },
 				{ href: '/settings', label: 'Nustatymai' }
 			]
 		},
