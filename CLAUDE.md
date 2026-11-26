@@ -19,7 +19,7 @@ It is a single-owner tool with a personal layer on top (`apps/personal`): one ca
 
 **See `GOV_DATA_SOURCES.md` for the full breakdown of Lithuanian data sources** and how each feeds into the app.
 
-**See `NT_SOURCES.md` for the list of Lithuanian real estate portals, local agencies, and brokers.** Reference this file when adding new spider targets, deciding which sites to scrape, or discussing regional coverage.
+**`sites.yml` (`backend/sites.yml`, linked at the repo root) is the owner's list of every site the app checks and the ones he wants checked.** An item with no `spider` and no `status: skip` waits for a crawler: `/project:add-sites` builds those (`.claude/commands/add-sites.md`), `pnpm sites` shows the list with each site's state. Every registry source must be listed there (`apps/listings/tests/test_sites_file.py` fails otherwise), so a new source means a `sites.yml` item with its `spider`. `NT_SOURCES.md` keeps the background notes on Lithuanian portals, local agencies and brokers.
 
 ## Stack — non-negotiable choices
 
@@ -46,6 +46,7 @@ nt/
 ├── BUILD_PLAN.md               # phased build sequence
 ├── GOV_DATA_SOURCES.md         # Lithuanian gov data sources reference
 ├── NT_SOURCES.md               # Lithuanian portals, agencies and brokers
+├── sites.yml -> backend/sites.yml  # the owner's site list (pnpm sites, /project:add-sites)
 ├── HOUSE_CRITERIA.md           # what the AI evaluator judges ads against
 ├── PRODUCT.md, DESIGN.md       # UI product context and the design rules for every page
 ├── IMPROVEMENTS_LOG.md         # the 20 Nov improvements run: review, decisions, execution log

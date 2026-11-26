@@ -56,7 +56,10 @@ pnpm session <source> [url]       # open a source's profile in the live browser 
 pnpm session-status <source>      # who holds that profile
 pnpm session-release <source>     # remove a lock left behind by a process that died
 pnpm lan              # the phones' join link and QR code in the terminal (only while sharing is on)
+pnpm sites            # every site in sites.yml and its state: on, off, skip, NEW (no crawler yet)
 ```
+
+**Adding a site.** `sites.yml` in the repo root lists every site the app checks. Found one that is missing? Add an item with its `name` and `url` (no `spider`), then type `/project:add-sites` in Claude Code: it checks robots.txt and the terms, maps the site, builds and tests the crawler, and links it in the file, or marks it `status: skip` with the reason (a login wall, Facebook, a page with no ads).
 
 URLs:
 

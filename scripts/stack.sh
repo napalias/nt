@@ -24,6 +24,8 @@
 #                         (docs/BROWSER_SESSIONS.md)
 #   pnpm session-status aruodas | pnpm session-release aruodas
 #                         who holds that profile; remove a lock left by a dead process
+#   pnpm sites            every site in sites.yml with its state (on, off, skip, NEW), checked
+#                         against the source registry; /project:add-sites builds the NEW ones
 #   pnpm lan              the join link and QR code for phones on the home Wi-Fi (only while
 #                         sharing is on in Nustatymai > Telefonas ir kiti įrenginiai)
 #   pnpm disk             free space on Docker's disk, measured where Postgres sees it (works with
@@ -607,6 +609,12 @@ main() {
       # sharing is on (Nustatymai > Telefonas ir kiti įrenginiai); never turns it on.
       ensure_docker
       docker compose exec -T backend python manage.py lan_link --host "$(lan_host)"
+      ;;
+    sites)
+      # The owner's site list (sites.yml) with each site's state, checked against the source
+      # registry. Read on the host and piped in, so an edit shows at once.
+      ensure_docker
+      docker compose exec -T backend python manage.py sites --file - < backend/sites.yml
       ;;
     disk) disk "$@" ;;
     backup) backup "$@" ;;

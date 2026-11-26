@@ -30,6 +30,8 @@ dependencies = [
     "owslib>=0.32",
     # QR code of the home-Wi-Fi join link (apps/personal/lan.py, `pnpm lan`). Pure Python.
     "segno>=1.6",
+    # sites.yml, the owner's site list (apps/listings/sites_file.py); already in the image.
+    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]

@@ -1,0 +1,85 @@
+# Every site the app checks, and the ones you want it to check.
+#
+# Add a site you found: a new item with a name and a url (and a note if you like). No `spider`:
+#
+#   - name: Example NT
+#     url: https://www.example-nt.lt/parduodami-namai
+#     note: Kretingos r. namai
+#
+# Then, in Claude Code, type  /project:add-sites  (it reads this file, looks at each new site
+# and builds its crawler). `pnpm sites` shows the list with each site's state any time.
+#
+# Fields: name and url are required. `spider` links a site to its crawler in
+# backend/apps/listings/sources.py; only that file switches a crawler on or off.
+# `status: skip` keeps a site listed without building a crawler; say why in `note`.
+# A site with no spider and no status is waiting for a crawler.
+
+sites:
+  # --- Listing portals ---
+  - name: Domoplius.lt
+    url: https://domoplius.lt
+    spider: domoplius
+  - name: Skelbiu.lt
+    url: https://www.skelbiu.lt
+    spider: skelbiu
+  - name: Alio.lt
+    url: https://www.alio.lt
+    spider: alio
+  - name: Realu.lt
+    url: https://www.realu.lt
+    spider: realu
+  - name: Kretingos skelbimai
+    url: https://www.kretingosskelbimai.lt
+    spider: kretingosskelbimai
+  - name: Aruodas.lt
+    url: https://www.aruodas.lt
+    spider: aruodas
+    note: Off. Bot protection, and its robots.txt forbids every crawler.
+  - name: RaskNT.lt
+    url: https://rasknt.lt
+    spider: rasknt
+    note: Off. Ads need a login.
+
+  # --- Agencies ---
+  - name: Capital.lt
+    url: https://www.capital.lt
+    spider: capital
+  - name: Meguvos būstas
+    url: https://meguvosbustas.lt
+    spider: meguvosbustas
+  - name: Pamario NT
+    url: https://www.pamario-nt.lt
+    spider: pamario-nt
+  - name: Alginos NT
+    url: https://alginosnt.lt
+    spider: alginosnt
+  - name: NT Septynetas
+    url: https://ntseptynetas.lt
+    spider: ntseptynetas
+    note: Off. A services site with no ad list.
+
+  # --- Government data ---
+  - name: Infostatyba (statybos leidimai)
+    url: https://www.planuojustatyti.lt/statybos-leidimu-paieska
+    spider: infostatyba
+  - name: TPDRIS (teritorijų planavimas)
+    url: https://www.tpdris.lt/lt/paieska
+    spider: tpdris
+
+  # --- Known, no crawler ---
+  - name: NT Kretinga (Facebook grupė)
+    url: https://www.facebook.com/groups/2488585661395710/
+    status: skip
+    note: Facebook needs a login, forbids automated collection and its robots.txt blocks crawlers.
+  - name: NT brokeris Rokas Montvilas (Facebook)
+    url: https://www.facebook.com/p/NT-brokeris-Rokas-Montvilas-61578329425194/
+    status: skip
+    note: Facebook, same as above.
+  - name: Meguvos būstas (Facebook)
+    url: https://www.facebook.com/meguvosbustas.lt/
+    status: skip
+    note: Facebook, same as above. Its ads are read from meguvosbustas.lt.
+  - name: Rekvizitai.lt Kretingos NT įmonės
+    url: https://rekvizitai.vz.lt/imones/nekilnojamasis_turtas/kretinga/
+    status: skip
+    note: A company directory, not ads. Most of these agencies post on the portals above.
