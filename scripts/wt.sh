@@ -68,9 +68,12 @@ common=(--network "$network" --env-file "$main/.env"
   -e CELERY_BROKER_URL=redis://redis:6379/15)
 
 with_pip() {
-  # Prefix the command with a pip install when WT_PIP is set.
+  # Prefix the command with a pip install when WT_PIP is set. Each package is quoted, so the
+  # shell does not read a version bound (`segno>=1.6`) as a redirect into a file.
   if [ -n "${WT_PIP:-}" ]; then
-    printf 'pip install -q %s && ' "$WT_PIP"
+    local pkg quoted=""
+    for pkg in $WT_PIP; do quoted+="'${pkg}' "; done
+    printf 'pip install -q %s&& ' "$quoted"
   fi
 }
 
@@ -116,7 +119,8 @@ print(json.dumps(api.get_openapi_schema()))
     db="realestate_${slug}"
     docker exec re_postgres psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='${db}'" \
       | grep -q 1 || docker exec re_postgres psql -U postgres -qc "CREATE DATABASE ${db}"
-    docker rm -f "nt-wt-${host}-backend" "nt-wt-${host}-frontend" >/dev/null 2>&1 || true
+    docker rm -f "nt-wt-${host}-lan" "nt-wt-${host}-backend" "nt-wt-${host}-frontend" \
+      >/dev/null 2>&1 || true
     docker run -d --rm --name "nt-wt-${host}-backend" ${cpus[@]+"${cpus[@]}"} "${common[@]}" \
       -v "$root/backend:/app" -w /app nt-backend \
       sh -c "$(with_pip)python manage.py migrate --noinput && exec python manage.py runserver 0.0.0.0:8000" \
@@ -129,6 +133,16 @@ print(json.dumps(api.get_openapi_schema()))
       -v "$root/frontend:/app" -v "nt_wt_node_modules_${slug}:/app/node_modules" -w /app node:20-alpine \
       sh -c 'corepack enable >/dev/null 2>&1 && pnpm install --frozen-lockfile --silent && exec pnpm dev --host 0.0.0.0' \
       >/dev/null
+    # The LAN gateway (lan_gateway/, the image pinned in docker-compose.yml), inside the private
+    # frontend's network namespace: the e2e suite reaches it as http://localhost (port 80), and
+    # it reaches Vite at 127.0.0.1:5173. No host port, like the rest of the private app.
+    lan_image="$(sed -n 's/^ *image: *\(nginx:[^ ]*\).*/\1/p' "$root/docker-compose.yml" | head -1)"
+    docker run -d --rm --name "nt-wt-${host}-lan" ${cpus[@]+"${cpus[@]}"} \
+      --network "container:nt-wt-${host}-frontend" \
+      -v "$root/lan_gateway:/etc/nginx/nt_lan:ro" \
+      -e NGINX_ENVSUBST_TEMPLATE_DIR=/etc/nginx/nt_lan/templates -e 'NGINX_ENVSUBST_FILTER=^NT_GATEWAY_' \
+      -e "NT_GATEWAY_BACKEND=nt-wt-${host}-backend:8000" -e NT_GATEWAY_FRONTEND=127.0.0.1:5173 \
+      "$lan_image" >/dev/null
     printf 'Waiting for the private app'
     for _ in $(seq 1 100); do
       # /health/ goes through the dev proxy to the backend, so one answer means both servers
@@ -170,7 +184,8 @@ print(json.dumps(api.get_openapi_schema()))
     docker logs --tail "${2:-60}" "nt-wt-${host}-${1:-backend}"
     ;;
   down)
-    docker rm -f "nt-wt-${host}-backend" "nt-wt-${host}-frontend" >/dev/null 2>&1 || true
+    docker rm -f "nt-wt-${host}-lan" "nt-wt-${host}-backend" "nt-wt-${host}-frontend" \
+      >/dev/null 2>&1 || true
     ;;
   *)
     sed -n '2,39p' "$0"

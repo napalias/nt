@@ -63,7 +63,9 @@ Work test-first (CLAUDE.md "the loom"): a failing test, then the code. Tests liv
    status change. Migrations only add tables and columns.
 2. **No secrets.** Never read, print or copy `.env`. Only `.env.example` (names, no values).
 3. **Local only.** Nothing may listen on anything but 127.0.0.1, and nothing is published,
-   tunnelled or shared.
+   tunnelled or shared. The one exception is the owner's: the `lan_gateway` service (phones on
+   the home Wi-Fi, CLAUDE.md gotchas). Do not add another, and do not widen its allowlist
+   (`apps/personal/lan.py`) beyond what your task names.
 4. **Polite to the sites.** No live requests to listing portals unless your task says so. When
    it does: obey robots.txt, at least 3 s between requests to one host, a handful of requests.
    No evasion: no stealth plugins, no fingerprint spoofing, no user-agent rotation, no paid

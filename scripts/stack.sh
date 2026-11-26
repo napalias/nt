@@ -24,6 +24,8 @@
 #                         (docs/BROWSER_SESSIONS.md)
 #   pnpm session-status aruodas | pnpm session-release aruodas
 #                         who holds that profile; remove a lock left by a dead process
+#   pnpm lan              the join link and QR code for phones on the home Wi-Fi (only while
+#                         sharing is on in Nustatymai > Telefonas ir kiti įrenginiai)
 #   pnpm disk             free space on Docker's disk, measured where Postgres sees it (works with
 #                         the stack up or down); warns below DISK_WARN_FREE_GB (default 5). Exit 0
 #                         ok, 1 low, 2 could not measure. Shows `docker system df`, never prunes.
@@ -68,6 +70,16 @@ wait_for_http() {
   echo "  $label is up"
 }
 
+# The Mac's address on the home Wi-Fi (en0, else en1), for the LAN join link on /settings and
+# `pnpm lan`. A container cannot see it, so it is read here. Prints nothing when there is none.
+lan_host() {
+  local iface ip
+  for iface in en0 en1; do
+    ip="$(ipconfig getifaddr "$iface" 2>/dev/null || true)"
+    if [ -n "$ip" ]; then printf '%s' "$ip"; return; fi
+  done
+}
+
 ensure_docker() {
   if docker info >/dev/null 2>&1; then return; fi
   step "Starting Docker Desktop"
@@ -102,6 +114,11 @@ start() {
   # A database on a full disk stops accepting writes (it happened once). Warn, never refuse.
   disk_report || true
 
+  # The backend's LAN_HOST (docker-compose.yml): the address in the join link for phones.
+  local lan_ip
+  lan_ip="$(lan_host)"
+  if [ -n "$lan_ip" ]; then export LAN_HOST="$lan_ip"; fi
+
   step "Starting containers"
   docker compose up -d $build
 
@@ -133,6 +150,8 @@ start() {
 
   pnpm logs | pnpm status | pnpm restart | pnpm stop
 EOF
+  echo "  Phones     http://${lan_ip:-<Mac address>}:${LAN_PORT:-5180} once sharing is on" \
+    "(Nustatymai > Telefonas ir kiti įrenginiai; link and QR: pnpm lan)"
 }
 
 stop() {
@@ -582,6 +601,12 @@ main() {
       docker compose up -d scraper_worker >/dev/null
       docker compose exec -T scraper_worker python -m realestate_spiders.browser_session \
         "${cmd#session-}" "$1"
+      ;;
+    lan)
+      # The phones' join link and its QR code, with the Mac's address as it is now. Only while
+      # sharing is on (Nustatymai > Telefonas ir kiti įrenginiai); never turns it on.
+      ensure_docker
+      docker compose exec -T backend python manage.py lan_link --host "$(lan_host)"
       ;;
     disk) disk "$@" ;;
     backup) backup "$@" ;;

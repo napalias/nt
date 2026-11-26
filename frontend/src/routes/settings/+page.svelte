@@ -15,6 +15,7 @@
 	} from '$lib/ui';
 	import PointPicker from '$lib/locations/PointPicker.svelte';
 	import DigestCard from '$lib/settings/DigestCard.svelte';
+	import LanCard from '$lib/settings/LanCard.svelte';
 	import type { MapCircle } from '$lib/locations/AreaMap.svelte';
 	import { fieldErrors } from '$lib/locations/errors';
 	import {
@@ -220,6 +221,10 @@
 
 	<div class="mt-8 max-w-2xl border-t border-line pt-8">
 		<DigestCard />
+	</div>
+
+	<div class="mt-8 max-w-2xl border-t border-line pt-8">
+		<LanCard />
 	</div>
 </div>
 

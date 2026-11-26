@@ -1,0 +1,159 @@
+# The LAN door: the one way into the app from the home Wi-Fi (docker-compose.yml, `lan_gateway`).
+#
+# It only routes. Every request except the join link is first checked with `auth_request` by
+# the backend (backend/apps/personal/lan.py), which holds the whole policy: sharing on, the
+# device's `nt_lan` cookie equal to the current key, the method and path on an allowlist. This
+# file holds no secret and no list of allowed pages.
+#
+#   /lan/join?key=...   the join link (rate-limited; the key goes on in a header, never logged)
+#   /api/...            the backend, after the check
+#   everything else     the Vite dev server (pages and their modules), after the check
+#
+# Hot reload is off on this origin: the websocket is refused. Phones drop sockets whenever the
+# browser goes to the background, and Vite answers a dropped socket by reloading the page.
+#
+# Rendered at container start by the nginx image (envsubst, only NT_GATEWAY_* variables):
+#   NT_GATEWAY_BACKEND    host:port of Django      (compose: backend:8000)
+#   NT_GATEWAY_FRONTEND   host:port of Vite        (compose: frontend:5173)
+
+# Docker's DNS. Upstreams are variables, so a backend restarted with a new address is found
+# again and the gateway starts even when the backend is not up yet.
+resolver 127.0.0.11 valid=10s ipv6=off;
+
+map $host $nt_backend {
+    default "${NT_GATEWAY_BACKEND}";
+}
+map $host $nt_frontend {
+    default "${NT_GATEWAY_FRONTEND}";
+}
+
+# Joining: ten tries a minute, ten at once. The key is 256 random bits, so this only keeps a
+# misbehaving device from hammering the backend. (Docker Desktop on macOS may show every
+# device as one address, so all devices can share the limit; joining is rare.)
+limit_req_zone $binary_remote_addr zone=nt_lan_join:1m rate=10r/m;
+
+# The log holds the path the client asked for, never the query string: the join link carries
+# the key.
+map $request_uri $nt_log_path {
+    "~^(?<nt_path>[^?]*)" $nt_path;
+}
+log_format nt_lan '$remote_addr [$time_local] "$request_method $nt_log_path" $status $body_bytes_sent';
+
+server {
+    listen 80 default_server;
+    server_name _;
+
+    access_log /var/log/nginx/access.log nt_lan;
+    server_tokens off;
+
+    # API bodies are small JSON (a note, a list of ids).
+    client_max_body_size 64k;
+    client_header_timeout 15s;
+    client_body_timeout 15s;
+    keepalive_timeout 30s;
+
+    add_header X-Frame-Options "DENY" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    # Other sites (portal photos, map tiles) see only this origin, never a path or a query;
+    # OpenStreetMap's tile servers want a referrer from browsers, so it is not dropped.
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    # The join link. The only route without the cookie check: it is how a device gets one.
+    location = /lan/join {
+        # Its error lines would quote the request line, key included.
+        error_log /dev/null crit;
+        limit_req zone=nt_lan_join burst=10 nodelay;
+        limit_req_status 429;
+        if ($request_method !~ ^(GET|HEAD)$) {
+            return 405;
+        }
+        set $nt_join_key $arg_key;
+        rewrite ^ /api/lan/join? break;
+        include /etc/nginx/nt_lan/proxy_headers.conf;
+        proxy_set_header X-NT-Lan-Gateway "1";
+        proxy_set_header X-NT-Lan-Key $nt_join_key;
+        proxy_set_header X-Original-URI "";
+        proxy_set_header X-Original-Method "";
+        proxy_pass http://$nt_backend;
+        # The backend's own refusal page (403) passes; a crash never shows Django's debug page.
+        proxy_intercept_errors on;
+        error_page 500 502 503 504 /_nt_lan/unavailable.html;
+    }
+
+    # The backend's API.
+    location /api/ {
+        auth_request /_nt_lan/auth;
+        include /etc/nginx/nt_lan/proxy_headers.conf;
+        proxy_set_header X-NT-Lan-Gateway "1";
+        proxy_set_header X-NT-Lan-Key "";
+        proxy_set_header X-Original-URI "";
+        proxy_set_header X-Original-Method "";
+        proxy_pass http://$nt_backend;
+
+        # Refusals and failures get short Lithuanian JSON; a crash never shows Django's debug
+        # page (it lists settings and environment) on the network.
+        proxy_intercept_errors on;
+        error_page 401 @nt_api_not_joined;
+        error_page 403 @nt_api_mac_only;
+        error_page 500 502 503 504 @nt_api_unavailable;
+    }
+
+    # Pages and the modules Vite serves them with.
+    location / {
+        auth_request /_nt_lan/auth;
+        # Hot reload is off here (see the top of this file).
+        if ($http_upgrade != "") {
+            return 403;
+        }
+        include /etc/nginx/nt_lan/proxy_headers.conf;
+        # Vite only answers hosts it knows (its DNS-rebinding guard); the cookie check above
+        # is what guards this door.
+        proxy_set_header Host "localhost:5173";
+        proxy_set_header X-NT-Lan-Gateway "1";
+        proxy_set_header X-NT-Lan-Key "";
+        proxy_set_header X-Original-URI "";
+        proxy_set_header X-Original-Method "";
+        proxy_hide_header Access-Control-Allow-Origin;
+        proxy_pass http://$nt_frontend;
+
+        proxy_intercept_errors on;
+        error_page 401 /_nt_lan/not-joined.html;
+        error_page 403 /_nt_lan/mac-only.html;
+        error_page 500 502 503 504 /_nt_lan/unavailable.html;
+    }
+
+    # The check itself: the backend answers 204 (let through), 401 (not joined) or 403
+    # (Mac only). It is told the method and the URI exactly as the client sent them; whatever
+    # the client put in these headers itself is replaced.
+    location = /_nt_lan/auth {
+        internal;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        include /etc/nginx/nt_lan/proxy_headers.conf;
+        proxy_set_header X-Original-URI $request_uri;
+        proxy_set_header X-Original-Method $request_method;
+        proxy_set_header X-NT-Lan-Gateway "";
+        proxy_set_header X-NT-Lan-Key "";
+        proxy_pass http://$nt_backend/api/lan/auth;
+    }
+
+    # The refusal pages of the page routes.
+    location ^~ /_nt_lan/ {
+        internal;
+        charset utf-8;
+        alias /etc/nginx/nt_lan/pages/;
+    }
+
+    location @nt_api_not_joined {
+        default_type application/json;
+        return 401 '{"detail":"Šis įrenginys neprijungtas arba bendrinimas išjungtas. Nuskenuokite QR kodą Mac kompiuterio nustatymuose."}';
+    }
+    location @nt_api_mac_only {
+        default_type application/json;
+        return 403 '{"detail":"Tai galima tik Mac kompiuteryje."}';
+    }
+    location @nt_api_unavailable {
+        default_type application/json;
+        return 503 '{"detail":"Serveris neatsako. Pabandykite vėliau."}';
+    }
+}

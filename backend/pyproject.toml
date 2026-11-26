@@ -28,6 +28,8 @@ dependencies = [
     "gunicorn>=22.0",
     "sentry-sdk[django]>=2.0",
     "owslib>=0.32",
+    # QR code of the home-Wi-Fi join link (apps/personal/lan.py, `pnpm lan`). Pure Python.
+    "segno>=1.6",
 ]
 
 [project.optional-dependencies]

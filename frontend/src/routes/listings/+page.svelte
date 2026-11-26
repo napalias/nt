@@ -38,6 +38,7 @@
 		toFeedQuery
 	} from '$lib/listings/query';
 	import { createSeenTracker } from '$lib/listings/seen';
+	import { macOnlyShown } from '$lib/lan.svelte';
 	import Toolbar from '$lib/listings/Toolbar.svelte';
 	import {
 		Button,
@@ -300,7 +301,7 @@
 	{#snippet actions()}
 		<!-- Both quiet: the list's one real action is on each card (open the original ad). -->
 		<Button variant="quiet" href={triageHref}>Peržiūrėti naujus</Button>
-		<ExportCsvButton {query} disabled={loading || !!error} />
+		{#if macOnlyShown()}<ExportCsvButton {query} disabled={loading || !!error} />{/if}
 	{/snippet}
 </PageHeader>
 
@@ -339,7 +340,7 @@
 		{:else}
 			<EmptyState title={EMPTY[view].title} description={EMPTY[view].description}>
 				{#snippet actions()}
-					{#if view === 'all'}<Button href="/scans">Nuskaitymai</Button>{/if}
+					{#if view === 'all' && macOnlyShown()}<Button href="/scans">Nuskaitymai</Button>{/if}
 				{/snippet}
 			</EmptyState>
 		{/if}

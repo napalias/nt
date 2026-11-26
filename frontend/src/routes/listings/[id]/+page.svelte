@@ -29,6 +29,7 @@
 	import MarketContext from '$lib/market/MarketContext.svelte';
 	import SimilarAds from '$lib/market/SimilarAds.svelte';
 	import StageSelect from '$lib/progress/StageSelect.svelte';
+	import { macOnlyShown } from '$lib/lan.svelte';
 	import ViewingFields from '$lib/progress/ViewingFields.svelte';
 	import {
 		Badge,
@@ -315,7 +316,7 @@
 										{source.price !== null ? formatPrice(source.price) : ''}
 										{#if !source.is_active}<span class="text-ink-subtle"> neaktualus</span>{/if}
 									</span>
-									{#if source.listing_id !== item.id}
+									{#if source.listing_id !== item.id && macOnlyShown()}
 										<div class="-ml-4 basis-full">
 											<Button
 											variant="quiet"
@@ -345,7 +346,7 @@
 									</li>
 								{/each}
 							</ul>
-							<a href="/locations" class="mt-1 inline-block text-brand-700 underline underline-offset-2">Tvarkyti nemėgstamas vietas</a>
+							{#if macOnlyShown()}<a href="/locations" class="mt-1 inline-block text-brand-700 underline underline-offset-2">Tvarkyti nemėgstamas vietas</a>{/if}
 						</div>
 					{/if}
 
@@ -403,7 +404,7 @@
 							Nepatinka ši vieta
 						</Button>
 						<CompareToggle listingId={item.id} />
-						<PrintLink id={item.id} />
+						{#if macOnlyShown()}<PrintLink id={item.id} />{/if}
 					</div>
 					{#if item.location_precision === 'city' || item.location_precision === ''}
 						<p class="text-xs text-ink-subtle">

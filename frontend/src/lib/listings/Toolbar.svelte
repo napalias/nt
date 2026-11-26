@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
 	import type { FeedCounts, SavedFilter } from '$lib/api/app';
+	import { macOnlyShown } from '$lib/lan.svelte';
 	import {
 		ActionBar,
 		Button,
@@ -289,7 +290,7 @@
 	{#if homeSet === false}
 		<p class="page-container pb-3 text-xs text-ink-subtle">
 			Atstumo filtras išjungtas: namų taškas nenustatytas.
-			<a href="/settings" class="text-brand-700 underline underline-offset-2">Nustatyti nustatymuose</a>
+			{#if macOnlyShown()}<a href="/settings" class="text-brand-700 underline underline-offset-2">Nustatyti nustatymuose</a>{/if}
 		</p>
 	{/if}
 </section>

@@ -64,3 +64,8 @@ services:
   # Disable nominatim in production (use external instance)
   nominatim:
     profiles: ["disabled"]
+
+  # Never in production: the LAN door publishes a port on every interface, which on a server
+  # is the internet. It is for the owner's Mac and home Wi-Fi only.
+  lan_gateway:
+    profiles: ["disabled"]
