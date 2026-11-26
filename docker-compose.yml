@@ -70,6 +70,11 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     env_file: .env
+    environment:
+      # The Mac's address on the home Wi-Fi, read on the host by `pnpm start` (scripts/stack.sh),
+      # and the LAN gateway's port: the join link on /settings. Empty: address unknown.
+      LAN_HOST: ${LAN_HOST:-}
+      LAN_PORT: ${LAN_PORT:-5180}
     depends_on:
       postgres:
         condition: service_healthy
@@ -176,6 +181,27 @@ services:
       - "127.0.0.1:5173:5173"
     environment:
       PUBLIC_API_URL: http://localhost:8000/api
+
+  # The LAN door: phones and other devices on the home Wi-Fi read and mark ads through it.
+  # THE ONE PORT OF THE STACK NOT BOUND TO 127.0.0.1, on purpose (the owner's narrow exception
+  # to "local only"). It only routes; the backend decides every request first
+  # (backend/apps/personal/lan.py): sharing on (/settings), the device's cookie from the join
+  # link, an allowlist of pages and API routes. Sharing is off until switched on in /settings.
+  lan_gateway:
+    image: nginx:1.30.0-alpine
+    container_name: re_lan_gateway
+    volumes:
+      - ./lan_gateway:/etc/nginx/nt_lan:ro
+    environment:
+      NGINX_ENVSUBST_TEMPLATE_DIR: /etc/nginx/nt_lan/templates
+      NGINX_ENVSUBST_FILTER: ^NT_GATEWAY_
+      NT_GATEWAY_BACKEND: backend:8000
+      NT_GATEWAY_FRONTEND: frontend:5173
+    ports:
+      - "0.0.0.0:${LAN_PORT:-5180}:80"
+    depends_on:
+      - backend
+      - frontend
 
   # Dev mail catcher (multi-arch, maintained successor to MailHog)
   mailpit:
