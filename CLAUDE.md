@@ -19,7 +19,7 @@ It is a single-owner tool with a personal layer on top (`apps/personal`): one ca
 
 **See `GOV_DATA_SOURCES.md` for the full breakdown of Lithuanian data sources** and how each feeds into the app.
 
-**`sites.yml` (`backend/sites.yml`, linked at the repo root) is the owner's list of every site the app checks and the ones he wants checked.** An item with no `spider` and no `status: skip` waits for a crawler: `/project:add-sites` builds those (`.claude/commands/add-sites.md`), `pnpm sites` and the `/sites` page show the list with each site's state; pasted links (the `/sites` box, `pnpm sites add`) are appended by `apps/listings/sites_file.add_links`, one item per site (host without www.; a Facebook-style shared host by full address), never rewriting the owner's text. Every registry source must be listed there (`apps/listings/tests/test_sites_file.py` fails otherwise), so a new source means a `sites.yml` item with its `spider`. `NT_SOURCES.md` keeps the background notes on Lithuanian portals, local agencies and brokers.
+**`sites.yml` (`backend/sites.yml`, linked at the repo root) is the owner's list of every site the app checks and the ones he wants checked.** An item with no `spider` and no `status: skip` waits for a crawler: `/project:add-sites` builds those (`.claude/commands/add-sites.md`), `pnpm sites` and the `/sites` page show the list with each site's state; pasted links (the `/sites` box, `pnpm sites add`) are appended by `apps/listings/sites_file.add_links`, one item per site (host without www.; a Facebook-style shared host by full address), never rewriting the owner's text. Every registry source must be listed there (`apps/listings/tests/test_sites_file.py` fails otherwise), so a new source means a `sites.yml` item with its `spider`. An optional top-level `searches:` list (written above `sites:`) holds the phrases of site discovery: with `BRAVE_SEARCH_API_KEY` in `.env`, a weekly beat task, `pnpm discover` and the "Ieškoti dabar" button on `/sites` send them to the official Brave Search API and store unknown hosts as `DiscoveredSite` suggestions (shown on `/sites`; "Pridėti į sąrašą" appends to sites.yml through `add_links`, "Nedomina" dismisses). `NT_SOURCES.md` keeps the background notes on Lithuanian portals, local agencies and brokers.
 
 ## Stack — non-negotiable choices
 
@@ -70,7 +70,10 @@ nt/
 │   │   │                       #   queue), channels.py (e-mail/Telegram), blocks.py, notify.py,
 │   │   │                       #   live_browser.py (LiveBrowserSession: a profile opened for the
 │   │   │                       #   owner; take-over on a block), routing.py (Celery queue per
-│   │   │                       #   source), activity_api.py (/api/activity, /api/live-browser)
+│   │   │                       #   source), activity_api.py (/api/activity, /api/live-browser),
+│   │   │                       #   sites_file.py + sites_api.py (sites.yml, /api/sites),
+│   │   │                       #   discovery.py (site discovery: Brave Search API suggestions
+│   │   │                       #   DiscoveredSite/DiscoveryRun; `pnpm discover`, weekly beat)
 │   │   ├── personal/           # the owner's layer: marks (favourite, note, stage, viewing date,
 │   │   │                       #   reminder; marks.py folds a property's marks), disliked places,
 │   │   │                       #   home point, keyword rules + scoring; feed.py = GET /api/listings,
@@ -223,7 +226,7 @@ docker compose down -v
 | Progress board (stages, viewings, reminders) | http://localhost:5173/progress |
 | Compare 2 to 4 ads | http://localhost:5173/compare?ids=1,2 |
 | Map | http://localhost:5173/map |
-| Site list (sites.yml) and the paste-links box | http://localhost:5173/sites |
+| Site list (sites.yml), the paste-links box and the site-discovery suggestions | http://localhost:5173/sites |
 | Saved filters (with the instant-alert switch) | http://localhost:5173/filters |
 | Keyword rules | http://localhost:5173/keywords |
 | Disliked places | http://localhost:5173/locations |
@@ -254,7 +257,7 @@ The `.env` file (copied from `.env.example`) must define:
 | `SECRET_KEY` | (any random string) | Django secret key; with `DATABASE_URL`, one of the two settings with no default |
 | `DEBUG` | `True` | Listed in `.env.example` but not read: `dev.py` sets `DEBUG = True`, `prod.py` sets `False` |
 
-Everything else is optional and documented, with its default, in `.env.example`: `SCAN_PROPERTY_TYPES` (`house`; add `plot` to scan land plots), `INACTIVE_AFTER_MISSED_SCANS`, the scan retry variables, the e-mail (`EMAIL_*`, `NOTIFY_EMAIL`) and Telegram variables, the daily digest (`DIGEST_*`, `APP_BASE_URL`), instant alerts and reminders (`INSTANT_ALERT_*`, `REMINDER_*`), browser sessions (`BROWSER_SESSION_*`, `CAPTCHA_HANDLER`), the AI keys (`ANTHROPIC_API_KEY`, `TYPESAFE_API_KEY`, `JEV_*`), the dedup thresholds (`DEDUP_*`) and production settings. Every setting is read in `backend/config/settings/base.py` (scrapers: `scrapers/realestate_spiders/settings.py`); a new tunable goes into `base.py` in its feature's block, with its variable added to `.env.example`. Never read or print the real `.env`.
+Everything else is optional and documented, with its default, in `.env.example`: `SCAN_PROPERTY_TYPES` (`house`; add `plot` to scan land plots), `INACTIVE_AFTER_MISSED_SCANS`, the scan retry variables, the e-mail (`EMAIL_*`, `NOTIFY_EMAIL`) and Telegram variables, the daily digest (`DIGEST_*`, `APP_BASE_URL`), instant alerts and reminders (`INSTANT_ALERT_*`, `REMINDER_*`), browser sessions (`BROWSER_SESSION_*`, `CAPTCHA_HANDLER`), the AI keys (`ANTHROPIC_API_KEY`, `TYPESAFE_API_KEY`, `JEV_*`), site discovery (`BRAVE_SEARCH_API_KEY`, `SITE_DISCOVERY_*`), the dedup thresholds (`DEDUP_*`) and production settings. Every setting is read in `backend/config/settings/base.py` (scrapers: `scrapers/realestate_spiders/settings.py`); a new tunable goes into `base.py` in its feature's block, with its variable added to `.env.example`. Never read or print the real `.env`.
 
 ## Testing
 
@@ -328,6 +331,8 @@ bash scripts/wt.sh up && bash scripts/wt.sh e2e && bash scripts/wt.sh down   # b
 14. **In zsh never name a shell variable `path`.** `path` is tied to `PATH` in zsh: assigning to it overwrites the command search path, and later commands fail with "command not found". Use another name (`p`, `file_path`).
 
 ## Known gotchas
+
+- **Site discovery only suggests.** `apps/listings/discovery.py` calls the Brave Search API and nothing else: it never fetches a result page, never adds a site to `sites.yml` and never starts a crawl by itself. Only the owner's "Pridėti į sąrašą" writes the file, and `DiscoveredSite` rows are never deleted (dismissed ones are not suggested again). With no `BRAVE_SEARCH_API_KEY` it is a silent no-op (no request, no `DiscoveryRun` row). Tests mock the HTTP session (`conftest.py` blanks the key); `scripts/wt.sh` blanks it too. The `sites.yml` `searches:` list must stay above `sites:` (`add_links` also copes with the other order). The `discover-sites` beat entry needs a `celery_beat` restart (`pnpm restart`) to pick up a changed schedule.
 
 - **Nominatim import needs ~8 GB Docker memory.** With less, osm2pgsql dies with "server closed the connection unexpectedly" and Nominatim never answers, so every scraped listing whose address names no town the scraper knows is dropped as "Cannot geocode". Ads that name a known town (or a municipality: "Kretingos r. sav.") are kept with an approximate city-level pin, and the daily `regeocode_listings` job moves them once Nominatim answers. `pnpm start` warns below 6 GB.
 - **Spiders use `async def start()`, not `start_requests()`.** Scrapy 2.20 no longer calls `start_requests()`; a spider that defines only that sends zero requests and still exits 0.

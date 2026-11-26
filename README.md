@@ -57,9 +57,17 @@ pnpm session-status <source>      # who holds that profile
 pnpm session-release <source>     # remove a lock left behind by a process that died
 pnpm lan              # the phones' join link and QR code in the terminal (only while sharing is on)
 pnpm sites            # every site in sites.yml and its state: on, off, skip, NEW (no crawler yet)
+pnpm discover         # search for ad sites you do not scan yet now (needs BRAVE_SEARCH_API_KEY)
 ```
 
 **Adding a site.** `sites.yml` in the repo root lists every site the app checks; the **Svetainės** page (`/sites`, Sistema menu) shows it with each site's state. Found some that are missing? Paste the links (any text, one or many) into the box on that page, or copy them and run `pnpm sites add`; a site already listed is named, not added twice. Or add an item to the file by hand with its `name` and `url` (no `spider`). Then type `/project:add-sites` in Claude Code: it checks robots.txt and the terms, maps the site, builds and tests the crawler, and links it in the file, or marks it `status: skip` with the reason (a login wall, Facebook, a page with no ads).
+
+**Finding more sites (site discovery).** The app can search for ad sites you do not scan yet, through the official [Brave Search API](https://brave.com/search/api/). It is off until you turn it on:
+
+1. Get an API key at https://brave.com/search/api/. Check Brave's current plan and price first; the free plan is rate limited to about one request a second, and the app waits 1.1 s between requests.
+2. Put `BRAVE_SEARCH_API_KEY=<your key>` in `.env` and run `pnpm restart`.
+
+Then every Monday at 06:30 (Vilnius), and whenever you press "Ieškoti dabar" on `/sites` or run `pnpm discover`, the app sends the phrases from the `searches:` list at the top of `sites.yml` (houses, farmsteads and land plots in the Kretinga district; edit them in the file, at most 10 are sent per run) to Brave. Sites that are not in `sites.yml`, not on the built-in ignore list (`SITE_DISCOVERY_IGNORE_HOSTS`) and not dismissed before appear under "Pasiūlymai iš paieškos" on `/sites`, each with a few example ads. "Pridėti į sąrašą" puts the site into `sites.yml` as a site waiting for a crawler (then `/project:add-sites`, as above); "Nedomina" dismisses it for good. **Only the search phrases and the key are sent to Brave.** The app fetches no result page, and it only suggests: nothing is added or crawled by itself. A rejected key or a rate limit is shown on the page ("Raktas netinka", "Per daug užklausų"). Without a key it does nothing at all. After changing the schedule variables, run `pnpm restart` (beat reads them on start).
 
 URLs:
 

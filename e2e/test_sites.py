@@ -4,8 +4,28 @@ The private app reads the checkout's own backend/sites.yml, so these tests never
 reach the backend: the add call is answered in the browser, and the file stays as it is."""
 
 import json
+from urllib.parse import urlsplit
 
-from support import E2ETestCase, expect
+from support import PHONE, E2ETestCase, expect
+
+BRAVE_PAGE = "https://brave.com/search/api/"
+
+
+def suggestion(pk: int, host: str, title: str) -> dict:
+    return {
+        "id": pk,
+        "host": host,
+        "url": f"https://{host}/namai",
+        "title": title,
+        "description": "Parduodami namai Kretingos rajone",
+        "examples": [
+            {"url": f"https://{host}/namai/1", "title": "Namas Kretingoje", "query": "namai"},
+            {"url": f"https://{host}/namai/2", "title": "", "query": "sodyba"},
+        ],
+        "searches": ["namai"],
+        "first_seen_at": "2026-11-24T06:31:00Z",
+        "times_seen": 1,
+    }
 
 
 class Sites(E2ETestCase):
@@ -50,3 +70,142 @@ class Sites(E2ETestCase):
         expect(self.page.get_by_text("jau sąraše kaip „Aruodas.lt“")).to_be_visible()
         self.assertEqual([{"text": "naujas.lt\nhttps://www.aruodas.lt/x"}], sent)
         expect(self.page.get_by_label("Įklijuokite nuorodas")).to_have_value("")
+
+
+class DiscoveryHarness(E2ETestCase):
+    """Answers the discovery part of the API in the browser. The private app has no Brave key,
+    so without this it stays in its disabled state; nothing here reaches sites.yml."""
+
+    def serve_discovery(self, suggestions: list[dict], last_run: dict | None = None):
+        """Make GET /api/sites/ answer with discovery on and `suggestions`; return the list of
+        calls the buttons make (path), which also drop the suggestion from the next answer."""
+        calls: list[str] = []
+
+        def list_handler(route) -> None:
+            response = route.fetch()
+            body = response.json()
+            body["discovery"] = {
+                "enabled": True,
+                "last_run": last_run,
+                "searches": ["parduodamas namas Kretingos r.", "sodyba Kretingos r."],
+                "suggestions": list(suggestions),
+            }
+            route.fulfill(response=response, json=body)
+
+        def action_handler(route) -> None:
+            path = urlsplit(route.request.url).path
+            calls.append(path)
+            pk = int(path.split("/")[-2])
+            suggestions[:] = [s for s in suggestions if s["id"] != pk]
+            status = "added" if path.endswith("/add") else "dismissed"
+            route.fulfill(status=200, json={"id": pk, "status": status})
+
+        self.page.route(lambda url: urlsplit(url).path == "/api/sites/", list_handler)
+        self.page.route(
+            lambda url: urlsplit(url).path.startswith("/api/sites/suggestions/"), action_handler
+        )
+        return calls
+
+
+class SiteDiscovery(DiscoveryHarness):
+    def test_without_a_key_the_page_says_how_to_turn_it_on(self):
+        self.open("/sites")
+        expect(self.page.get_by_role("heading", name="Pasiūlymai iš paieškos")).to_be_visible()
+        expect(
+            self.page.get_by_text(
+                "Įsijungs, kai į .env pridėsite BRAVE_SEARCH_API_KEY ir paleisite pnpm restart."
+            )
+        ).to_be_visible()
+        link = self.page.get_by_role("link", name="Gauti raktą")
+        expect(link).to_have_attribute("href", BRAVE_PAGE)
+        expect(link).to_have_attribute("target", "_blank")
+        expect(self.page.get_by_role("button", name="Ieškoti dabar")).to_have_count(0)
+        # The rest of the page is as it was.
+        expect(self.page.get_by_role("button", name="Pridėti į sąrašą")).to_have_count(1)
+
+    def test_an_empty_list_says_nothing_new_was_found(self):
+        self.serve_discovery([])
+        self.open("/sites")
+        expect(self.page.get_by_text("Naujų svetainių nerasta.")).to_be_visible()
+        expect(self.page.get_by_text("Paieška dar nebuvo paleista")).to_be_visible()
+        expect(self.page.get_by_role("button", name="Ieškoti dabar")).to_be_visible()
+        expect(self.page.get_by_text("parduodamas namas Kretingos r.")).to_be_visible()
+        expect(self.page.get_by_text("Paieškos frazės keičiamos faile sites.yml")).to_be_visible()
+
+    def test_the_last_run_and_the_suggestions_are_shown(self):
+        self.serve_discovery(
+            [suggestion(1, "naujas-nt.lt", "Naujas NT")],
+            last_run={
+                "started_at": "2026-11-24T06:30:00Z",
+                "finished_at": "2026-11-24T06:30:10Z",
+                "searches_sent": 2,
+                "results": 30,
+                "new_sites": 3,
+                "error": "Per daug užklausų, bandykite vėliau",
+            },
+        )
+        self.open("/sites")
+        last = self.page.get_by_test_id("discovery-last-run")
+        expect(last).to_contain_text("Paskutinė paieška:")
+        expect(last).to_contain_text("rasta 3 naujos svetainės")
+        expect(last).to_contain_text("Per daug užklausų, bandykite vėliau")
+        item = self.page.get_by_test_id("suggestions").get_by_role("listitem").first
+        expect(item).to_contain_text("Naujas NT")
+        expect(item).to_contain_text("naujas-nt.lt")
+        example = item.get_by_role("link", name="Namas Kretingoje")
+        expect(example).to_have_attribute("href", "https://naujas-nt.lt/namai/1")
+        expect(example).to_have_attribute("target", "_blank")
+        # An example without a title shows its address.
+        expect(item.get_by_role("link", name="https://naujas-nt.lt/namai/2")).to_be_visible()
+
+    def test_add_and_dismiss_call_the_api_and_drop_the_suggestion(self):
+        calls = self.serve_discovery(
+            [suggestion(1, "pirmas.lt", "Pirmas NT"), suggestion(2, "antras.lt", "Antras NT")]
+        )
+        self.open("/sites")
+        rows = self.page.get_by_test_id("suggestions").get_by_role("listitem")
+        rows.filter(has_text="Pirmas NT").get_by_role("button", name="Pridėti į sąrašą").click()
+        expect(self.page.get_by_text("Svetainė pridėta į sąrašą")).to_be_visible()
+        expect(rows.filter(has_text="Pirmas NT")).to_have_count(0)
+        rows.filter(has_text="Antras NT").get_by_role("button", name="Nedomina").click()
+        expect(self.page.get_by_text("Naujų svetainių nerasta.")).to_be_visible()
+        self.assertEqual(
+            ["/api/sites/suggestions/1/add", "/api/sites/suggestions/2/dismiss"], calls
+        )
+
+    def test_search_now_posts_and_reloads(self):
+        self.serve_discovery([])
+        posted: list[str] = []
+
+        def discover(route) -> None:
+            posted.append(route.request.method)
+            route.fulfill(
+                status=200,
+                json={
+                    "started_at": "2026-11-26T10:00:00Z",
+                    "finished_at": "2026-11-26T10:00:10Z",
+                    "searches_sent": 2,
+                    "results": 0,
+                    "new_sites": 0,
+                    "error": "",
+                },
+            )
+
+        self.page.route(lambda url: urlsplit(url).path == "/api/sites/discover", discover)
+        self.open("/sites")
+        self.page.get_by_role("button", name="Ieškoti dabar").click()
+        expect(self.page.get_by_role("button", name="Ieškoti dabar")).to_be_enabled()
+        self.assertEqual(["POST"], posted)
+
+
+class SiteDiscoveryOnAPhone(DiscoveryHarness):
+    viewport = PHONE
+
+    def test_the_section_fits_the_screen(self):
+        self.serve_discovery([suggestion(1, "labai-ilgas-svetaines-pavadinimas.lt", "Naujas NT")])
+        self.open("/sites")
+        expect(self.page.get_by_role("button", name="Nedomina")).to_be_visible()
+        widths = self.page.evaluate(
+            "({doc: document.documentElement.scrollWidth, view: window.innerWidth})"
+        )
+        self.assertLessEqual(widths["doc"], widths["view"], f"/sites scrolls sideways {widths}")
