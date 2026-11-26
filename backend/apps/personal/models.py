@@ -42,6 +42,15 @@ class UserSettings(models.Model):
     previous_visit_at = models.DateTimeField(
         null=True, blank=True, verbose_name="Ankstesnis apsilankymas"
     )
+    # Sharing with phones and other devices on the home Wi-Fi (apps/personal/lan.py). The key
+    # is made the first time sharing is turned on and kept while it is off; a new key signs
+    # every device out. Empty: sharing was never turned on.
+    lan_share_enabled = models.BooleanField(
+        default=False, verbose_name="Bendrinti namų Wi-Fi įrenginiams"
+    )
+    lan_share_token = models.CharField(
+        max_length=64, blank=True, default="", verbose_name="Namų tinklo prisijungimo raktas"
+    )
     updated_at = models.DateTimeField(auto_now=True, verbose_name="Atnaujinta")
 
     class Meta:

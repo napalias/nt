@@ -46,6 +46,8 @@ INSTALLED_APPS = [
 # --- Middleware ---
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Second lock on the LAN door: requests from the home-Wi-Fi gateway (apps/personal/lan.py).
+    "apps.personal.lan.LanGatewayMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -146,6 +148,15 @@ LITHUANIA_BBOX = (20.9, 53.85, 26.9, 56.5)
 FEED_PAGE_SIZE = 30
 FEED_MAX_PAGE_SIZE = 200
 FEED_MAP_MAX_POINTS = 2000
+
+# --- LAN sharing (apps/personal/lan.py, the lan_gateway compose service) ---
+# The Mac's address on the home Wi-Fi and the gateway's port, for the join link and its QR code.
+# A container cannot see the Mac's address: `pnpm start` reads it on the host and passes it in.
+# Empty means unknown; the settings card then says how to find it.
+LAN_HOST = env("LAN_HOST", default="")
+LAN_PORT = env.int("LAN_PORT", default=5180)
+# How long a device stays signed in after opening the join link (the `nt_lan` cookie).
+LAN_COOKIE_MAX_AGE_DAYS = 365
 
 # --- Market context and similar ads (apps/personal/market.py) ---
 # "Similar" to an ad: same property and listing type, active, one row per property, within

@@ -13,7 +13,7 @@ from ninja import Router, Status
 from ninja.errors import HttpError
 
 from apps.listings.models import Listing
-from apps.personal import services
+from apps.personal import lan, services
 from apps.personal.facts import stage_label
 from apps.personal.models import DislikedLocation, ListingMark, UserSettings
 from apps.personal.schemas import (
@@ -120,9 +120,16 @@ def list_disliked_locations(request, include_inactive: bool = False):
     return [_location_out(loc) for loc in services.with_hidden_count(qs)]
 
 
-@router.post("/disliked-locations", response={201: DislikedLocationOut, 422: ErrorOut})
+@router.post(
+    "/disliked-locations", response={201: DislikedLocationOut, 403: ErrorOut, 422: ErrorOut}
+)
 def create_disliked_location(request, payload: DislikedLocationIn):
-    """From an ad (`listing_id`: its location, label from its city or address) or a point."""
+    """From an ad (`listing_id`: its location, label from its city or address) or a point.
+    A device on the home Wi-Fi may only send what "Nepatinka ši vieta" sends (lan.py)."""
+    if lan.via_gateway(request) and not lan.dislike_create_allowed(
+        payload.model_fields_set, payload.listing_id, payload.note
+    ):
+        raise HttpError(403, lan.MAC_ONLY_DETAIL)
     listing = None
     if payload.listing_id is not None:
         listing = Listing.objects.filter(pk=payload.listing_id).first()
@@ -143,12 +150,15 @@ def create_disliked_location(request, payload: DislikedLocationIn):
 
 @router.patch(
     "/disliked-locations/{location_id}",
-    response={200: DislikedLocationOut, 404: ErrorOut, 422: ErrorOut},
+    response={200: DislikedLocationOut, 403: ErrorOut, 404: ErrorOut, 422: ErrorOut},
 )
 def patch_disliked_location(request, location_id: int, payload: DislikedLocationPatch):
-    """Edit radius, label, note; `is_active: false` is the undo, `true` restores it."""
-    location = get_object_or_404(DislikedLocation, pk=location_id)
+    """Edit radius, label, note; `is_active: false` is the undo, `true` restores it. A device
+    on the home Wi-Fi may only send the undo (lan.py)."""
     sent = payload.model_fields_set
+    if lan.via_gateway(request) and not lan.dislike_patch_allowed(sent, payload.is_active):
+        raise HttpError(403, lan.MAC_ONLY_DETAIL)
+    location = get_object_or_404(DislikedLocation, pk=location_id)
     for field in ("radius_m", "label", "note"):
         if field in sent:
             setattr(location, field, getattr(payload, field))
