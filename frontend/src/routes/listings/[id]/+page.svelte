@@ -24,6 +24,8 @@
 	import { inactiveReasonLabel, placeLine, propertyTypeLabel } from '$lib/listings/labels';
 	import { readKeywordHits } from '$lib/listings/keywords';
 	import NoteDialog from '$lib/listings/NoteDialog.svelte';
+	import PhotoStrip from '$lib/listings/PhotoStrip.svelte';
+	import PhotoViewer from '$lib/listings/PhotoViewer.svelte';
 	import MarketContext from '$lib/market/MarketContext.svelte';
 	import SimilarAds from '$lib/market/SimilarAds.svelte';
 	import StageSelect from '$lib/progress/StageSelect.svelte';
@@ -32,9 +34,9 @@
 		Badge,
 		Button,
 		Card,
-		cx,
 		ErrorNotice,
 		Icon,
+		Lightbox,
 		PageHeader,
 		Skeleton,
 		formatArea,
@@ -52,10 +54,17 @@
 	let loading = $state(true);
 	let error = $state<unknown>(null);
 	let photoIndex = $state(0);
+	let lightboxOpen = $state(false);
 	let noteOpen = $state(false);
 	let disliking = $state(false);
 
 	const id = $derived(Number($page.params.id));
+
+	/** Previous / next photo, round the ends. */
+	function stepPhoto(step: 1 | -1) {
+		const n = item?.photo_urls.length ?? 0;
+		if (n > 1) photoIndex = (photoIndex + step + n) % n;
+	}
 
 	async function load() {
 		loading = true;
@@ -222,37 +231,21 @@
 		<div class="grid gap-x-6 gap-y-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_1fr]">
 			<div class="min-w-0 lg:col-start-1 lg:row-start-1">
 				<!-- Photos: hot-linked from the portals, never re-hosted. -->
-				<div class="relative aspect-[4/3] overflow-hidden md:aspect-[16/10] lg:aspect-[4/3] rounded-card border border-line bg-gray-100">
-					{#if photos.length}
-						<img
-							src={photos[photoIndex]}
-							alt="{item.title}, nuotrauka {photoIndex + 1} iš {photos.length}"
-							class={cx('size-full object-contain', !item.is_active && 'opacity-60')}
-						/>
-					{:else}
-						<p class="flex size-full items-center justify-center text-sm text-ink-subtle">Nėra nuotraukų</p>
-					{/if}
-				</div>
+				<PhotoViewer
+					{photos}
+					index={photoIndex}
+					onstep={stepPhoto}
+					title={item.title}
+					fit="contain"
+					dimmed={!item.is_active}
+					emptyText="Nėra nuotraukų"
+					onopen={() => (lightboxOpen = true)}
+					class="aspect-[4/3] rounded-card border border-line bg-gray-100 md:aspect-[16/10] lg:aspect-[4/3]"
+				/>
 				{#if photos.length > 1}
-					<ul class="mt-2 flex gap-2 overflow-x-auto pb-1" aria-label="Nuotraukos">
-						{#each photos as photo, i (i)}
-							<li class="shrink-0">
-								<button
-									type="button"
-									aria-label="Nuotrauka {i + 1}"
-									aria-current={i === photoIndex ? 'true' : undefined}
-									onclick={() => (photoIndex = i)}
-									class={cx(
-										'block h-14 w-[4.5rem] overflow-hidden rounded-control border bg-gray-100',
-										i === photoIndex ? 'border-brand-600 ring-1 ring-brand-600' : 'border-line hover:border-line-strong'
-									)}
-								>
-									<img src={photo} alt="" loading="lazy" class="size-full object-cover" />
-								</button>
-							</li>
-						{/each}
-					</ul>
+					<PhotoStrip {photos} index={photoIndex} onselect={(i) => (photoIndex = i)} />
 				{/if}
+				<Lightbox {photos} bind:index={photoIndex} bind:open={lightboxOpen} title={item.title} />
 			</div>
 
 			<aside class="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">

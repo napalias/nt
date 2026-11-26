@@ -15,6 +15,7 @@ export { default as EmptyState } from './EmptyState.svelte';
 export { default as ErrorNotice } from './ErrorNotice.svelte';
 export { default as Field } from './Field.svelte';
 export { default as Icon } from './Icon.svelte';
+export { default as Lightbox } from './Lightbox.svelte';
 export { default as NumberInput } from './NumberInput.svelte';
 export { default as PageHeader } from './PageHeader.svelte';
 export { default as SegmentedControl } from './SegmentedControl.svelte';

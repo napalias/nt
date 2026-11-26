@@ -66,6 +66,7 @@ Sticky toolbar under the header (filters, view switch): `<ActionBar position="to
 - `ErrorNotice` `title`, `error` (any thrown value) or `message`, `onretry` (return the promise; the button spins).
 - `Skeleton` `variant` `line|block|circle`, `width`, `height`, `lines`.
 - `Dialog` bindable `open`, `title`, `description`, `size` `md|lg`, `onclose`, children, `actions` snippet (bottom sheet on a phone). `ConfirmDialog` bindable `open`, `title`, `message`, `confirmLabel`, `cancelLabel`, `tone` `primary|danger`, `onconfirm` (async; a throw shows an error inside and keeps it open).
+- `Lightbox` bindable `open`, bindable `index`, `photos` (URLs; may grow while open, the index stays), `title` (alt text "{title}, nuotrauka N iš M"), `onclose`. Full-screen photo viewer on a native `<dialog>`: arrows (wrap round), counter, thumbnail row, Esc, arrow keys, swipe, a click on the bare backdrop closes, focus returns to the opener. Only mounts its content while open. The ad page opens it from the big photo (`lib/listings/PhotoViewer.svelte` `onopen`).
 - `toast.show|success|error(message, { actionLabel, onaction, duration })` from `$lib/ui`; `<Toaster/>` is mounted in the layout. Use an `actionLabel: 'Atšaukti'` toast for undo.
 - `ActionBar` `position` `bottom|top`. `Icon` `name`, `size`, `filled`, `label`. `AttentionIndicator` (layout only).
 - Helpers: `cx`, `formatPrice`, `formatNumber`, `formatArea`, `formatPlot`, `formatDistance`, `formatDate`, `formatRelativeDate`, `plural`. API: `lib/api/http.ts` `getJson`, `sendJson`, `buildQuery`, `ApiError`, `errorMessage`.

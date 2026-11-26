@@ -3,10 +3,10 @@
 	import Badges from '$lib/listings/Badges.svelte';
 	import { readKeywordHits } from '$lib/listings/keywords';
 	import { placeLine, propertyTypeLabel } from '$lib/listings/labels';
+	import PhotoViewer from '$lib/listings/PhotoViewer.svelte';
 	import {
 		Badge,
 		Button,
-		Icon,
 		formatArea,
 		formatDate,
 		formatDistance,
@@ -30,10 +30,7 @@
 
 	let { item, photoIndex, onphoto, approximate, now = new Date() }: Props = $props();
 
-	let failed = $state<Record<string, boolean>>({});
-
 	const photos = $derived(item.photo_urls);
-	const photo = $derived(photos[photoIndex] ?? photos[0]);
 	const primary = $derived(item.sources[0]);
 	const others = $derived(item.sources.slice(1));
 	const hits = $derived(readKeywordHits(item.keyword_hits));
@@ -64,47 +61,17 @@
 </script>
 
 <article class="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-8">
-	<!-- The photo: as large as the screen allows, arrows to browse. -->
-	<div
-		class="relative aspect-[4/3] max-h-[65dvh] w-full overflow-hidden rounded-card bg-gray-100 lg:aspect-auto lg:max-h-none lg:h-[max(20rem,calc(100dvh-19rem))]"
-	>
-		{#if photo && !failed[photo]}
-			<img
-				src={photo}
-				alt="{item.title}, nuotrauka {photoIndex + 1} iš {photos.length}"
-				decoding="async"
-				onerror={() => (failed[photo] = true)}
-				class="absolute inset-0 size-full object-cover"
-			/>
-		{:else}
-			<span class="absolute inset-0 flex items-center justify-center text-sm text-ink-subtle">
-				Nėra nuotraukos
-			</span>
-		{/if}
-		{#if photos.length > 1}
-			<span
-				class="absolute bottom-2 left-2 rounded-full bg-gray-900/70 px-2.5 py-0.5 text-xs tabular-nums text-white"
-			>
-				{photoIndex + 1} / {photos.length}
-			</span>
-			<button
-				type="button"
-				aria-label="Ankstesnė nuotrauka"
-				onclick={() => onphoto(-1)}
-				class="absolute left-2 top-1/2 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-surface/90 text-ink hover:bg-surface"
-			>
-				<Icon name="chevron-left" size={20} />
-			</button>
-			<button
-				type="button"
-				aria-label="Kita nuotrauka"
-				onclick={() => onphoto(1)}
-				class="absolute right-2 top-1/2 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-surface/90 text-ink hover:bg-surface"
-			>
-				<Icon name="chevron-right" size={20} />
-			</button>
-		{/if}
-	</div>
+	<!-- The photo: as large as the screen allows, arrows to browse. The triage page handles the
+	     arrow keys itself (next to its other keys), so the viewer's keys and swipe stay off. -->
+	<PhotoViewer
+		{photos}
+		index={photoIndex}
+		onstep={onphoto}
+		title={item.title}
+		keys={false}
+		swipe={false}
+		class="aspect-[4/3] max-h-[65dvh] w-full rounded-card bg-gray-100 lg:aspect-auto lg:max-h-none lg:h-[max(20rem,calc(100dvh-19rem))]"
+	/>
 
 	<div class="min-w-0">
 		<div class="flex flex-wrap items-center gap-1.5 empty:hidden">

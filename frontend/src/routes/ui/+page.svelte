@@ -14,6 +14,7 @@
 		ErrorNotice,
 		Field,
 		Icon,
+		Lightbox,
 		NumberInput,
 		PageHeader,
 		SegmentedControl,
@@ -89,6 +90,12 @@
 	let notes = $state(false);
 	let showHidden = $state(false);
 	let dialogOpen = $state(false);
+	let lightboxOpen = $state(false);
+	let lightboxIndex = $state(0);
+	const demoPhotos = Array.from(
+		{ length: 6 },
+		(_, i) => `https://photos.example.invalid/demo/${i + 1}.jpg`
+	);
 	let confirmOpen = $state(false);
 	let dangerOpen = $state(false);
 	let saving = $state(false);
@@ -399,6 +406,12 @@
 			<Button onclick={() => (dangerOpen = true)}>Patvirtinimas, nepavyksta</Button>
 		</div>
 		<p class="text-xs text-ink-subtle">Telefone dialogas yra apatinis lapas.</p>
+		<div class="flex flex-wrap items-center gap-2">
+			<Button onclick={() => (lightboxOpen = true)}>Nuotraukos per visą ekraną</Button>
+			<span class="text-xs text-ink-subtle">
+				Lightbox: rodyklės, Esc, braukimas, miniatiūros; fono spustelėjimas uždaro.
+			</span>
+		</div>
 	</section>
 
 	<!-- Cards -->
@@ -523,6 +536,12 @@
 	</div>
 </ActionBar>
 
+<Lightbox
+	bind:open={lightboxOpen}
+	bind:index={lightboxIndex}
+	photos={demoPhotos}
+	title="Pavyzdinis skelbimas"
+/>
 <Dialog bind:open={dialogOpen} title="Pastaba skelbimui" description="Matote tik jūs.">
 	<Field label="Pastaba">
 		{#snippet children(a)}<TextInput {...a} bind:value={text} />{/snippet}
