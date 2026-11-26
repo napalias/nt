@@ -67,6 +67,20 @@ class MapPage(E2ETestCase):
         self.page.get_by_role("button", name="Rodyti paslėptus").click()
         expect(self.page.locator("p[aria-live=polite]").first).to_contain_text("10")
 
+    def test_the_type_switch_shows_plots_houses_or_both(self):
+        houses = self.list_count("?types=house")
+        self.open_map()
+        switch = self.page.get_by_role("group", name="Turto tipas")
+        switch.get_by_role("link", name="Sklypai").click()
+        expect(self.page).to_have_url(re.compile(r"[?&]type=plot"))
+        expect(self.page.locator("p[aria-live=polite]").first).to_contain_text("3")
+        switch.get_by_role("link", name="Namai").click()
+        expect(self.page).to_have_url(re.compile(r"[?&]type=house"))
+        expect(self.page.locator("p[aria-live=polite]").first).to_contain_text(str(houses))
+        switch.get_by_role("link", name="Visi").click()
+        expect(self.page).not_to_have_url(re.compile(r"[?&]type="))
+        expect(self.page.locator("p[aria-live=polite]").first).to_contain_text("10")
+
     def test_a_rejected_property_is_off_the_map_until_hidden_ones_are_shown(self):
         listing = self.api.listing_id("Kartenoje")
         self.addCleanup(self.api.mark, listing, stage=None)

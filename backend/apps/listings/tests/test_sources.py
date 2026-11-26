@@ -381,12 +381,12 @@ class TestRunSpiderPropertyTypes:
         settings.SCAN_PROPERTY_TYPES = ["house", "plot"]
         assert self._crawled_targets("alio") == ["house"]
 
-    def test_the_settings_default_is_houses_only(self):
-        # The code default (the owner's env var, if he sets one, wins on purpose).
+    def test_the_settings_default_is_houses_and_plots(self):
+        # The code default (the owner's env var, if they set one, wins on purpose).
         from config.settings import base
 
         text = Path(base.__file__).read_text(encoding="utf-8")
-        assert 'env.list("SCAN_PROPERTY_TYPES", default=["house"])' in text
+        assert 'env.list("SCAN_PROPERTY_TYPES", default=["house", "plot"])' in text
 
 
 class TestLookups:

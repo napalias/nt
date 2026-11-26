@@ -46,17 +46,15 @@
 	import ListingSheet from '$lib/map/ListingSheet.svelte';
 	import PinLegend from '$lib/map/PinLegend.svelte';
 	import { formatView, parseView, type ViewState } from '$lib/map/geo';
-	import { PROPERTY_TYPE_LABELS } from '$lib/map/labels';
+	import { PROPERTY_TYPES } from '$lib/listings/query';
 
 	const VIEW_OPTIONS = [
 		{ value: 'all', label: 'Visi' },
 		{ value: 'new', label: 'Nauji' },
 		{ value: 'favourites', label: 'Mėgstami' }
 	];
-	const TYPE_OPTIONS = Object.entries(PROPERTY_TYPE_LABELS).map(([value, label]) => ({
-		value,
-		label
-	}));
+	// A switch, like the view tabs: both types, houses only or plots only (`?type=house|plot`).
+	const TYPE_OPTIONS = [{ value: 'all', label: 'Visi' }, ...PROPERTY_TYPES];
 	/** Shown when there is neither a home point nor an ad to centre on: all of Lithuania. */
 	const FALLBACK_VIEW: ViewState = { lat: 55.2, lng: 23.9, zoom: 6.5 };
 	const HOME_ZOOM = 11;
@@ -72,7 +70,11 @@
 	const hiddenOn = $derived(params.get('hidden') === '1');
 	const inactiveOn = $derived(params.get('inactive') === '1');
 	const savedParam = $derived(params.get('saved') ?? '');
-	const typeParam = $derived(params.get('type') ?? '');
+	// Only a type the switch offers narrows the map; anything else (a stale link) shows both.
+	const typeParam = $derived.by(() => {
+		const raw = params.get('type') ?? '';
+		return PROPERTY_TYPES.some((t) => t.value === raw) ? raw : '';
+	});
 
 	const query = $derived.by<FeedQuery>(() => {
 		const saved = Number(savedParam);
@@ -95,12 +97,10 @@
 	let hiddenChip = $state(false);
 	let inactiveChip = $state(false);
 	let savedValue = $state('');
-	let typeValue = $state('');
 	$effect(() => {
 		hiddenChip = hiddenOn;
 		inactiveChip = inactiveOn;
 		savedValue = savedParam;
-		typeValue = typeParam;
 	});
 
 	function setParam(key: string, value: string | null): void {
@@ -331,14 +331,12 @@
 				onchange={(event: Event) =>
 					setParam('saved', (event.currentTarget as HTMLSelectElement).value || null)}
 			/>
-			<Select
-				class="w-32 shrink-0 sm:w-40"
-				aria-label="Turto tipas"
-				placeholder="Visi tipai"
+			<SegmentedControl
+				class="shrink-0"
+				label="Turto tipas"
 				options={TYPE_OPTIONS}
-				bind:value={typeValue}
-				onchange={(event: Event) =>
-					setParam('type', (event.currentTarget as HTMLSelectElement).value || null)}
+				param="type"
+				defaultValue="all"
 			/>
 			<Chip bind:pressed={hiddenChip} onclick={() => setParam('hidden', hiddenOn ? null : '1')}>
 				Rodyti paslėptus

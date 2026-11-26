@@ -120,8 +120,9 @@ CELERY_TASK_ROUTES = {
 # --- App-specific ---
 DEFAULT_SEARCH_RADIUS_M = 5000
 # Which listing targets of the source registry (apps/listings/sources.py) scheduled scans
-# run. Listing.PropertyType values, comma-separated in the env. Scope: houses for sale.
-SCAN_PROPERTY_TYPES = env.list("SCAN_PROPERTY_TYPES", default=["house"])
+# run. Listing.PropertyType values, comma-separated in the env. Scope: houses and land plots
+# for sale (principal, 2026-11-26).
+SCAN_PROPERTY_TYPES = env.list("SCAN_PROPERTY_TYPES", default=["house", "plot"])
 # Saved-search digest recipient. Empty means digest emails are skipped.
 NOTIFY_EMAIL = env("NOTIFY_EMAIL", default="")
 NOMINATIM_URL = env("NOMINATIM_URL", default="http://nominatim:8080")

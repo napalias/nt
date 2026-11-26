@@ -27,6 +27,14 @@ def no_live_jev(monkeypatch, settings):
 
 
 @pytest.fixture(autouse=True)
+def houses_only_scans(settings):
+    """Scan tests start from one target per source (houses), whatever the code default or the
+    containers' env says, so a test counts one crawl per source. A test of plot scans sets
+    SCAN_PROPERTY_TYPES itself; the default is pinned by test_sources."""
+    settings.SCAN_PROPERTY_TYPES = ["house"]
+
+
+@pytest.fixture(autouse=True)
 def notify_recipient(settings):
     """Digest emails need a recipient. Tests use a placeholder, never a real address."""
     settings.NOTIFY_EMAIL = "digest@example.test"

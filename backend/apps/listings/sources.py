@@ -15,8 +15,8 @@ houses for sale. Each source lists one `Target` per property type it can scan; t
 a target here and the type to that setting. Every listing target is for-sale ads.
 
 Land plots (T14, 2026-11-21): the six plain-HTTP agency and portal sources with no mixed feed
-also carry a `plot` target. It is built and tested but not scanned until the owner adds
-`plot` to `SCAN_PROPERTY_TYPES` (default `["house"]`). The mixed-feed sources (alio, skelbiu,
+also carry a `plot` target. Since 2026-11-26 plots are scanned by default
+(`SCAN_PROPERTY_TYPES` default `["house", "plot"]`). The mixed-feed sources (alio, skelbiu,
 kretingosskelbimai) have no plot target: their "is this a house ad?" screen is house-specific.
 
 Rekvizitai (a company directory behind Cloudflare) and Facebook (login required, scraping
