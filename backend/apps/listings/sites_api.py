@@ -16,6 +16,7 @@ from ninja.errors import HttpError
 from apps.listings import discovery, sites_file
 from apps.listings.models import DiscoveredSite, DiscoveryRun
 from apps.listings.sources import get_source
+from apps.personal import origin
 
 router = Router(tags=["sites"])
 
@@ -107,13 +108,9 @@ def _state(site: sites_file.Site) -> str:
 
 
 def _check_origin(request) -> None:
-    """Only the app's own pages may write the file; a tool (curl, tests) sends no Origin."""
-    origin = (request.headers.get("Origin") or "").rstrip("/")
-    allowed = {
-        o.rstrip("/") for o in (*settings.LIVE_BROWSER_ALLOWED_ORIGINS, settings.APP_BASE_URL) if o
-    }
-    if origin and origin not in allowed:
-        raise HttpError(403, "Šis adresas negali keisti svetainių sąrašo")
+    """Only the Mac's own pages may write the file (apps/personal/origin.py, the narrow list);
+    a tool (curl, tests) sends no Origin."""
+    origin.require_mac_page(request, "Šis adresas negali keisti svetainių sąrašo")
 
 
 def _discovery(report: sites_file.Report) -> DiscoveryOut:

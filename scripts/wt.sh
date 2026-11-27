@@ -130,7 +130,12 @@ print(json.dumps(api.get_openapi_schema()))
       | grep -q 1 || docker exec re_postgres psql -U postgres -qc "CREATE DATABASE ${db}"
     docker rm -f "nt-wt-${host}-lan" "nt-wt-${host}-backend" "nt-wt-${host}-frontend" \
       >/dev/null 2>&1 || true
+    # Who may call this backend (base.py, "Who may call the app"): its own container name is the
+    # Host its frontend's proxy and its gateway send, and the private gateway's page origin is
+    # http://localhost (the e2e suite reaches it there). Set here, so the defaults stay narrow.
     docker run -d --rm --name "nt-wt-${host}-backend" ${cpus[@]+"${cpus[@]}"} "${common[@]}" \
+      -e "APP_HOSTS=localhost,127.0.0.1,nt-wt-${host}-backend" \
+      -e "APP_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://localhost" \
       -e NT_PRIVATE_APP=1 -v "$root/backend:/app" -w /app nt-backend \
       sh -c "$(with_pip)python manage.py migrate --noinput && exec python manage.py runserver 0.0.0.0:8000" \
       >/dev/null

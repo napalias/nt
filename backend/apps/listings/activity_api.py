@@ -18,12 +18,12 @@ from django.conf import settings
 from django.db.models import Count, Q, Sum
 from django.utils import timezone
 from ninja import Router, Schema, Status
-from ninja.errors import HttpError
 
 from apps.listings import attention, live_browser
 from apps.listings.models import AttentionItem, LiveBrowserSession, ScrapeRun
 from apps.listings.routing import scans_in_browser
 from apps.listings.sources import SOURCES, get_source
+from apps.personal import origin
 
 live_router = Router(tags=["live-browser"])
 activity_router = Router(tags=["activity"])
@@ -165,20 +165,11 @@ class ActivityOut(Schema):
 # --- Helpers ----------------------------------------------------------------------------------
 
 
-def _allowed_origins() -> set[str]:
-    return {
-        origin.rstrip("/")
-        for origin in (*settings.LIVE_BROWSER_ALLOWED_ORIGINS, settings.APP_BASE_URL)
-        if origin
-    }
-
-
 def _check_origin(request) -> None:
-    """A browser sends Origin with a POST: only the app's own pages may drive the live
-    browser. Tools (curl, the e2e client, `pnpm session`) send none and pass."""
-    origin = request.headers.get("Origin")
-    if origin and origin.rstrip("/") not in _allowed_origins():
-        raise HttpError(403, "Šis adresas negali valdyti gyvos naršyklės")
+    """Only the Mac's own pages may drive the live browser: narrower than the app-wide write
+    rule (apps/personal/origin.py), which also lets the phones' gateway origin write. Tools
+    (curl, the e2e client, `pnpm session`) send no Origin and pass."""
+    origin.require_mac_page(request, "Šis adresas negali valdyti gyvos naršyklės")
 
 
 def _live_out(status: live_browser.LiveStatus) -> LiveBrowserOut:

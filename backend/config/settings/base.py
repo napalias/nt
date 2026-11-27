@@ -46,6 +46,10 @@ INSTALLED_APPS = [
 # --- Middleware ---
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Only the app's own names as Host, and no write from another site's page
+    # (apps/personal/origin.py; settings block "Who may call the app"). Before anything else
+    # reads the request or the database.
+    "apps.personal.origin.OriginMiddleware",
     # Second lock on the LAN door: requests from the home-Wi-Fi gateway (apps/personal/lan.py).
     "apps.personal.lan.LanGatewayMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -157,6 +161,24 @@ LAN_HOST = env("LAN_HOST", default="")
 LAN_PORT = env.int("LAN_PORT", default=5180)
 # How long a device stays signed in after opening the join link (the `nt_lan` cookie).
 LAN_COOKIE_MAX_AGE_DAYS = 365
+
+# --- Who may call the app (apps/personal/origin.py, OriginMiddleware) ---
+# No login on localhost, on purpose; instead only the app's own pages may change anything.
+# Every request that is not GET, HEAD, OPTIONS or TRACE (and the GETs that queue work,
+# origin.WRITING_GETS) is refused with 403 when it comes from another site: its Origin is not
+# one of the app's own, or it says `Sec-Fetch-Site: cross-site`. A request with neither header
+# passes (curl, tests, SvelteKit's server-side fetch, the workers): a browser always sends Origin
+# with a cross-site write. The app's own origins: APP_ORIGINS, APP_BASE_URL,
+# LIVE_BROWSER_ALLOWED_ORIGINS, the LAN gateway's http://LAN_HOST:LAN_PORT once LAN_HOST is set,
+# and the backend's own address (the admin, /api/docs). Opening the live browser and writing
+# sites.yml accept only APP_BASE_URL and LIVE_BROWSER_ALLOWED_ORIGINS, as before.
+# The dev server's addresses; add any other address you open the app at.
+APP_ORIGINS = env.list("APP_ORIGINS", default=["http://localhost:5173", "http://127.0.0.1:5173"])
+# The Host names the backend answers (ALLOWED_HOSTS in dev.py; LAN_HOST is added when set).
+# Any other Host gets 400, so a page that points its own domain at 127.0.0.1 (DNS rebinding)
+# cannot read the API. `backend` is the compose service name the Vite proxy, SvelteKit's
+# server-side fetch and the LAN gateway reach Django by; tests add `testserver` themselves.
+APP_HOSTS = env.list("APP_HOSTS", default=["localhost", "127.0.0.1", "backend"])
 
 # --- Market context and similar ads (apps/personal/market.py) ---
 # "Similar" to an ad: same property and listing type, active, one row per property, within
