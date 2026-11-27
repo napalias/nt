@@ -16,7 +16,13 @@
 	import CompareTray from '$lib/compare/CompareTray.svelte';
 	import { CONFLICT_TEXT, isConflict } from '$lib/duplicates/outcome';
 	import PrintLink from '$lib/export/PrintLink.svelte';
-	import { dislikePlace, saveNote, toggleFavourite } from '$lib/listings/actions';
+	import {
+		dislikePlace,
+		saveNote,
+		setHidden,
+		setRejected,
+		toggleFavourite
+	} from '$lib/listings/actions';
 	import Badges from '$lib/listings/Badges.svelte';
 	import ChangeLog from '$lib/listings/detail/ChangeLog.svelte';
 	import MarketFacts from '$lib/listings/detail/MarketFacts.svelte';
@@ -97,15 +103,46 @@
 		if (item) item = { ...item, ...patch };
 	};
 
-	/** The stage and dates were saved on the property: show them without reloading the page. */
+	/** The stage, dates and hidden flag were saved on the property: show them without reloading. */
 	const applyMark = (mark: Mark) =>
 		apply({
 			stage: mark.stage,
 			stage_label: mark.stage_label,
 			viewing_at: mark.viewing_at,
 			remind_at: mark.remind_at,
-			stage_changed_at: mark.stage_changed_at
+			stage_changed_at: mark.stage_changed_at,
+			hidden_at: mark.hidden_at,
+			// Hidden by the owner, or still inside a disliked place (the same rule as the list).
+			is_hidden: mark.hidden_at !== null || (item?.hidden_by.length ?? 0) > 0
 		});
+
+	// "Slėpti" and "Atmesti" are the list card's own actions (lib/listings/actions.ts): saved at
+	// once through the same helpers, a refusal leaves the page as it was and says so, and the
+	// toast's "Atšaukti" reverses it. The buttons show they are working until the save settles.
+	let hiding = $state(false);
+	let rejecting = $state(false);
+	const hiddenByMe = $derived(item?.hidden_at != null);
+	const rejected = $derived(item?.stage === 'rejected');
+
+	async function hide() {
+		if (!item) return;
+		hiding = true;
+		try {
+			await setHidden(item, !hiddenByMe, applyMark);
+		} finally {
+			hiding = false;
+		}
+	}
+
+	async function reject() {
+		if (!item) return;
+		rejecting = true;
+		try {
+			await setRejected(item, rejected, applyMark);
+		} finally {
+			rejecting = false;
+		}
+	}
 
 	const primary = $derived(item?.sources[0]);
 	const hiders = $derived(
@@ -239,7 +276,6 @@
 					title={item.title}
 					fit="contain"
 					dimmed={!item.is_active}
-					emptyText="Nėra nuotraukų"
 					onopen={() => (lightboxOpen = true)}
 					class="aspect-[4/3] rounded-card border border-line bg-gray-100 md:aspect-[16/10] lg:aspect-[4/3]"
 				/>
@@ -376,7 +412,17 @@
 					</div>
 
 					<div class="border-t border-line pt-4">
-						<h3 class="text-sm font-medium">Pastaba</h3>
+						<!-- The one way in to the note: this link (the pattern of "Visa eiga" above). -->
+						<div class="flex items-baseline justify-between gap-2">
+							<h3 class="text-sm font-medium">Pastaba</h3>
+							<button
+								type="button"
+								onclick={() => (noteOpen = true)}
+								class="-my-3 py-3 text-xs text-ink-muted underline underline-offset-2 hover:text-ink"
+							>
+								{item.note ? 'Keisti' : 'Rašyti'}
+							</button>
+						</div>
 						{#if item.note}
 							<p class="mt-1 whitespace-pre-line text-sm">{item.note}</p>
 						{:else}
@@ -384,7 +430,9 @@
 						{/if}
 					</div>
 
-					<div class="flex flex-wrap gap-2 border-t border-line pt-4">
+					<!-- Two equal columns, so the rows wrap evenly: the four everyday actions as pairs, the
+					     two longer ones on a row of their own. -->
+					<div class="grid grid-cols-2 gap-2 border-t border-line pt-4 [&>*]:w-full">
 						<Button
 							variant={item.is_favourite ? 'secondary' : 'quiet'}
 							icon="star"
@@ -393,18 +441,34 @@
 						>
 							{item.is_favourite ? 'Mėgstamas' : 'Pamėgti'}
 						</Button>
-						<Button variant="quiet" onclick={() => (noteOpen = true)}>{item.note ? 'Keisti pastabą' : 'Pastaba'}</Button>
+						<Button
+							variant="quiet"
+							icon={hiddenByMe ? 'eye' : 'eye-off'}
+							loading={hiding}
+							onclick={hide}
+						>
+							{hiddenByMe ? 'Rodyti' : 'Slėpti'}
+						</Button>
+						<Button
+							variant="quiet"
+							icon={rejected ? 'refresh' : 'x'}
+							loading={rejecting}
+							onclick={reject}
+						>
+							{rejected ? 'Grąžinti' : 'Atmesti'}
+						</Button>
+						<CompareToggle listingId={item.id} />
 						<Button
 							variant="quiet"
 							icon="map-pin"
+							class="col-span-2"
 							loading={disliking}
 							disabled={item.location_precision === 'city' || item.location_precision === ''}
 							onclick={dislike}
 						>
 							Nepatinka ši vieta
 						</Button>
-						<CompareToggle listingId={item.id} />
-						{#if macOnlyShown()}<PrintLink id={item.id} />{/if}
+						{#if macOnlyShown()}<div class="col-span-2 [&>*]:w-full"><PrintLink id={item.id} /></div>{/if}
 					</div>
 					{#if item.location_precision === 'city' || item.location_precision === ''}
 						<p class="text-xs text-ink-subtle">
