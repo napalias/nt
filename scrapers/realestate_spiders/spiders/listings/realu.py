@@ -51,8 +51,8 @@ from realestate_spiders.items import ListingItem
 from realestate_spiders.lt_address import STREET_SUFFIXES
 from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
-from realestate_spiders.spiders.listings.contact_lines import without_contact_lines
 from realestate_spiders.spiders.listings.fields import lt_point, number, plot_ares, whole_number
+from realestate_spiders.spiders.listings.text import clean_lines
 
 ENDPOINT_PATH = "/index.php?route=product/category/getEstates"
 
@@ -330,9 +330,10 @@ class RealuSpider(ListingSpider):
 
     @staticmethod
     def _description(response: Response) -> str:
-        # The text is hard-wrapped into one <p> per source line, so join them with spaces.
+        # The text is hard-wrapped into one <p> per source line: the broker's signature lines
+        # are cut one by one (CLAUDE.md rule 6), then the rest is joined with spaces.
         parts = [clean(p) for p in response.css("#accordion-3 .height-limit p ::text").getall()]
-        return clean(" ".join(without_contact_lines(parts)))
+        return clean(" ".join(clean_lines(parts).split("\n")))
 
     @staticmethod
     def _address(title: str, response: Response) -> str:

@@ -8,8 +8,9 @@ paging scheme; the walk would stop quietly at page 1 rather than loop.
 
 A house page has a facts table (`tr.realty-info-line`, plus a header/cell row for area, floors,
 rooms, heating), the description, and a `gallery = [...]` JSON with the photos. It also carries a
-broker block (name, phone, email) and the description may end with a phone number; this spider
-never reads the broker block, and the scrub pipeline removes phones from text.
+broker block (name, phone, email) and the description may end with a signature; this spider
+never reads the broker block, `text.clean_lines` cuts the signature lines from the description,
+and the scrub pipeline removes any phone left in the text.
 
 Sold and reserved: each card carries the site's status labels, and the one that applies is
 `.realty-label.active` ("Rezervuota" on a reserved card; "Parduota" and "Išnuomota" share the
@@ -48,8 +49,8 @@ from realestate_spiders.items import ListingItem
 from realestate_spiders.lt_address import STREET_SUFFIXES
 from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
-from realestate_spiders.spiders.listings.contact_lines import without_contact_lines
 from realestate_spiders.spiders.listings.fields import lt_point, number, plot_ares, whole_number
+from realestate_spiders.spiders.listings.text import clean_lines
 
 # Substring of the building-type text -> Listing building type.
 BUILDING_TYPES = (
@@ -243,7 +244,7 @@ class CapitalSpider(ListingSpider):
         # Direct text nodes only: the block also holds a "short link" anchor and view counters.
         lines = [clean(t) for t in response.css("div.realty-description::text").getall()]
         lines = [line for line in lines if line and not line.startswith("Trumpa nuoroda")]
-        return "\n".join(without_contact_lines(lines))
+        return clean_lines(lines)
 
     @staticmethod
     def _photos(response: Response) -> list[str]:

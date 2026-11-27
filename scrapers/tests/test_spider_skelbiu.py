@@ -198,14 +198,17 @@ class DetailTest(unittest.TestCase):
             self.assertNotIn(key, dumped)
         self.assertNotIn("kavoli", dumped)
 
-    def test_phone_and_email_typed_into_the_description_are_removed_by_the_scrub_pipeline(
+    def test_phone_and_email_are_cut_by_the_spider_and_the_scrub_pipeline_is_the_second_net(
         self,
     ) -> None:
         item = detail_item()
-        self.assertIn(
-            PLACEHOLDER_PHONE, item["description"]
-        )  # the spider leaves it to the pipeline
+        # The broker's "AGENTĄ ... Tel.: ... el.p.: ..." line is cut before the item exists.
+        self.assertNotIn(PLACEHOLDER_PHONE, item["description"])
+        self.assertNotIn(PLACEHOLDER_EMAIL, item["description"])
+        # Contact values typed into an ordinary line are left for the pipeline to remove.
+        item["description"] += f"\nNamas prie upės {PLACEHOLDER_PHONE} {PLACEHOLDER_EMAIL}"
         item = ScrubPipeline().process_item(item, spider())
+        self.assertIn("Namas prie upės", item["description"])
         self.assertNotIn("600 00000", item["description"])
         self.assertNotIn(PLACEHOLDER_EMAIL, item["description"])
 
