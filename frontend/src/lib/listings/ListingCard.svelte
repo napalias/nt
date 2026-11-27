@@ -8,19 +8,17 @@
 		Button,
 		Card,
 		cx,
-		formatArea,
 		formatDate,
 		formatDistance,
 		formatNumber,
-		formatPlot,
 		formatPrice,
-		formatRelativeDate,
 		Lightbox,
 		plural
 	} from '$lib/ui';
 	import Badges from './Badges.svelte';
+	import PhotoMissing from './PhotoMissing.svelte';
 	import { readKeywordHits } from './keywords';
-	import { inactiveReasonLabel, placeLine, propertyTypeLabel } from './labels';
+	import { factsLine, inactiveReasonLabel, landLine, marketAge, placeLine } from './labels';
 	import { trackSeen, type SeenTracker } from './seen';
 
 	interface Props {
@@ -110,15 +108,7 @@
 
 	const hits = $derived(readKeywordHits(item.keyword_hits));
 
-	const facts = $derived(
-		[
-			propertyTypeLabel(item.property_type),
-			item.area_sqm ? formatArea(item.area_sqm) : '',
-			item.plot_area_ares ? `${formatPlot(item.plot_area_ares)} sklypas` : '',
-			item.rooms ? `${item.rooms} kamb.` : '',
-			item.year_built ? `${item.year_built} m.` : ''
-		].filter(Boolean)
-	);
+	const facts = $derived(factsLine(item));
 
 	// Some sources give no city: the address as the portal wrote it is the next best thing.
 	const place = $derived(placeLine(item.city, item.municipality) || item.address_raw);
@@ -129,18 +119,12 @@
 	);
 
 	// Land: the purpose and the utilities as one quiet line (nothing when the scan found neither).
-	const landLine = $derived(
-		[item.land_purpose_label, item.utility_labels.join(', ')].filter(Boolean).join(' · ')
-	);
+	const land = $derived(landLine(item));
 
-	// How long it has been on the market, and how often the price was cut. Under a day the
-	// "found" wording says it; from a day on "Skelbiama N d." (the age counts to the day the ad
-	// went inactive, so it stays right for a gone ad).
-	const ageText = $derived(
-		item.days_on_market >= 1
-			? `Skelbiama ${item.days_on_market} d.`
-			: `Rastas ${formatRelativeDate(item.first_seen_at, now)}`
-	);
+	// How long it has been on the market (one wording for every page: lib/listings/labels.ts; the
+	// age counts to the day the ad went inactive, so it stays right for a gone ad), and how often
+	// the price was cut.
+	const ageText = $derived(marketAge(item, now).text);
 	const cutsText = $derived(
 		item.price_drop_count > 0
 			? `Kaina mažinta ${item.price_drop_count} ${plural(item.price_drop_count, 'kartą', 'kartus', 'kartų')}` +
@@ -173,9 +157,7 @@
 			class={cx('absolute inset-0 size-full object-cover', !item.is_active && 'opacity-60')}
 		/>
 	{:else}
-		<span class="absolute inset-0 flex items-center justify-center px-2 text-center text-xs text-ink-subtle">
-			Nėra nuotraukos
-		</span>
+		<PhotoMissing />
 	{/if}
 	{#if item.photo_count > 1}
 		<span class="absolute bottom-1.5 left-1.5 rounded-full bg-gray-900/70 px-2 py-0.5 text-xs tabular-nums text-white">
@@ -233,9 +215,9 @@
 				{/if}
 			</p>
 
-			<p class="mt-0.5 text-sm text-ink-muted">{facts.join(' · ')}</p>
-			{#if landLine}
-				<p class="mt-0.5 text-sm text-ink-muted">{landLine}</p>
+			<p class="mt-0.5 text-sm text-ink-muted">{facts}</p>
+			{#if land}
+				<p class="mt-0.5 text-sm text-ink-muted">{land}</p>
 			{/if}
 
 			<p class="mt-0.5 text-sm text-ink-muted">

@@ -66,7 +66,10 @@ class Triage(E2ETestCase):
         self.assertEqual(10, total)
         expect(self.page.get_by_role("heading", name="Peržiūra", level=1)).to_be_attached()
         expect(self.page.locator("article img").first).to_be_visible()
-        expect(self.page.locator("article").get_by_text("Skelbiama")).to_be_visible()
+        # How long it has been up, said once ("Skelbiama 3 d." or, under a day, "Rastas ...").
+        expect(
+            self.page.locator("article").get_by_text(re.compile(r"^(Skelbiama \d+ d\.|Rastas )"))
+        ).to_have_count(1)
         original = self.page.get_by_role("link", name=re.compile("^Atidaryti originalą"))
         self.assertIn(".invalid", original.get_attribute("href"))
         expect(self.page.get_by_role("link", name="Skelbimo puslapis")).to_be_visible()
@@ -86,6 +89,34 @@ class Triage(E2ETestCase):
             "the ad on screen was never marked seen",
             timeout_s=10,
         )
+
+    def test_a_plot_shows_its_land_purpose_and_utilities_and_no_doubled_word(self):
+        # A plot is judged by what may be built on it: the seeded plot is a house plot with
+        # electricity, and its area reads "25 a" (the type already says "plot").
+        plot = self.api.listing_id("Sklypas Jakubavų kaime")
+        self.set_unseen([plot])
+        self.open("/triage")
+        expect(self.counter(1, 1)).to_be_visible()
+        article = self.page.locator("article")
+        expect(article.get_by_text("Sklypas · 25 a", exact=True)).to_be_visible()
+        expect(article.get_by_text("Namų valda · Elektra", exact=True)).to_be_visible()
+        expect(article).not_to_contain_text("25 a sklypas")
+
+    def test_a_house_keeps_the_plot_suffix_and_has_no_land_line(self):
+        farm = self.api.listing_id("Sodyba prie miško Kartenoje")
+        self.set_unseen([farm])
+        self.open("/triage")
+        expect(self.counter(1, 1)).to_be_visible()
+        expect(self.page.locator("article")).to_contain_text("25 a sklypas")
+
+    def test_a_photo_that_does_not_load_shows_the_one_tile_and_no_counter(self):
+        self.page.route("https://photos.e2e.invalid/**", lambda route: route.abort())
+        self.open_queue()
+        article = self.page.locator("article")
+        expect(article.get_by_text("Nėra nuotraukos", exact=True)).to_be_visible()
+        # No "1 / 3" over an empty tile, no title as alt text.
+        expect(article.get_by_text(re.compile(r"^\d+ / \d+$"))).to_have_count(0)
+        expect(article.locator("img")).to_have_count(0)
 
     def test_like_skip_and_reject_each_advance_and_are_stored(self):
         total = self.open_queue()
