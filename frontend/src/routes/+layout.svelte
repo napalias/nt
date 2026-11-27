@@ -47,7 +47,7 @@
 	// are used often, just not on every visit.
 	const secondary = [
 		{
-			heading: 'Paieška',
+			heading: 'Paieškos nustatymai',
 			links: [
 				{ href: '/filters', label: 'Filtrai' },
 				{ href: '/locations', label: 'Nemėgstamos vietos' },
@@ -129,13 +129,13 @@
 						href={link.href}
 						aria-current={isActive(link.href) ? 'page' : undefined}
 						class={cx(
-							'relative inline-flex items-center px-[3px] text-[12.5px] font-medium transition-colors duration-150 sm:px-3 sm:text-sm',
+							'relative inline-flex min-w-10 items-center justify-center px-1 text-xs font-medium transition-colors duration-150 sm:px-3 sm:text-sm',
 							isActive(link.href) ? 'text-ink' : 'text-ink-muted hover:text-ink'
 						)}
 					>
 						{link.label}
 						{#if isActive(link.href)}
-							<span class="absolute inset-x-[3px] bottom-0 h-0.5 rounded-full bg-brand-600 sm:inset-x-3"></span>
+							<span class="absolute inset-x-1 bottom-0 h-0.5 rounded-full bg-brand-600 sm:inset-x-3"></span>
 						{/if}
 					</a>
 				{/each}
@@ -156,7 +156,7 @@
 					aria-label="Daugiau"
 					onclick={() => (menuOpen = !menuOpen)}
 					class={cx(
-						'inline-flex h-9 items-center gap-1 rounded-control px-2 text-sm sm:px-2.5 font-medium hover:bg-gray-100 hover:text-ink',
+						'inline-flex h-10 min-w-10 items-center justify-center gap-1 rounded-control px-2 text-sm font-medium hover:bg-gray-100 hover:text-ink sm:px-2.5',
 						secondaryActive || menuOpen ? 'text-ink' : 'text-ink-muted'
 					)}
 				>
