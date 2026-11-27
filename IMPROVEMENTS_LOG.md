@@ -844,6 +844,15 @@ for you: `PUBLIC_API_URL` is set in `docker-compose.yml` and `prod.yml` and read
 | U14 | compare (phone) | Only 1.3 ads fit; "Pašalinti" jumps between two places. | taste | yours, D14 |
 | U15 | progress, menu | A decorative icon on the empty board; a "Pradžia" menu entry that is just Skelbimai; `DESIGN.md` describes a nav that no longer exists. | rule breach | planned |
 
+State of this table after the page work of 27 Nov, 22:25: **merged** (b8733a9) are U1, U4, U6,
+U7, U8, U10, U12, U13 and the icon in U15. An Opus that did not build them compared before
+and after screenshots at the three widths (its report asked for one fix, a note link 37 px
+wide, and ten small ones; all went in), and I looked at the phone and tablet shots at full
+size myself. Still open: U5 (the map builds its own query; aligning it changes old map
+links, so it is yours), the rest of U15 (with the shell batch), U2's lone "Nepatinka ši
+vieta" row (it cannot be fixed by spacing alone, and which actions the card keeps is D14),
+and the taste calls. Before and after screenshots: `.shots/r4-ui-a/`.
+
 **Settings and health pages, and the shell**
 
 | # | Page | Finding | Kind | State |
@@ -937,11 +946,12 @@ items are yours to judge: 28 GB of images (6 GB unused) and 13 GB of build cache
 | R4-P1 | The download delay is a fixed minimum: P1 | me, two lines, test first | merged (cbdbdf6) |
 | R4-M1 | Marks and notes on merge: A1, A2, A9. Notes are joined, not replaced; dedup gives every listing of a property the folded mark when it joins them; "new" and the newest sort use the property's first sighting. 17 new tests, each failed first | Opus | merged (c3e7b87); I read the whole diff, as no second model could be started below 40% battery |
 | R4-K1 | The nightly backup fails closed: I3. No shell pipeline, the dump is verified before it takes its name, rotation only after a verified dump, a Lithuanian notice on failure. 9 new tests, all failed on the old code | Opus | merged (ddc688a); I read the diff and ran one real dump of a test copy with its exact flags (exit 0, completion marker present) |
-| R4-U1, R4-U2 | The page defects and rule breaches above, split by page group, with the design skill, then looked at by a model that did not build them | Sonnet, checked by Opus | planned, needs power |
+| R4-U1 | Triage-flow page fixes: U1, U4, U6, U7, U8, U10, U12, U13, part of U15, plus eleven items from the independent check. 16 new browser tests | Sonnet with the design skill; checked by Opus from screenshots at three widths | merged (b8733a9). On `main` after it: type check 0 errors, browser suite 183 pass |
+| R4-U2 | Health pages and the shell: V1 to V6, V8, V10, V11, V13, V14, the shell text in `DESIGN.md` | Sonnet with the design skill; an Opus check before merging | building |
 | R4-S1 | Origin check on the API's write routes and a real `ALLOWED_HOSTS`: S3, S4 | Opus | planned, needs power (the phone-gateway tests) |
 | R4-I1 | Scan bookkeeping: I1, I2 and the cause of V1. A crawl that never finished is not the day's scan; a row left running past the source's time limit is closed as interrupted at every catch-up check; catch-up and health are judged per target, the worst target stands for the source and `last_error` names it. No schema or API change. 30 new tests, the expected ones failed first | Opus | merged (4f3c6d7) after you plugged in; I read the whole diff. Suites on `main` after it: backend 3192 passed, 2 skipped |
 | R4-P2 | Scraper data: P4 (one number and plot-size reader) and P3 (broker signatures cut from descriptions). 36 new or rewritten scraper tests | Opus | P4 merged (7f9bc8c, 948157f); scrapers 707 pass on `main`. P3 is built and green on branch `worktree-agent-a2a01b4d7602c4afb` (8c00b99, 7b56682) and **not merged**: D20. A real broker's name, phone and e-mail in one saved test page are replaced by placeholders on `main` (25e110b); they remain in git history. P6 and P7 not started |
-| R4-C1 | Frontend input safety: note dialog focus, viewing dates, unsaved-edit guard, Veikla refresh errors: C1, C3, C4, C5 | Sonnet, each with a browser test | planned, needs power |
+| R4-C1 | Frontend input safety: note dialog focus, viewing dates, unsaved-edit guard: C1, C3, C4 (C5 went to R4-U2). I confirmed C3 and C4 in the source; C1 must be shown by a failing browser test first | Sonnet | building |
 
 **Final state of `main` (c3e7b87, all six fix sets merged):** backend 3162 passed, 2 skipped
 (3082 before; 30 + 24 + 9 + 17 new); ruff and format clean; no migration drift; the browser
@@ -1057,6 +1067,12 @@ its own worktree; I read every diff and rerun the suites on `main` before and af
   up together for a while; the disk stayed at 1.8 GB free.
 - 22:06 Scraper builder back. I read the new number reader and merged the plot-size half
   onto `main` (scrapers 707 pass). The description half is held: see D20.
+- 22:16 The fix pass on the first page batch back: all eleven items done, 183 browser tests
+  pass in its copy. I read the fix diff and looked at the after screenshots at full size.
+- 22:18 R4-U1 merged. Your live app serves the changed pages (200 on the list, the map and
+  triage). Its leftovers are cleaned up; the screenshots are kept in `.shots/r4-ui-a/`.
+- 22:19 Third page builder started (forms and dialogs that can lose input).
+- 22:25 On `main` after the merge: type check 0 errors, browser suite 183 tests pass.
 
 ### What you need to do after this round
 
