@@ -1,9 +1,10 @@
 from django.contrib import admin
 
+from apps.listings.admin import NoDeleteAdminMixin, NoDeleteInlineMixin
 from apps.search.models import DigestItem, DigestLog, InstantAlert, SavedSearch
 
 
-class DigestItemInline(admin.TabularInline):
+class DigestItemInline(NoDeleteInlineMixin, admin.TabularInline):
     model = DigestItem
     extra = 0
     raw_id_fields = ["listing", "saved_search"]
@@ -11,7 +12,7 @@ class DigestItemInline(admin.TabularInline):
 
 
 @admin.register(DigestLog)
-class DigestLogAdmin(admin.ModelAdmin):
+class DigestLogAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
     list_display = ["created_at", "channel", "status", "listing_count"]
     list_filter = ["channel", "status"]
     readonly_fields = ["created_at"]
@@ -19,7 +20,7 @@ class DigestLogAdmin(admin.ModelAdmin):
 
 
 @admin.register(SavedSearch)
-class SavedSearchAdmin(admin.ModelAdmin):
+class SavedSearchAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
     list_display = [
         "name",
         "lat",
@@ -38,7 +39,7 @@ class SavedSearchAdmin(admin.ModelAdmin):
 
 
 @admin.register(InstantAlert)
-class InstantAlertAdmin(admin.ModelAdmin):
+class InstantAlertAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
     """Read-only: the record that an ad was sent; editing it could send an ad twice."""
 
     list_display = ["sent_at", "saved_search", "listing", "channels"]
@@ -50,7 +51,4 @@ class InstantAlertAdmin(admin.ModelAdmin):
         return False
 
     def has_change_permission(self, request, obj=None) -> bool:
-        return False
-
-    def has_delete_permission(self, request, obj=None) -> bool:
         return False
