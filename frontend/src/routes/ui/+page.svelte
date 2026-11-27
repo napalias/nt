@@ -115,7 +115,9 @@
 		{ value: 'all', label: 'Visi', count: 128 },
 		{ value: 'new', label: 'Nauji', count: 12 },
 		{ value: 'fav', label: 'Mėgstami', count: 3 },
-		{ value: 'hidden', label: 'Paslėpti', count: 41 }
+		{ value: 'hidden', label: 'Paslėpti', count: 41 },
+		{ value: 'inactive', label: 'Neaktualūs', count: 9 },
+		{ value: 'rejected', label: 'Atmesta', count: 17 }
 	];
 	const kinds = [
 		{ value: 'house', label: 'Namas' },
@@ -323,7 +325,7 @@
 				<Chip disabled>Išjungtas</Chip>
 			</div>
 			<div class="flex flex-col gap-2">
-				<p class="text-xs text-ink-subtle">SegmentedControl, vidinė būsena (bind:value)</p>
+				<p class="text-xs text-ink-subtle">SegmentedControl, vidinė būsena (bind:value). Siaurame ekrane (telefone) parinktys keliamos į antrą eilutę, o ne slepiamos; telefone elementai 40 px aukščio</p>
 				<SegmentedControl options={views} label="Skelbimų rodinys" bind:value={view} />
 				<p class="mt-2 text-xs text-ink-subtle">SegmentedControl, URL režimas (?view=...): paspauskite ir pažiūrėkite į adresą</p>
 				<SegmentedControl options={views} label="Skelbimų rodinys, URL" param="view" defaultValue="all" />

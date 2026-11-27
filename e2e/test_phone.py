@@ -1,6 +1,8 @@
 """One pass at phone width (390 px): the pages the owner uses on a phone must not scroll
 sideways."""
 
+import re
+
 from support import PHONE, E2ETestCase, expect
 
 
@@ -28,6 +30,40 @@ class PhoneWidth(E2ETestCase):
         self.page.get_by_role("button", name="Filtrai").click()
         expect(self.page.get_by_label("Raktažodis")).to_be_visible()
         self.assert_no_sideways_scroll("/listings with filters open")
+
+    def test_every_view_tab_can_be_reached_and_is_a_40_px_target(self):
+        self.open("/listings")
+        expect(self.page.get_by_role("article").first).to_be_visible()
+        tabs = self.page.get_by_role("group", name="Skelbimų rodinys").get_by_role("link")
+        expect(tabs).to_have_count(6)
+        for i in range(6):
+            box = tabs.nth(i).bounding_box()
+            self.assertGreaterEqual(box["height"], 40, f"tab {i} is too short to touch")
+            # Wholly on screen: wrapped onto a second row, not scrolled away.
+            self.assertGreaterEqual(box["x"], 0)
+            self.assertLessEqual(box["x"] + box["width"], PHONE["width"])
+        for name in ("Neaktualūs", "Atmesta"):
+            expect(tabs.filter(has_text=name)).to_be_visible()
+
+    def test_the_map_toolbar_wraps_instead_of_cutting_a_control(self):
+        self.open("/map")
+        expect(self.page.locator("canvas").first).to_be_visible()
+        for name in ("Rodyti paslėptus", "Rodyti neaktualius"):
+            chip = self.page.get_by_role("button", name=name)
+            expect(chip).to_be_visible()
+            box = chip.bounding_box()
+            self.assertGreaterEqual(box["x"], 0)
+            self.assertLessEqual(box["x"] + box["width"], PHONE["width"], f"{name} is cut off")
+
+    def test_the_map_opens_on_the_ads_not_on_the_home_point_at_one_zoom(self):
+        self.open("/map")
+        expect(self.page.locator("canvas").first).to_be_visible()
+        # The camera is written to the URL once it has moved: the first view is a fit of the
+        # ads and the home point, far wider than the old fixed zoom of 11 on the home point.
+        self.page.wait_for_url(re.compile(r"[?&]at="))
+        at = self.page.url.split("at=")[1].split("&")[0]
+        zoom = float(at.split("%2C")[2] if "%2C" in at else at.split(",")[2])
+        self.assertLess(zoom, 11, f"the map opened too close: {at}")
 
     def test_map_fits_the_screen(self):
         self.open("/map")

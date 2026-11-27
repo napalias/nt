@@ -99,3 +99,15 @@ class MapPage(E2ETestCase):
         expect(legend).to_be_visible()
         expect(legend.get_by_text("Namas", exact=True)).to_be_visible()
         expect(legend.get_by_text("Sklypas", exact=True)).to_be_visible()
+
+    def test_the_legend_rows_are_told_apart(self):
+        self.open_map()
+        legend = self.page.locator("#map-legend-list")
+        # The home row draws the house of the marker on the map, not another blue dot.
+        home = legend.get_by_role("listitem").filter(has_text="Namų taškas")
+        expect(home.locator("svg")).to_have_count(1)
+        # The shape key and the colour key are two keys: no status row repeats a shape's name.
+        expect(legend.get_by_text("Forma", exact=True)).to_be_visible()
+        expect(legend.get_by_text("Spalva", exact=True)).to_be_visible()
+        expect(legend.get_by_text("Skelbimas", exact=True)).to_have_count(0)
+        expect(legend.get_by_text("Be žymos", exact=True)).to_be_visible()
