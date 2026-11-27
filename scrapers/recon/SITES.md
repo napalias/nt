@@ -165,9 +165,10 @@ the spider reads only that block's `Vietove` tag.
 ## Land plots (T14, 2026-11-21)
 
 Scope: **land plots for sale in Kretinga district**, as a second registry target (`plot`) beside the
-houses. Switched off until `SCAN_PROPERTY_TYPES` holds `plot` (default `["house"]`). Covered: the six
-plain-HTTP sources with no mixed feed. Not covered: aruodas (blocked), and alio, skelbiu and
-kretingosskelbimai, whose "is this a house ad?" screen is house-specific.
+houses. Plots are scanned by default (`SCAN_PROPERTY_TYPES` default `["house", "plot"]`); setting it
+to `house` switches them off. Covered: the six plain-HTTP sources with no mixed feed. Not covered:
+aruodas (blocked), and alio, skelbiu and kretingosskelbimai, whose "is this a house ad?" screen is
+house-specific.
 
 Recon: plain `curl`, user agent `nt-personal-research/1.0`, robots.txt read first on every host, at
 least 3 s between requests to a host (10 s on pamario-nt), at most 6 requests per host. No 403 on any

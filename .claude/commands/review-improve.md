@@ -22,8 +22,8 @@ For each changed Svelte/TS file, verify:
 
 Run the full quality gate:
 ```bash
-docker compose exec backend ruff check .
-docker compose exec backend pytest -v
+bash scripts/wt.sh backend ruff check .
+bash scripts/wt.sh backend pytest --reuse-db -v
 docker compose exec backend python manage.py migrate --check
 ```
 

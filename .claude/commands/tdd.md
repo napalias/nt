@@ -18,7 +18,7 @@ If no target specified, ask the user what behavior to test.
 4. Write ONE test — clear name: `test_<thing>_<behavior>`
 5. Run:
    ```bash
-   docker compose exec backend pytest <test_file>::<test_name> -x -v
+   bash scripts/wt.sh backend pytest --reuse-db <test_file>::<test_name> -x -v
    ```
 6. **Confirm: test FAILS** with a clear, expected error (not an import error or typo)
 
@@ -30,7 +30,7 @@ If the test passes → the behavior already exists or the test is vacuous. Inves
 2. No extras: no validation for cases the test doesn't cover, no helper functions you don't need yet
 3. Run:
    ```bash
-   docker compose exec backend pytest <test_file>::<test_name> -x -v
+   bash scripts/wt.sh backend pytest --reuse-db <test_file>::<test_name> -x -v
    ```
 4. **Confirm: test PASSES**
 
@@ -44,8 +44,8 @@ If the test passes → the behavior already exists or the test is vacuous. Inves
    - No hardcoded radius (use `settings.DEFAULT_SEARCH_RADIUS_M`)
 3. Run:
    ```bash
-   docker compose exec backend ruff check --fix . && docker compose exec backend ruff format .
-   docker compose exec backend pytest
+   bash scripts/wt.sh backend ruff check --fix . && bash scripts/wt.sh backend ruff format .
+   bash scripts/wt.sh backend pytest -q --reuse-db
    ```
 4. **Confirm: ALL tests still pass**
 
