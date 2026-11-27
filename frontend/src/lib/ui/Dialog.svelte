@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { tick, type Snippet } from 'svelte';
 	import Icon from './Icon.svelte';
 	import { cx } from './cx';
 
@@ -32,10 +32,42 @@
 	let dialog = $state<HTMLDialogElement>();
 	const uid = $props.id();
 
+	// A text field in the body that should take the typing the moment the dialog opens.
+	const FIELD =
+		'textarea:not(:disabled), select:not(:disabled), ' +
+		'input:not(:disabled):not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file])';
+
+	/**
+	 * The browser focuses the first focusable thing in a dialog, and that is the close button (it
+	 * comes first in the markup). A dialog with a field must open with focus in the field: a Space
+	 * typed into the close button closes the dialog and the letters after it reach the page. A
+	 * dialog without a field keeps the browser's pick, so a stray Enter or Space on a
+	 * confirmation only closes it. The caret goes after any text already there.
+	 */
+	async function focusField() {
+		await tick();
+		if (!dialog?.open) return;
+		const field = dialog.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+			`[data-dialog-body] :is(${FIELD})`
+		);
+		if (!field) return;
+		field.focus();
+		if (field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) {
+			try {
+				field.setSelectionRange(field.value.length, field.value.length);
+			} catch {
+				// Some input types (number, date) have no selection to move.
+			}
+		}
+	}
+
 	// Native <dialog>: focus trap, Esc, inert background and top-layer stacking come from the browser.
 	$effect(() => {
 		if (!dialog) return;
-		if (open && !dialog.open) dialog.showModal();
+		if (open && !dialog.open) {
+			dialog.showModal();
+			void focusField();
+		}
 		if (!open && dialog.open) dialog.close();
 	});
 
@@ -91,7 +123,7 @@
 			</button>
 		</div>
 		{#if children}
-			<div class="overflow-y-auto px-5 py-3 text-sm">{@render children()}</div>
+			<div data-dialog-body class="overflow-y-auto px-5 py-3 text-sm">{@render children()}</div>
 		{/if}
 		{#if actions}
 			<div class="flex flex-wrap justify-end gap-2 px-5 pb-5 pt-4">{@render actions()}</div>
