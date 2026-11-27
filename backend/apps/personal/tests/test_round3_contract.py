@@ -291,6 +291,35 @@ class TestRowFields:
 
         assert _row(client, a)["stage"] == "negotiating"
 
+    def test_two_notes_survive_a_merge_and_an_edit(self, client):
+        a = make()
+        b = make(source="skelbiu")
+        old = timezone.now() - timedelta(days=5)
+        services.apply_mark(a, is_favourite=None, note="Šlapias rūsys", seen=None, now=old)
+        services.apply_mark(b, is_favourite=None, note="Skambinau, apžiūra penktadienį", seen=None)
+        cluster(a, b)
+
+        shown = _row(client, a)["note"]
+        assert shown == "Skambinau, apžiūra penktadienį\n\nŠlapias rūsys"
+        assert client.get(f"/api/listings/{b.pk}").json()["note"] == shown
+
+        # The owner edits what he sees; the write goes to both listings.
+        edited = shown + "\n\nKaina derama."
+        _put_mark(client, b.pk, {"note": edited})
+
+        assert _row(client, a)["note"] == edited
+        assert ListingMark.objects.get(listing=a).note == edited
+        assert "Šlapias rūsys" in ListingMark.objects.get(listing=b).note
+
+    def test_identical_notes_fold_to_one(self, client):
+        a = make()
+        b = make(source="skelbiu")
+        services.apply_mark(a, is_favourite=None, note="Šlapias rūsys", seen=None)
+        services.apply_mark(b, is_favourite=None, note="Šlapias rūsys", seen=None)
+        cluster(a, b)
+
+        assert _row(client, a)["note"] == "Šlapias rūsys"
+
 
 class TestDaysOnMarket:
     def test_active_counts_to_now(self, client):
