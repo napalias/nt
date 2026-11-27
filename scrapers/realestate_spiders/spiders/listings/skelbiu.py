@@ -51,12 +51,15 @@ from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
 from realestate_spiders.spiders.listings.fields import (
     BUILDING_TYPE_MAP,
     ENERGY_CLASS,
-    ares,
     lt_point,
     number,
+    plot_ares,
     whole_number,
     year,
 )
+
+# "83,18 m²", "15,80 a", "209 000 €" on the saved pages: the comma is this site's decimal mark.
+DECIMAL_MARK = ","
 
 # A card's reservation badge (`div.item.reserved-icon`, "Rezervuota": a flat on the saved index
 # page, 2026-11-16). The saved listing pages are trimmed and show none, so the card's is kept
@@ -172,11 +175,13 @@ class SkelbiuSpider(ListingSpider):
             source_id=source_id["id"],
             title=title,
             description=self._description(response),
-            price=number(response.css(".price-container p.price ::text").get()),
+            price=number(
+                response.css(".price-container p.price ::text").get(), decimal_mark=DECIMAL_MARK
+            ),
             property_type=self.target,
             listing_type="sale",
-            area_sqm=number(by_field["area"]),
-            plot_area_ares=ares(by_field["plot"]),
+            area_sqm=number(by_field["area"], decimal_mark=DECIMAL_MARK),
+            plot_area_ares=plot_ares(by_field["plot"], decimal_mark=DECIMAL_MARK),
             rooms=whole_number(by_field["rooms"]),
             year_built=year(by_field["year"]),
             total_floors=whole_number(by_field["floors"]),

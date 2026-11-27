@@ -1,25 +1,8 @@
-"""The text helpers the agency spiders share (numbers, contact-free descriptions)."""
+"""The text helpers the listing spiders share (contact-free descriptions)."""
 
 import unittest
 
-from realestate_spiders.spiders.listings.text import clean_lines, to_number, with_sav
-
-
-class ToNumberTest(unittest.TestCase):
-    def test_reads_prices_areas_and_comma_decimals(self) -> None:
-        self.assertEqual(to_number("74000 €"), 74000)
-        self.assertEqual(to_number("79 000 €"), 79000)  # a space is a thousands separator
-        self.assertEqual(to_number("1 250 000 EUR"), 1250000)
-        self.assertEqual(to_number("21,68 a"), 21.68)
-        self.assertEqual(to_number("231.23 kv. m."), 231.23)
-        self.assertEqual(to_number(5), 5)
-
-    def test_no_number_is_none(self) -> None:
-        for value in (None, "", "Kaina sutartinė", True):
-            self.assertIsNone(to_number(value))
-
-    def test_zero_is_zero_so_callers_can_treat_it_as_no_price(self) -> None:
-        self.assertEqual(to_number("0 €"), 0)
+from realestate_spiders.spiders.listings.text import clean_lines, with_sav
 
 
 class CleanLinesTest(unittest.TestCase):

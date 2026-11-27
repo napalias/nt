@@ -42,12 +42,15 @@ from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
 from realestate_spiders.spiders.listings.fields import (
     BUILDING_TYPE_MAP,
     ENERGY_CLASS,
-    ares,
     lt_point,
     number,
+    plot_ares,
     whole_number,
     year,
 )
+
+# "66,39 m²", "34 500 €" on the saved pages: the comma is this site's decimal mark.
+DECIMAL_MARK = ","
 
 # `/skelbimai/<slug>/ID69851715.html`: the one shape of a listing link.
 LISTING_PATH = re.compile(r"^/skelbimai/[^/]+/ID(?P<id>\d+)\.html$")
@@ -122,11 +125,11 @@ class AlioSpider(ListingSpider):
             title=title,
             description=self._description(response),
             price=response.css('meta[name="og:price"]::attr(content)').get()
-            or number(response.css(".av2-price__main::text").get()),
+            or number(response.css(".av2-price__main::text").get(), decimal_mark=DECIMAL_MARK),
             property_type=self.target,
             listing_type="sale",
-            area_sqm=number(by_field["area"]),
-            plot_area_ares=ares(by_field["plot"]),
+            area_sqm=number(by_field["area"], decimal_mark=DECIMAL_MARK),
+            plot_area_ares=plot_ares(by_field["plot"], decimal_mark=DECIMAL_MARK),
             rooms=whole_number(by_field["rooms"]),
             year_built=year(by_field["year"]),
             total_floors=whole_number(by_field["floors"]),

@@ -25,6 +25,7 @@ from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.alginosnt import AlginosntSpider
 from realestate_spiders.spiders.listings.capital import CapitalSpider
 from realestate_spiders.spiders.listings.domoplius import DomopliusSpider
+from realestate_spiders.spiders.listings.fields import plot_ares
 from realestate_spiders.spiders.listings.meguvosbustas import MeguvosbustasSpider
 from realestate_spiders.spiders.listings.pamario_nt import PamarioNtSpider
 from realestate_spiders.spiders.listings.realu import RealuSpider
@@ -475,7 +476,7 @@ class PlotHelpersTest(unittest.TestCase):
         }
         for text, expected in cases.items():
             with self.subTest(text=text):
-                self.assertEqual(plots.plot_ares(text), expected)
+                self.assertEqual(plot_ares(text), expected)
 
     def test_utilities_are_the_features_that_name_one(self) -> None:
         features = plots.split_features(

@@ -1,4 +1,6 @@
-"""Small text helpers the agency spiders share: numbers and contact-free descriptions.
+"""Small text helpers the listing spiders share: contact-free descriptions.
+
+Numbers and plot sizes are read in `fields`.
 
 CLAUDE.md rule 6: no phone numbers or contact info are stored. `ScrubPipeline` removes phone
 numbers and emails from the text, but it cannot know that a line is an agent's name or a
@@ -11,8 +13,6 @@ from __future__ import annotations
 import re
 
 from apps.listings.scrub import EMAIL_RE, PHONE_RE
-
-NUMBER = re.compile(r"\d[\d\s ]*(?:[.,]\d+)?")
 
 # A line that is a contact label ("El.p.: ...", "Mob.: ...", "tel. Nr. ...") or a web link.
 CONTACT_LINE = re.compile(
@@ -29,25 +29,6 @@ ROLE_LINE = re.compile(
 )
 # Two or three capitalised words, nothing else: what an agent's name looks like on its own line.
 NAME_LINE = re.compile(r"^[A-ZĄČĘĖĮŠŲŪŽ][a-ząčęėįšųūž]+(?:\s+[A-ZĄČĘĖĮŠŲŪŽ][a-ząčęėįšųūž-]+){1,2}$")
-
-
-def to_number(text: object) -> float | None:
-    """First number in `text` as a float: "74 000 €" -> 74000.0, "21,68 a" -> 21.68, else None.
-
-    A space inside a number is a thousands separator ("74 000"); a comma or dot with digits
-    after it is the decimal mark."""
-    if isinstance(text, bool):
-        return None
-    if isinstance(text, (int, float)):
-        return float(text)
-    match = NUMBER.search(str(text or ""))
-    if not match:
-        return None
-    digits = re.sub(r"[\s ]", "", match.group(0)).replace(",", ".")
-    try:
-        return float(digits)
-    except ValueError:
-        return None
 
 
 def clean_lines(lines: list[str]) -> str:

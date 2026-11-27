@@ -1,4 +1,6 @@
-"""What the land-plot targets share: plot size in ares, and the land facts kept in `raw_data`.
+"""What the land-plot targets share: the land facts kept in `raw_data`.
+
+The plot size in ares is read by `fields.plot_ares`, the one reader every listing spider uses.
 
 A plot ad carries no building, so a plot item has no living area, rooms or building fields.
 What decides whether the owner can live there is the land purpose ("namų valda", "žemės ūkio",
@@ -18,29 +20,10 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
-from realestate_spiders.spiders.listings.fields import ares, number
-
 PROPERTY_TYPE = "plot"
 
-# "1 200 m²", "1200 m2", "1200 kv. m": square metres (100 m² = 1 a).
-_SQUARE_METRES = re.compile(r"(?:m²|m2|kv\.?\s*m)", re.IGNORECASE)
 # Stems of the utilities a buyer asks about: power, water, sewer, gas.
 UTILITY_STEMS = ("elektr", "vand", "kanaliz", "nuotek", "duj")
-
-
-def plot_ares(text: object) -> float | None:
-    """A plot size in ares from "17.00 a", "13 a.", "0,25 ha" or "1 200 m²"; None if unreadable."""
-    if isinstance(text, bool):
-        return None
-    if isinstance(text, (int, float)):
-        return float(text)
-    if _SQUARE_METRES.search(str(text or "")):
-        value = number(text)
-        value = value / 100 if value is not None else None
-    else:
-        value = ares(text)
-    # Rounded so "0.1201 ha" is 12.01, not 12.010000000000002.
-    return round(value, 4) if value is not None else None
 
 
 def split_features(text: str) -> list[str]:

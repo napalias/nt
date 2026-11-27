@@ -41,6 +41,7 @@ from realestate_spiders.items import ListingItem
 from realestate_spiders.lt_address import STREET_SUFFIXES
 from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
+from realestate_spiders.spiders.listings.fields import plot_ares
 
 BUILDING_TYPE_MAP = {
     "mūrinis": "brick",
@@ -142,7 +143,7 @@ class DomopliusSpider(ListingSpider):
             property_type=self.target,
             listing_type="sale",
             area_sqm=overview.get("size"),
-            plot_area_ares=overview.get("landSize"),
+            plot_area_ares=plot_ares(overview.get("landSize")),
             rooms=overview.get("rooms"),
             year_built=overview.get("yearBuilt"),
             total_floors=details.get("floors"),
@@ -186,9 +187,9 @@ class DomopliusSpider(ListingSpider):
         price = prop.get("price") or {}
         stats = prop.get("stats") or {}
         # landSizeHa is rounded to two places (4.31 a is "0.04"): only a fallback.
-        size = plots.plot_ares(details.get("landSizeA"))
+        size = plot_ares(details.get("landSizeA"))
         if size is None and details.get("landSizeHa") is not None:
-            size = plots.plot_ares(f"{details['landSizeHa']} ha")
+            size = plot_ares(details["landSizeHa"], default_unit="ha")
 
         address = self._address(prop.get("title") or "", location)
         item = ListingItem(

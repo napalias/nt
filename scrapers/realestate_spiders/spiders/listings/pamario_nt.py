@@ -42,8 +42,11 @@ from realestate_spiders.availability import mark_texts
 from realestate_spiders.items import ListingItem
 from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
-from realestate_spiders.spiders.listings.text import clean_lines, to_number
+from realestate_spiders.spiders.listings.fields import number, plot_ares
+from realestate_spiders.spiders.listings.text import clean_lines
 
+# "Kaina: 83000€ (1693.88 €/m²)" on a saved page: the dot is this site's decimal mark.
+DECIMAL_MARK = "."
 # "Sklypas pardavimui": the heading of a plot page.
 PLOT_KIND = "sklyp"
 # The sold badge over the photos of an object page ("Parduotas"; saved Gargzdai plot page,
@@ -96,7 +99,7 @@ class PamarioNtSpider(ListingSpider):
                 yield IndexLink(response.urljoin(href))
 
     def has_next_page(self, response: Response) -> bool:
-        total = to_number(response.css("span.paieska_filter_blue::text").get())
+        total = number(response.css("span.paieska_filter_blue::text").get())
         cards = len(response.css("a.paieska_nt_inline"))
         more = bool(total and total > cards)
         if more:
@@ -138,13 +141,14 @@ class PamarioNtSpider(ListingSpider):
             source_id=(response.css("span.obj_name_other_color::text").get() or "").strip(),
             title=f"{kind}, {place}" if place else kind,
             description=clean_lines(lines),
-            price=to_number(response.css("span.obj_price b::text").get()) or None,
+            price=number(response.css("span.obj_price b::text").get(), decimal_mark=DECIMAL_MARK)
+            or None,
             property_type=self.target,
             listing_type="sale",
-            area_sqm=to_number(facts.get("Plotas")),
-            plot_area_ares=to_number(facts.get("Sklypo plotas")),
-            rooms=to_number(facts.get("Kambarių skaičius")),
-            year_built=to_number(facts.get("Pastatymo metai")),
+            area_sqm=number(facts.get("Plotas"), decimal_mark=DECIMAL_MARK),
+            plot_area_ares=plot_ares(facts.get("Sklypo plotas"), decimal_mark=DECIMAL_MARK),
+            rooms=number(facts.get("Kambarių skaičius")),
+            year_built=number(facts.get("Pastatymo metai")),
             building_type=BUILDING_TYPE_MAP.get(facts.get("Namo tipas", "").strip().lower(), ""),
             heating_type=facts.get("Šildymas", ""),
             address=", ".join(part for part in (place, municipality) if part),
@@ -158,7 +162,7 @@ class PamarioNtSpider(ListingSpider):
             scraped_at=datetime.now(UTC).isoformat(),
             _status_marks=mark_texts(response.css(STATUS_BADGE)),
         )
-        floors = to_number(facts.get("Aukštų"))
+        floors = number(facts.get("Aukštų"))
         if floors:
             item["total_floors"] = int(floors)
         if not item["source_id"]:
@@ -190,10 +194,11 @@ class PamarioNtSpider(ListingSpider):
             source_id=(response.css("span.obj_name_other_color::text").get() or "").strip(),
             title=f"{kind}, {place}" if place else kind,
             description=clean_lines(lines),
-            price=to_number(response.css("span.obj_price b::text").get()) or None,
+            price=number(response.css("span.obj_price b::text").get(), decimal_mark=DECIMAL_MARK)
+            or None,
             property_type=plots.PROPERTY_TYPE,
             listing_type="sale",
-            plot_area_ares=plots.plot_ares(facts.get("Sklypo plotas")),
+            plot_area_ares=plot_ares(facts.get("Sklypo plotas"), decimal_mark=DECIMAL_MARK),
             address=", ".join(part for part in (place, municipality) if part),
             city=place.split(",")[0].strip(),
             municipality=municipality,

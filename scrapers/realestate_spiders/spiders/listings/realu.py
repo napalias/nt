@@ -52,7 +52,7 @@ from realestate_spiders.lt_address import STREET_SUFFIXES
 from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
 from realestate_spiders.spiders.listings.contact_lines import without_contact_lines
-from realestate_spiders.spiders.listings.fields import lt_point
+from realestate_spiders.spiders.listings.fields import lt_point, number, plot_ares, whole_number
 
 ENDPOINT_PATH = "/index.php?route=product/category/getEstates"
 
@@ -108,18 +108,9 @@ TITLE_SIZE = re.compile(r"^[\d.,\s]+(?:a|ar\w*|ha)\b\s*", re.IGNORECASE)
 STATUS_BADGE = ".estate-swiper .reserved-sticker"
 ESTATE_ID = re.compile(r"realu(\d+)/?$")
 ENERGY_CLASS = re.compile(r"^[A-G]\+{0,2}$")
-NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
-
-
-def to_number(text: str | None) -> float | None:
-    """First number in `text` ("66.00 m", "160,39") as a float, else None."""
-    match = NUMBER.search((text or "").replace("\xa0", " "))
-    return float(match.group().replace(",", ".")) if match else None
-
-
-def to_int(text: str | None) -> int | None:
-    value = to_number(text)
-    return int(value) if value is not None else None
+# "12.00 a", "66.00 m²", "1 007.48 €/m²", "1 250.00 €/a" on the saved pages: a space between
+# thousands and a dot before the decimals, so ten hectares is "1 000.00 a".
+DECIMAL_MARK = "."
 
 
 def digits(text: str | None) -> str | None:
@@ -244,7 +235,7 @@ class RealuSpider(ListingSpider):
             yield from self._parse_plot(response, title, id_match.group(1), meta, info)
             return
 
-        plot = self._plot_ares(meta.get("Sklypo plotas"))
+        plot = plot_ares(meta.get("Sklypo plotas"), decimal_mark=DECIMAL_MARK)
         item = ListingItem(
             url=response.url.split("?")[0],
             source=self.name,
@@ -254,11 +245,11 @@ class RealuSpider(ListingSpider):
             price=digits(response.css("h1.title .price::text").get()),
             property_type=self.target,
             listing_type="sale",
-            area_sqm=to_number(meta.get("Plotas")),
+            area_sqm=number(meta.get("Plotas"), decimal_mark=DECIMAL_MARK),
             plot_area_ares=plot,
-            rooms=to_int(meta.get("Kambariai")),
+            rooms=whole_number(meta.get("Kambariai")),
             year_built=info.get("Statybos metai") or None,
-            total_floors=to_int(meta.get("Aukštai")),
+            total_floors=whole_number(meta.get("Aukštai")),
             building_type=BUILDING_TYPE_MAP.get(info.get("Namo tipas", "").lower(), ""),
             heating_type=info.get("Šildymas", ""),
             address=self._address(title, response),
@@ -300,7 +291,9 @@ class RealuSpider(ListingSpider):
             price=digits(response.css("h1.title .price::text").get()),
             property_type=plots.PROPERTY_TYPE,
             listing_type="sale",
-            plot_area_ares=plots.plot_ares(meta.get("Sklypo plotas") or meta.get("Plotas")),
+            plot_area_ares=plot_ares(
+                meta.get("Sklypo plotas") or meta.get("Plotas"), decimal_mark=DECIMAL_MARK
+            ),
             address=address,
             photo_urls=self._photos(response, estate_id),
             raw_data={
@@ -334,19 +327,6 @@ class RealuSpider(ListingSpider):
         if self._area_name and "sav." not in place:
             place = ", ".join(part for part in (place, self._area_name) if part)
         return place
-
-    @staticmethod
-    def _plot_ares(text: str | None) -> float | None:
-        """Plot size in ares from "15.00 a", "0.15 ha" or "1500 m2"; None when unreadable."""
-        value = to_number(text)
-        if value is None:
-            return None
-        unit = clean(text).lower().split(" ", 1)[-1] if " " in clean(text) else "a"
-        if unit.startswith("ha"):
-            return value * 100
-        if unit.startswith("m"):
-            return value / 100
-        return value
 
     @staticmethod
     def _description(response: Response) -> str:

@@ -49,7 +49,7 @@ from realestate_spiders.lt_address import STREET_SUFFIXES
 from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
 from realestate_spiders.spiders.listings.contact_lines import without_contact_lines
-from realestate_spiders.spiders.listings.fields import lt_point
+from realestate_spiders.spiders.listings.fields import lt_point, number, plot_ares, whole_number
 
 # Substring of the building-type text -> Listing building type.
 BUILDING_TYPES = (
@@ -62,7 +62,9 @@ BUILDING_TYPES = (
 )
 SOURCE_ID = re.compile(r"-p(\d+)$")
 GALLERY = re.compile(r"\bgallery\s*=\s*(\[.*?\])\s*;", re.DOTALL)
-NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+# "Kaina: 129,000 €", "(1,061.20 € / m²)", "12.23 a", "127.22 m²" on the saved pages: a comma
+# between thousands and a dot before the decimals, so ten hectares is "1,000 a".
+DECIMAL_MARK = "."
 ENERGY_CLASS = re.compile(r"^[A-G]\+{0,2}$")
 # A house sale page: ".../lt/parduodamas-namas-<slug>-p<id>".
 HOUSE_PATH = "/lt/parduodamas-namas-"
@@ -75,16 +77,6 @@ PLOT_KIND = "sklyp"
 CARD_STATUS = ".realty-label.active"
 # The page's map script: `var point = {lat: 55.8885, lng: 21.2405};`.
 MAP_POINT = re.compile(r"\bvar\s+point\s*=\s*\{\s*lat:\s*(?P<lat>[\d.]+),\s*lng:\s*(?P<lng>[\d.]+)")
-
-
-def to_number(text: str | None) -> float | None:
-    match = NUMBER.search((text or "").replace("\xa0", " "))
-    return float(match.group().replace(",", ".")) if match else None
-
-
-def to_int(text: str | None) -> int | None:
-    value = to_number(text)
-    return int(value) if value is not None else None
 
 
 def digits(text: str | None) -> str | None:
@@ -168,9 +160,9 @@ class CapitalSpider(ListingSpider):
             price=digits(response.css(".realty-price-info strong::text").get()),
             property_type=self.target,
             listing_type="sale",
-            area_sqm=to_number(summary.get("Plotas")),
-            rooms=to_int(summary.get("Kambariai")),
-            total_floors=to_int(summary.get("Aukštai")),
+            area_sqm=number(summary.get("Plotas"), decimal_mark=DECIMAL_MARK),
+            rooms=whole_number(summary.get("Kambariai")),
+            total_floors=whole_number(summary.get("Aukštai")),
             year_built=facts.get("Statybos metai") or None,
             building_type=next((v for k, v in BUILDING_TYPES if k in building_text), ""),
             heating_type=summary.get("Šildymas", ""),
@@ -213,7 +205,9 @@ class CapitalSpider(ListingSpider):
             price=digits(response.css(".realty-price-info strong::text").get()),
             property_type=plots.PROPERTY_TYPE,
             listing_type="sale",
-            plot_area_ares=plots.plot_ares(summary.get("Plotas") or facts.get("Plotas")),
+            plot_area_ares=plot_ares(
+                summary.get("Plotas") or facts.get("Plotas"), decimal_mark=DECIMAL_MARK
+            ),
             address=address,
             photo_urls=self._photos(response),
             raw_data={

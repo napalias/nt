@@ -26,7 +26,7 @@ Usage:
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 
 from scrapy.http import Response
@@ -35,7 +35,8 @@ from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 from realestate_spiders.items import ListingItem
 from realestate_spiders.lt_address import nominative_variants
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
-from realestate_spiders.spiders.listings.text import clean_lines, to_number
+from realestate_spiders.spiders.listings.fields import GROUP_SPACE, number, plot_ares
+from realestate_spiders.spiders.listings.text import clean_lines
 
 CAP = "A-ZĄČĘĖĮŠŲŪŽ"
 LOW = "a-ząčęėįšųūž"
@@ -56,10 +57,14 @@ STREET_PLACE = re.compile(
     rf",?\s+(?P<place>[{CAP}][{LOW}]+(?:iuose|uose|oje|ėje|yje|ose|yse))\b"
 )
 LOCATIVE = re.compile(rf"\b(?P<place>[{CAP}][{LOW}]+(?:iuose|uose|oje|ėje|yje|ose|yse))\b")
-AREA = re.compile(r"(?:namo\s+|bendras\s+)?plotas\D{0,12}(\d+(?:[.,]\d+)?)\s*(?:kv|m2|m²)", re.I)
-AREA_ANY = re.compile(r"(\d+(?:[.,]\d+)?)\s*kv\.?\s*m", re.IGNORECASE)
+# A number as a poster types it: "1 500" (a thousands space), "231.23", "8,71", "120".
+NUM = rf"\d{{1,3}}(?:{GROUP_SPACE}\d{{3}})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?"
+AREA = re.compile(rf"(?:namo\s+|bendras\s+)?plotas\D{{0,12}}({NUM})\s*(?:kv|m2|m²)", re.I)
+AREA_ANY = re.compile(rf"({NUM})\s*kv\.?\s*m", re.IGNORECASE)
+# The size with its unit ("8.71 a", "0,15 ha"), so `plot_ares` converts hectares.
 PLOT = re.compile(
-    r"sklyp\w*[^\d\n]{0,40}(\d+(?:[.,]\d+)?)\s*a\b|(\d+(?:[.,]\d+)?)\s*a\.?\s+(?:\w+\s+){0,3}sklyp",
+    rf"sklyp\w*[^\d\n]{{0,40}}((?:{NUM})\s*(?:ha|a)\b)"
+    rf"|((?:{NUM})\s*(?:ha|a))\.?\s+(?:\w+\s+){{0,3}}sklyp",
     re.IGNORECASE,
 )
 YEAR = re.compile(r"statybos\s+metai\D{0,6}((?:19|20)\d\d)", re.IGNORECASE)
@@ -140,11 +145,11 @@ class KretingosskelbimaiSpider(ListingSpider):
             source_id=self._source_id(response.url),
             title=title,
             description=description,
-            price=to_number(price_text) or None,
+            price=number(price_text) or None,
             property_type=self.target,
             listing_type="sale",
             area_sqm=self._first_number(text, AREA, AREA_ANY),
-            plot_area_ares=self._first_number(text, PLOT),
+            plot_area_ares=self._first_number(text, PLOT, read=plot_ares),
             rooms=self._first_number(text, ROOMS),
             year_built=self._first_number(text, YEAR),
             address=", ".join(part for part in (street, place) if part),
@@ -175,11 +180,15 @@ class KretingosskelbimaiSpider(ListingSpider):
         return "", tag
 
     @staticmethod
-    def _first_number(text: str, *patterns: re.Pattern[str]) -> float | None:
+    def _first_number(
+        text: str, *patterns: re.Pattern[str], read: Callable[[str], float | None] = number
+    ) -> float | None:
+        """`read` of the first pattern's match. Posters type either decimal mark, so a
+        "1,500"-style value is None (see `fields`) rather than a guess."""
         for pattern in patterns:
             match = pattern.search(text)
             if match:
-                return to_number(next(g for g in match.groups() if g))
+                return read(next(g for g in match.groups() if g))
         return None
 
     @staticmethod

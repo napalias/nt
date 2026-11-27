@@ -34,6 +34,7 @@ from scrapy.http import HtmlResponse
 
 from realestate_spiders.browser_session import BrowserSessionSpider
 from realestate_spiders.items import ListingItem
+from realestate_spiders.spiders.listings.fields import plot_ares
 
 PROPERTY_TYPE_MAP: dict[str, str] = {
     "namai": "house",
@@ -267,7 +268,9 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
             area_sqm=self._get_field(
                 info_table, ["plotas", "bendras plotas", "buto plotas", "namo plotas"]
             ),
-            plot_area_ares=self._get_field(info_table, ["sklypo plotas", "sklypas"]),
+            # No aruodas page is saved, so its decimal mark is not known: a "1,500"-style
+            # size is None rather than a guess (see `fields`).
+            plot_area_ares=plot_ares(self._get_field(info_table, ["sklypo plotas", "sklypas"])),
             rooms=self._get_field(info_table, ["kambarių sk.", "kambariai", "rooms"]),
             floor=floor_val,
             total_floors=total_floors_val,

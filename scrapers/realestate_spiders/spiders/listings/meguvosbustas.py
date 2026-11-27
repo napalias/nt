@@ -36,8 +36,11 @@ from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 from realestate_spiders.items import ListingItem
 from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
-from realestate_spiders.spiders.listings.text import clean_lines, to_number, with_sav
+from realestate_spiders.spiders.listings.fields import number, plot_ares
+from realestate_spiders.spiders.listings.text import clean_lines, with_sav
 
+# "8,19 a", "21,68 a" on the saved pages: the comma is this site's decimal mark.
+DECIMAL_MARK = ","
 HOUSE_PREFIX = "/parduodami-namai/"
 PLOT_PREFIX = "/sklypai/"
 BUILDING_TYPE_MAP = {
@@ -106,7 +109,9 @@ class MeguvosbustasSpider(ListingSpider):
         street = " ".join(
             response.css("div.specsBorder div.location div.street::text").getall()
         ).strip()
-        price = to_number(response.css("div.specsBorder div.price::text").get())
+        price = number(
+            response.css("div.specsBorder div.price::text").get(), decimal_mark=DECIMAL_MARK
+        )
         title = TITLE_SUFFIX.sub("", (response.css("title::text").get() or "").strip())
         if not title:
             self.logger.warning("No listing on %s", response.url)
@@ -132,10 +137,10 @@ class MeguvosbustasSpider(ListingSpider):
             price=price if price else None,
             property_type=self.target,
             listing_type="sale",
-            area_sqm=to_number(facts.get("Pastato plotas")),
-            plot_area_ares=to_number(facts.get("Sklypo plotas")),
-            rooms=to_number(facts.get("Kambarių sk.")),
-            year_built=to_number(facts.get("Statybos metai")),
+            area_sqm=number(facts.get("Pastato plotas"), decimal_mark=DECIMAL_MARK),
+            plot_area_ares=plot_ares(facts.get("Sklypo plotas"), decimal_mark=DECIMAL_MARK),
+            rooms=number(facts.get("Kambarių sk.")),
+            year_built=number(facts.get("Statybos metai")),
             building_type=BUILDING_TYPE_MAP.get(facts.get("Namo tipas", "").strip().lower(), ""),
             heating_type=facts.get("Šildymas", ""),
             address=self._address(city, street),
@@ -147,7 +152,7 @@ class MeguvosbustasSpider(ListingSpider):
             raw_data={"facts": facts, "region": city},
             scraped_at=datetime.now(UTC).isoformat(),
         )
-        floors = to_number(facts.get("Aukštai"))
+        floors = number(facts.get("Aukštai"))
         if floors:
             item["total_floors"] = int(floors)
         yield item
@@ -174,7 +179,7 @@ class MeguvosbustasSpider(ListingSpider):
             price=price if price else None,
             property_type=plots.PROPERTY_TYPE,
             listing_type="sale",
-            plot_area_ares=plots.plot_ares(facts.get("Sklypo plotas")),
+            plot_area_ares=plot_ares(facts.get("Sklypo plotas"), decimal_mark=DECIMAL_MARK),
             address=self._address(city, street),
             city=self._city(city, street),
             photo_urls=[

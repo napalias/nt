@@ -32,7 +32,8 @@ from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 from realestate_spiders.items import ListingItem
 from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
-from realestate_spiders.spiders.listings.text import clean_lines, to_number, with_sav
+from realestate_spiders.spiders.listings.fields import number, plot_ares
+from realestate_spiders.spiders.listings.text import clean_lines, with_sav
 
 BUILDING_TYPE_MAP = {
     "mūrinis": "brick",
@@ -45,6 +46,8 @@ BUILDING_TYPE_MAP = {
 CARD_TARGET = re.compile(r"location='(https?://[^']+/nekilnojamas-turtas/skelbimas/\d+)'")
 IMAGES = re.compile(r"const\s+images\s*=\s*\[(.*?)\]", re.DOTALL)
 PAGE_PARAM = re.compile(r"[?&]page=(\d+)")
+# "106.00 kv.m" on the index, "79 000 €" on a page: the dot is this site's decimal mark.
+DECIMAL_MARK = "."
 
 
 class AlginosntSpider(ListingSpider):
@@ -99,13 +102,13 @@ class AlginosntSpider(ListingSpider):
             source_id=facts["Skelbimo ID"],
             title=", ".join(part for part in (kind, street, city) if part) or "Namas",
             description=clean_lines(description.split("\n")),
-            price=to_number(facts.get("Kaina")) or None,
+            price=number(facts.get("Kaina"), decimal_mark=DECIMAL_MARK) or None,
             property_type=self.target,
             listing_type="sale",
-            area_sqm=to_number(facts.get("Plotas")),
-            plot_area_ares=to_number(facts.get("Sklypo plotas")),
-            rooms=to_number(facts.get("Kambarių sk.")),
-            year_built=to_number(facts.get("Pastatymo metai")),
+            area_sqm=number(facts.get("Plotas"), decimal_mark=DECIMAL_MARK),
+            plot_area_ares=plot_ares(facts.get("Sklypo plotas"), decimal_mark=DECIMAL_MARK),
+            rooms=number(facts.get("Kambarių sk.")),
+            year_built=number(facts.get("Pastatymo metai")),
             building_type=BUILDING_TYPE_MAP.get(facts.get("Pastato tipas", "").lower(), ""),
             heating_type=facts.get("Šildymas", ""),
             address=", ".join(part for part in (street, city, with_sav(municipality)) if part),
@@ -138,10 +141,10 @@ class AlginosntSpider(ListingSpider):
             source_id=facts["Skelbimo ID"],
             title=", ".join(part for part in ("Sklypas", street, city) if part),
             description=description,
-            price=to_number(facts.get("Kaina")) or None,
+            price=number(facts.get("Kaina"), decimal_mark=DECIMAL_MARK) or None,
             property_type=plots.PROPERTY_TYPE,
             listing_type="sale",
-            plot_area_ares=plots.plot_ares(facts.get("Sklypo plotas")),
+            plot_area_ares=plot_ares(facts.get("Sklypo plotas"), decimal_mark=DECIMAL_MARK),
             address=", ".join(part for part in (street, city, municipality) if part),
             city=city,
             municipality=municipality,
