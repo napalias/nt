@@ -1,4 +1,6 @@
+import gzip
 import logging
+import os
 import re
 import subprocess
 import time
@@ -19,7 +21,7 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 from apps.classifier import ingest, judge
-from apps.listings import health
+from apps.listings import channels, health
 from apps.listings.blocks import TITLE_RE, classify_response
 from apps.listings.models import Listing, ScrapeRun, SourceState
 from apps.listings.scrape_runs import RUN_ID_SETTING, clip_start_url
@@ -420,72 +422,140 @@ def notify_scrape_problems() -> dict:
     return send_problem_notifications()
 
 
+# --- Nightly database backup -----------------------------------------------------------------
+
+# How many nightly files the rotation keeps (unchanged here; the policy is IMPROVEMENTS_LOG D10).
+BACKUP_KEEP = 7
+BACKUP_TIMEOUT_S = 30 * 60
+# pg_dump writes this comment after the last object of a plain-SQL dump. Since 17.6 an
+# `\unrestrict` line follows it, so it is looked for in the tail, not as the last line.
+DUMP_COMPLETE_MARKER = b"-- PostgreSQL database dump complete"
+_DUMP_TAIL_BYTES = 4096
+_REASON_CHARS = 500
+
+
+class BackupError(Exception):
+    """A nightly dump that must not be kept. The message is the reason the owner is told."""
+
+
+def _pg_dump_args(db: dict, outfile: Path) -> list[str]:
+    """pg_dump writes gzip-compressed plain SQL itself, so its own exit status decides (no
+    shell pipeline). Values go in as `--opt=value`, so none can be read as another option;
+    the password stays in the environment."""
+    return [
+        "pg_dump",
+        f"--host={db.get('HOST') or 'localhost'}",
+        f"--port={db.get('PORT') or 5432}",
+        f"--username={db['USER']}",
+        f"--dbname={db['NAME']}",
+        "--no-owner",
+        "--no-acl",
+        "--compress=gzip:6",
+        f"--file={outfile}",
+    ]
+
+
+def _verify_dump(path: Path) -> None:
+    """Raise BackupError unless `path` is a whole gzip stream of a finished plain-SQL dump.
+    Decompresses once, in chunks, keeping only the tail (the disk may be nearly full)."""
+    if not path.is_file() or path.stat().st_size == 0:
+        raise BackupError("pg_dump left no output file")
+    tail = b""
+    try:
+        with gzip.open(path, "rb") as stream:
+            while chunk := stream.read(1024 * 1024):
+                tail = (tail + chunk)[-_DUMP_TAIL_BYTES:]
+    except (OSError, EOFError) as exc:
+        raise BackupError(f"damaged gzip output: {exc}") from exc
+    if not tail:
+        raise BackupError("pg_dump wrote an empty dump")
+    if DUMP_COMPLETE_MARKER not in tail:
+        raise BackupError("the dump has no completion marker (truncated)")
+
+
+def _rotate_backups() -> None:
+    """Keep the newest BACKUP_KEEP nightly files. Runs only after a verified new dump."""
+    backups = sorted(BACKUP_DIR.glob("realestate_*.sql.gz"))
+    for old_backup in backups[:-BACKUP_KEEP]:
+        old_backup.unlink()
+        logger.info("Removed old backup: %s", old_backup.name)
+
+
+def _notify_backup_failed(reason: str) -> None:
+    """Tell the owner. A delivery that fails or raises is logged; it never hides the error."""
+    subject = "[NT] Nepavyko naktinė duomenų bazės atsarginė kopija"
+    text = (
+        f"Šiąnakt duomenų bazės atsarginė kopija nepadaryta: {reason}\n\n"
+        "Ankstesnės kopijos aplanke backend/backups/ nepaliestos. Patikrinkite laisvą vietą "
+        "diske (pnpm disk) ir padarykite kopiją ranka (pnpm backup)."
+    )
+    try:
+        results = channels.send(subject, text)
+    except Exception:
+        logger.exception("Could not send the backup failure notice")
+        return
+    if "sent" not in results.values():
+        logger.error("No channel delivered the backup failure notice: %s", results)
+
+
 @shared_task
 def nightly_db_backup() -> dict:
-    """Dump the PostgreSQL database to a timestamped file in /app/backups/.
+    """Dump the database to BACKUP_DIR/realestate_<timestamp>.sql.gz: gzip-compressed plain
+    SQL, the format `pnpm restore-check` reads.
 
-    Uses pg_dump with the DATABASE_URL from Django settings.
-    Keeps the last 7 backups and removes older ones.
+    Fails closed. The dump is written under a temporary name and takes its final name only
+    once pg_dump exited 0 and the file is a whole gzip stream ending in pg_dump's completion
+    marker; only then does the rotation run. Any failure removes the temporary file, leaves
+    every existing backup in place, tells the owner and returns status "error".
     """
-    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-
-    db_settings = settings.DATABASES["default"]
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     filename = f"realestate_{timestamp}.sql.gz"
     filepath = BACKUP_DIR / filename
-
-    env = {
-        "PGPASSWORD": db_settings.get("PASSWORD", ""),
-    }
-
-    cmd = (
-        f"pg_dump"
-        f" -h {db_settings['HOST']}"
-        f" -p {db_settings.get('PORT', '5432')}"
-        f" -U {db_settings['USER']}"
-        f" -d {db_settings['NAME']}"
-        f" --no-owner --no-acl"
-        f" | gzip > {filepath}"
-    )
+    # Matched neither by the rotation glob (realestate_*.sql.gz) nor by restore-check's.
+    partial = BACKUP_DIR / f"{filename}.partial"
+    db = settings.DATABASES["default"]
+    env = {**os.environ, "PGPASSWORD": db.get("PASSWORD") or ""}
 
     logger.info("Starting database backup to %s", filepath)
-
     try:
-        result = subprocess.run(
-            cmd,
-            shell=True,
-            capture_output=True,
-            text=True,
-            timeout=1800,
-            env={**subprocess.os.environ, **env},
-        )
-
+        BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+        try:
+            result = subprocess.run(
+                _pg_dump_args(db, partial),
+                capture_output=True,
+                text=True,
+                timeout=BACKUP_TIMEOUT_S,
+                env=env,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise BackupError(f"pg_dump timed out after {BACKUP_TIMEOUT_S // 60} min") from exc
         if result.returncode != 0:
-            logger.error("Database backup failed: %s", result.stderr[-500:])
-            return {"status": "error", "message": result.stderr[-500:]}
-
-        size_mb = round(filepath.stat().st_size / (1024 * 1024), 2)
-        logger.info(
-            "Database backup completed: %s (%.2f MB). Practise a restore with: "
-            "pnpm restore-check backend/backups/%s",
-            filename,
-            size_mb,
-            filename,
-        )
-
-        # Rotate: keep last 7 backups
-        backups = sorted(BACKUP_DIR.glob("realestate_*.sql.gz"))
-        for old_backup in backups[:-7]:
-            old_backup.unlink()
-            logger.info("Removed old backup: %s", old_backup.name)
-
-        return {"status": "ok", "file": filename, "size_mb": size_mb}
-    except subprocess.TimeoutExpired:
-        logger.error("Database backup timed out after 30 minutes")
-        return {"status": "error", "message": "Backup timed out"}
+            stderr = (result.stderr or "").strip()[-_REASON_CHARS:]
+            raise BackupError(f"pg_dump exited {result.returncode}: {stderr or 'no message'}")
+        _verify_dump(partial)
+        partial.replace(filepath)
     except Exception as exc:
-        logger.exception("Database backup failed with unexpected error")
-        return {"status": "error", "message": str(exc)}
+        reason = str(exc) if isinstance(exc, BackupError) else f"{type(exc).__name__}: {exc}"
+        logger.error(
+            "Database backup failed: %s", reason, exc_info=not isinstance(exc, BackupError)
+        )
+        try:
+            partial.unlink(missing_ok=True)  # this run's own unfinished output, never a backup
+        except OSError:
+            logger.exception("Could not remove the unfinished dump %s", partial)
+        _notify_backup_failed(reason)
+        return {"status": "error", "message": reason}
+
+    size_mb = round(filepath.stat().st_size / (1024 * 1024), 2)
+    logger.info(
+        "Database backup completed: %s (%.2f MB). Practise a restore with: "
+        "pnpm restore-check backend/backups/%s",
+        filename,
+        size_mb,
+        filename,
+    )
+    _rotate_backups()
+    return {"status": "ok", "file": filename, "size_mb": size_mb}
 
 
 # --- Validity checker ---------------------------------------------------------------------
