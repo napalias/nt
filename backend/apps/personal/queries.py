@@ -36,7 +36,7 @@ from django.db.models.functions import Cast
 from apps.classifier.models import ListingCluster
 from apps.listings.models import Listing
 from apps.listings.textnorm import fold
-from apps.personal.models import DislikedLocation, UserSettings
+from apps.personal.models import DislikedLocation, ListingMark, UserSettings
 
 # --- Keywords -------------------------------------------------------------------------------
 
@@ -277,3 +277,42 @@ def sources_for(listings: Iterable[Listing]) -> dict[int, list[Listing]]:
                 members.setdefault(member.pk, member)
         result[listing.pk] = sorted(members.values(), key=_source_order(listing.pk))
     return result
+
+
+# --- What the owner has dismissed ---------------------------------------------------------------
+
+
+def property_mark_q(*conditions: Q, **mark_filter) -> Q:
+    """A mark matching the conditions on the listing or on any listing clustered with it:
+    the feed's meaning of "the property's mark" (a mark is the property's, whichever portal's
+    copy the owner clicked on).
+
+    Same shape as `_property_mark_q` in apps/personal/feed.py, kept here so the digest, the
+    alerts and similar ads need not import the feed; the two can be folded into one later."""
+    own = ListingMark.objects.filter(*conditions, listing_id=OuterRef("pk"), **mark_filter)
+    siblings = ListingMark.objects.filter(
+        *conditions, listing__clusters__listings=OuterRef("pk"), **mark_filter
+    )
+    return Q(Exists(own)) | Q(Exists(siblings))
+
+
+def not_dismissed(qs: QuerySet[Listing], *, home_limit: bool = True) -> QuerySet[Listing]:
+    """Listings of properties the owner has not dismissed: the one rule that decides what the
+    messages (daily digest, instant alerts) and "similar ads" leave out, the way the list does
+    by default. Dismissed means:
+
+    - set aside with "Slėpti" (`hidden_at` on any listing of the property), or
+    - rejected (stage "Atmesta" on any listing of the property), or
+    - with `home_limit`, farther from the home point than `UserSettings.max_home_distance_m`
+      (no home point or no limit set: ignored, as in the feed).
+
+    Disliked areas are not part of this: `visible()` and a saved filter's `hide_disliked`
+    decide those. To let dismissed properties through again, change only this function."""
+    qs = qs.filter(
+        ~property_mark_q(hidden_at__isnull=False),
+        ~property_mark_q(stage=ListingMark.Stage.REJECTED),
+    )
+    if home_limit:
+        row = UserSettings.load()
+        qs = within_home_distance(qs, row.max_home_distance_m, home=row.home_location)
+    return qs
