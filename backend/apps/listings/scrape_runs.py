@@ -26,6 +26,10 @@ from apps.listings.scrub import scrub_text
 # Scrapy setting carrying the ScrapeRun id from run_spider (apps/listings/tasks.py) to the
 # crawl's ScrapeRunRecorder, which fills in that row instead of making its own.
 RUN_ID_SETTING = "NT_SCRAPE_RUN_ID"
+# The finish reason of a failed row whose crawl died with its worker and never closed the row
+# (tasks.close_dead_runs; the scrapers' ScrapeRunRecorder stale sweep writes the same literal).
+# Such a crawl did not finish: it is not the day's scan (tasks.catch_up_missed_scans).
+INTERRUPTED_REASON = "interrupted"
 
 # A run that saved items but dropped more than this share of what it found is partial.
 MAX_DROPPED_SHARE = 0.3
