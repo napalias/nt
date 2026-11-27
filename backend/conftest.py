@@ -27,6 +27,15 @@ def no_live_jev(monkeypatch, settings):
 
 
 @pytest.fixture(autouse=True)
+def no_live_anthropic(settings):
+    """Tests never reach Anthropic: the containers' .env carries a real ANTHROPIC_API_KEY, and
+    the evaluation, description cleanup, dedup judge and planning extraction all read it from
+    settings. Only scripts/wt.sh blanked it before. A test of that path sets a fake key itself
+    and mocks the client."""
+    settings.ANTHROPIC_API_KEY = ""
+
+
+@pytest.fixture(autouse=True)
 def houses_only_scans(settings):
     """Scan tests start from one target per source (houses), whatever the code default or the
     containers' env says, so a test counts one crawl per source. A test of plot scans sets
