@@ -911,8 +911,8 @@ for you: `PUBLIC_API_URL` is set in `docker-compose.yml` and `prod.yml` and read
 |---|---|---|---|
 | P1 | The 3 second minimum between requests was not a minimum. Scrapy's default spreads each wait over half to one and a half times the delay: 1.5 s on a 3 s source, 5 s on pamario-nt, whose robots.txt asks for 10. | yes: a test failed first (`True is not False`) | merged (my own two-line fix: `RANDOMIZE_DOWNLOAD_DELAY = False`, pinned by the test) |
 | P2 | `infostatyba` sets `ROBOTSTXT_OBEY: False` and runs every day. Round 1 removed the same override from aruodas. | yes | yours, D16 |
-| P3 | Descriptions keep the broker's name, licence number, web address and "call me" lines; only phones and e-mails are scrubbed (your rule 6). Confirmed for skelbiu and alio. | reviewer confirmed | planned |
-| P4 | Plot sizes are parsed by four different number rules. Plots of 10 ha or more are stored a thousand times too small on capital and realu; "x ha" on a house ad a hundred times too small. | the parser behaviour is confirmed by the reviewer; a real ad with it is not | planned, test first |
+| P3 | Descriptions keep the broker's name, licence number, web address and "call me" lines; only phones and e-mails are scrubbed (your rule 6). Confirmed for skelbiu and alio; the builder found the same gap in realu, domoplius, capital and aruodas. | yes, in the code | built and tested (7 tests failed on the old code), **held on a branch**: yours, D20 |
+| P4 | Plot sizes are parsed by four different number rules. Plots of 10 ha or more are stored a thousand times too small on capital and realu; "x ha" on a house ad a hundred times too small. | yes, in the code; 8 new tests failed on the old code. One part of the claim was wrong: realu's plot pages were read correctly, its house pages were not; "x ha" on a house ad was wrong on alginosnt, pamario-nt and meguvosbustas. No saved page shows a plot of 1000 a or more, so those strings are each site's own number format applied to a bigger value | merged (Opus): one reader, `fields.number` and `fields.plot_ares`, for all 11 listing spiders; "1,000" is read by each site's decimal mark, taken from its saved pages, and is `None` where no page settles it (kretingosskelbimai, aruodas) |
 | P5 | Both government spiders (`infostatyba`, `tpdris`) are scheduled but were never checked against the sites: no saved page, no test, guessed selectors, and a key match that can merge different permits into one row. | plausible | yours, D16 |
 | P6 | pamario-nt: when the category redirects to its single object the walk never ends, so removed-ad detection can never run for it. | reviewer confirmed | planned |
 | P7 | A broken page after page 1, or a pager selector that stops matching, counts as the natural end, so a cut walk is marked complete and removed-ad detection trusts it. | plausible | planned |
@@ -940,7 +940,7 @@ items are yours to judge: 28 GB of images (6 GB unused) and 13 GB of build cache
 | R4-U1, R4-U2 | The page defects and rule breaches above, split by page group, with the design skill, then looked at by a model that did not build them | Sonnet, checked by Opus | planned, needs power |
 | R4-S1 | Origin check on the API's write routes and a real `ALLOWED_HOSTS`: S3, S4 | Opus | planned, needs power (the phone-gateway tests) |
 | R4-I1 | Scan bookkeeping: I1, I2 and the cause of V1. A crawl that never finished is not the day's scan; a row left running past the source's time limit is closed as interrupted at every catch-up check; catch-up and health are judged per target, the worst target stands for the source and `last_error` names it. No schema or API change. 30 new tests, the expected ones failed first | Opus | merged (4f3c6d7) after you plugged in; I read the whole diff. Suites on `main` after it: backend 3192 passed, 2 skipped |
-| R4-P2 | Scraper data: one number parser for plot sizes, broker lines scrubbed, pamario-nt's endless walk: P3, P4, P6, P7 | Opus for the parser, Sonnet for the rest | planned |
+| R4-P2 | Scraper data: P4 (one number and plot-size reader) and P3 (broker signatures cut from descriptions). 36 new or rewritten scraper tests | Opus | P4 merged (7f9bc8c, 948157f); scrapers 707 pass on `main`. P3 is built and green on branch `worktree-agent-a2a01b4d7602c4afb` (8c00b99, 7b56682) and **not merged**: D20. A real broker's name, phone and e-mail in one saved test page are replaced by placeholders on `main` (25e110b); they remain in git history. P6 and P7 not started |
 | R4-C1 | Frontend input safety: note dialog focus, viewing dates, unsaved-edit guard, Veikla refresh errors: C1, C3, C4, C5 | Sonnet, each with a browser test | planned, needs power |
 
 **Final state of `main` (c3e7b87, all six fix sets merged):** backend 3162 passed, 2 skipped
@@ -986,6 +986,20 @@ its own worktree; I read every diff and rerun the suites on `main` before and af
   errors ignored (drop `-v ON_ERROR_STOP=1`; the two rejected lines are harmless).
 - **D18. The older session browser** (`docker compose --profile session`). It has no
   password. `pnpm session` no longer uses it. I would retire it.
+- **D20. How to roll out the broker-signature scrubbing.** The fix is built: descriptions
+  from skelbiu, alio, realu, domoplius, capital and aruodas lose the broker's name, licence
+  number, web address and "call me" lines before they are stored (your rule 6). I did not
+  merge it, because of what the first scan after it would do to what is already stored: every
+  ad whose old description holds a signature would be seen as changed. The store would write
+  a "description changed" row into the change log for each (rows that are never deleted, and
+  that read as the seller's doing), clear the AI-cleaned text, and send those ads through
+  the paid cleanup again. Three ways: (a) accept that once; (b) first teach the store that a
+  description which differs only by lines this filter cuts is not a seller's change, then
+  merge (my pick: it needs the filter moved where both the backend and the scrapers can use
+  it); (c) a one-time command that scrubs the stored descriptions quietly, which you run
+  before `pnpm restart`. Until you choose, signatures keep being stored as before. The plot
+  size fix has the same effect on a much smaller scale: an ad whose stored size was wrong
+  gets one honest-looking "plot size changed" row at its next scan.
 - **D19. What a visit is.** Today a new visit starts 30 minutes after the last one began, and
   ads you had not looked at then stop being "Nauji". The alternative: an ad stays new until
   it has been on your screen. I would take the alternative; it is what triage already assumes.
@@ -1033,6 +1047,16 @@ its own worktree; I read every diff and rerun the suites on `main` before and af
   (the catch-up comment in `base.py`, the gotcha in `CLAUDE.md`).
 - 21:45 The findings of the second page review (settings, health pages, the shell) checked
   in the source: they hold. Its builder starts when the first one is merged and cleaned up.
+- 21:51 First page builder back: all outcomes built, 14 new browser tests, 181 pass in its
+  copy. Sent to an Opus that did not build it, with the before and after screenshots at
+  three widths.
+- 22:04 Its verdict: merge after fixes. All nine outcomes hold; one required fix (the new
+  note link is 37 px wide on a phone, under the 40 px rule) and ten small ones. All sent
+  back to the builder. I read the code diff myself and found nothing more.
+- 22:05 Second page builder started (health pages and the shell). Two private copies were
+  up together for a while; the disk stayed at 1.8 GB free.
+- 22:06 Scraper builder back. I read the new number reader and merged the plot-size half
+  onto `main` (scrapers 707 pass). The description half is held: see D20.
 
 ### What you need to do after this round
 

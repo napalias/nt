@@ -312,6 +312,7 @@ bash scripts/wt.sh up && bash scripts/wt.sh e2e && bash scripts/wt.sh down   # b
 - Use `scrapy-playwright` only when the site requires JS rendering — default to plain Scrapy
 - Before writing or fixing a spider, run `pnpm inspect <site>` and read `scrapers/recon/out/<site>-*/report.md` for real selectors, card containers, pagination and JSON endpoints
 - Scraper unit tests are stdlib `unittest` in `scrapers/tests/` (no pytest in that image): `bash scripts/wt.sh scrapers python -m unittest discover -s tests`. They run against whatever database `DATABASE_URL` names, so run them through `scripts/wt.sh` (a throwaway database). `docker compose exec scraper_worker python -m unittest discover -s tests` also works but points at the real database: do not use it
+- Numbers and plot sizes are read in one place: `spiders/listings/fields.py` (`number`, `whole_number`, `plot_ares`). A spider states its site's decimal mark (`DECIMAL_MARK`, taken from its saved pages) and passes it; "1,000" with no known mark is `None`, never a guess. Do not write another number regex in a spider
 - Which sites are scanned, with which start URLs, schedule and property types, lives in the source registry `backend/apps/listings/sources.py`, not in the spiders or in the beat config. The registry is plain Python (no Django imports) because the scraper containers import it. A new site is a registry entry plus a spider; plots are a `plot` target switched on by `SCAN_PROPERTY_TYPES`
 
 ## Conventions Claude Code should follow
