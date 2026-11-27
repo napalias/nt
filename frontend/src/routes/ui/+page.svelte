@@ -408,6 +408,14 @@
 				{#snippet actions()}<Button>Išvalyti filtrus</Button>{/snippet}
 			</EmptyState>
 		</Card>
+		<p class="text-xs text-ink-subtle">EmptyState be piktogramos (icon=&#123;null&#125;): kai piktograma nieko nepapildytų</p>
+		<Card padding="none">
+			<EmptyState
+				icon={null}
+				title="Eigoje dar nieko nėra"
+				description="Čia atsiranda skelbimai, kuriems nustatėte etapą."
+			/>
+		</Card>
 	</section>
 
 	<!-- The live browser's screen. Every state is drawn with `preview`, which never connects. -->

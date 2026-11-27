@@ -55,7 +55,7 @@
 	}
 
 	const item =
-		'inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2.5 text-sm font-medium transition-colors duration-150 max-sm:h-10 sm:px-3';
+		'inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-2.5 text-sm font-medium transition-colors duration-150 max-sm:h-10 sm:px-3';
 	const on = 'bg-surface text-ink shadow-raised';
 	const off = 'text-ink-muted hover:text-ink';
 </script>

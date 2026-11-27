@@ -102,12 +102,15 @@ class Triage(E2ETestCase):
         expect(article.get_by_text("Namų valda · Elektra", exact=True)).to_be_visible()
         expect(article).not_to_contain_text("25 a sklypas")
 
-    def test_a_house_keeps_the_plot_suffix_and_has_no_land_line(self):
+    def test_a_house_keeps_the_plot_suffix_and_shows_its_utilities(self):
         farm = self.api.listing_id("Sodyba prie miško Kartenoje")
         self.set_unseen([farm])
         self.open("/triage")
         expect(self.counter(1, 1)).to_be_visible()
-        expect(self.page.locator("article")).to_contain_text("25 a sklypas")
+        article = self.page.locator("article")
+        expect(article.get_by_text("Namas · 95 m² · 25 a sklypas", exact=False)).to_be_visible()
+        # The seeded farm has utilities and no land purpose: the land line is just those.
+        expect(article.get_by_text("Elektra, Vanduo", exact=True)).to_be_visible()
 
     def test_a_photo_that_does_not_load_shows_the_one_tile_and_no_counter(self):
         self.page.route("https://photos.e2e.invalid/**", lambda route: route.abort())

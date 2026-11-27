@@ -124,11 +124,17 @@
 	const hiddenByMe = $derived(item?.hidden_at != null);
 	const rejected = $derived(item?.stage === 'rejected');
 
+	// This component is reused when another ad opens (a similar ad's link) while the undo toast is
+	// still up (8 s): a mark is painted only while the page still shows the ad it was saved for.
+	const applyMarkFor = (forId: number) => (mark: Mark) => {
+		if (item?.id === forId) applyMark(mark);
+	};
+
 	async function hide() {
 		if (!item) return;
 		hiding = true;
 		try {
-			await setHidden(item, !hiddenByMe, applyMark);
+			await setHidden(item, !hiddenByMe, applyMarkFor(item.id));
 		} finally {
 			hiding = false;
 		}
@@ -138,7 +144,7 @@
 		if (!item) return;
 		rejecting = true;
 		try {
-			await setRejected(item, rejected, applyMark);
+			await setRejected(item, rejected, applyMarkFor(item.id));
 		} finally {
 			rejecting = false;
 		}
@@ -418,7 +424,7 @@
 							<button
 								type="button"
 								onclick={() => (noteOpen = true)}
-								class="-my-3 py-3 text-xs text-ink-muted underline underline-offset-2 hover:text-ink"
+								class="-mx-2 -my-3 min-w-10 px-2 py-3 text-right text-xs text-ink-muted underline underline-offset-2 hover:text-ink"
 							>
 								{item.note ? 'Keisti' : 'Rašyti'}
 							</button>
@@ -432,7 +438,7 @@
 
 					<!-- Two equal columns, so the rows wrap evenly: the four everyday actions as pairs, the
 					     two longer ones on a row of their own. -->
-					<div class="grid grid-cols-2 gap-2 border-t border-line pt-4 [&>*]:w-full">
+					<div class="grid grid-cols-2 gap-2 border-t border-line pt-4 md:grid-cols-4 lg:grid-cols-2 [&>*]:w-full">
 						<Button
 							variant={item.is_favourite ? 'secondary' : 'quiet'}
 							icon="star"

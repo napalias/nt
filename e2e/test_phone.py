@@ -42,6 +42,12 @@ class PhoneWidth(E2ETestCase):
             # Wholly on screen: wrapped onto a second row, not scrolled away.
             self.assertGreaterEqual(box["x"], 0)
             self.assertLessEqual(box["x"] + box["width"], PHONE["width"])
+        # Two even rows of three equal tabs: no empty grey area on the right of the second row.
+        widths = [round(tabs.nth(i).bounding_box()["width"]) for i in range(6)]
+        self.assertLessEqual(max(widths) - min(widths), 1, f"uneven tabs {widths}")
+        self.assertEqual(
+            2, len({round(tabs.nth(i).bounding_box()["y"]) for i in range(6)}), "not two rows"
+        )
         for name in ("Neaktualūs", "Atmesta"):
             expect(tabs.filter(has_text=name)).to_be_visible()
 

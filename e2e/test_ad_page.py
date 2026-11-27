@@ -305,8 +305,46 @@ class AdPageActions(AdPageCase):
         # No second "Pastaba" / "Keisti pastabą" button next to the actions.
         expect(card.get_by_role("button", name="Pastaba", exact=True)).to_have_count(0)
         expect(card.get_by_role("button", name="Keisti pastabą")).to_have_count(0)
-        card.get_by_role("button", name="Rašyti", exact=True).click()
+        write = card.get_by_role("button", name="Rašyti", exact=True)
+        # The one way in is a touch target: at least 40 px wide and high.
+        box = write.bounding_box()
+        self.assertGreaterEqual(box["width"], 40, "the note link is too narrow to touch")
+        self.assertGreaterEqual(box["height"], 40, "the note link is too short to touch")
+        write.click()
         expect(self.page.get_by_role("dialog", name="Pastaba")).to_be_visible()
+
+    def test_undo_after_opening_another_ad_does_not_paint_the_old_mark_on_it(self):
+        farm = self.api.listing_id(FARM)
+        plot = self.api.listing_id(PLOT)
+        self.put_back(farm)
+        # The second ad is hidden already, so a stray "not hidden" mark painted on it would show.
+        self.put_back(plot)
+        self.api.mark(plot, hidden=True)
+        self.open_ad(FARM)
+        self.card().get_by_role("button", name="Slėpti", exact=True).click()
+        expect(self.toast("Paslėpta")).to_be_visible()
+        self.assertIsNotNone(self.api.get(f"/listings/{farm}")["hidden_at"])
+        # Another ad opens on the same page component (a similar ad's link does exactly this):
+        # a link added to the page is followed by SvelteKit's router, not by a reload.
+        self.page.evaluate(
+            "id => { const a = document.createElement('a'); a.href = `/listings/${id}`;"
+            " a.id = 'to-other-ad'; a.textContent = 'x'; document.body.append(a); }",
+            plot,
+        )
+        self.page.locator("#to-other-ad").click()
+        expect(self.page.get_by_role("heading", level=1)).to_contain_text(PLOT)
+        self.page.get_by_role("button", name="Atšaukti").click()
+        # The server put the first ad back ...
+        self.retry(
+            lambda: self.assertIsNone(self.api.get(f"/listings/{farm}")["hidden_at"]),
+            "the undo never reached the server",
+        )
+        # ... and the ad on screen is still the plot, as it was: hidden (it offers "Rodyti").
+        # (A wrong paint would land just after the response: give it the time to show.)
+        self.page.wait_for_timeout(600)
+        expect(self.card().get_by_role("button", name="Rodyti", exact=True)).to_be_visible()
+        expect(self.card().get_by_role("button", name="Slėpti", exact=True)).to_have_count(0)
+        self.assertIsNotNone(self.api.get(f"/listings/{plot}")["hidden_at"])
 
 
 class AdPageOnAPhone(AdPageCase):
