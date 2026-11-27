@@ -236,9 +236,11 @@ SCAN_RETRY_FACTOR = env.int("SCAN_RETRY_FACTOR", default=3)
 SCAN_RETRY_MAX_RETRIES = env.int("SCAN_RETRY_MAX_RETRIES", default=3)
 # Failures in a row (failed, empty or blocked runs) at which a source counts as failing.
 SCAN_FAILING_AFTER = env.int("SCAN_FAILING_AFTER", default=3)
-# Missed schedules (the laptop slept or the stack was off at a source's scan time): a
-# scheduled source with no run started since its last scan time gets one catch-up run
-# (apps/listings/tasks.missed_since). The check runs when a worker starts and every
+# Missed schedules (the laptop slept, the stack was off, or the crawl died with its worker at
+# a source's scan time): each target of a scheduled source with no finished crawl since its
+# last scan time gets one catch-up run (apps/listings/tasks.missed_since; a row left running
+# past the source's time limit is closed as interrupted first and does not count). The check
+# runs when a worker starts and every
 # SCAN_CATCH_UP_EVERY_MINUTES (a divisor of 60), so a missed scan starts within minutes of
 # the machine being back.
 SCAN_CATCH_UP_EVERY_MINUTES = 10
