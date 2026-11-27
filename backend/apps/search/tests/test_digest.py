@@ -21,7 +21,7 @@ from model_bakery import baker
 from apps.classifier.models import ListingCluster
 from apps.listings import channels
 from apps.listings.models import ExcludedListing, Listing
-from apps.personal.models import DislikedLocation, ListingMark
+from apps.personal.models import DislikedLocation, ListingMark, UserSettings
 from apps.search import digest
 from apps.search.digest import send_digest, summary_line
 from apps.search.models import DigestItem, DigestLog, SavedSearch
@@ -681,3 +681,131 @@ def test_summary_line(new, drops, expected):
 )
 def test_money(value, currency, expected):
     assert digest._money(value, currency) == expected
+
+
+# --- What the owner set aside or put too far away is never announced ---------------------------
+
+
+def set_aside(listing: Listing, how: str) -> ListingMark:
+    """Mark a listing the way the owner does: "Slėpti" (`hidden`) or the stage "Atmesta"."""
+    if how == "hidden":
+        return ListingMark.objects.create(listing=listing, hidden_at=NOW - HOUR)
+    return ListingMark.objects.create(listing=listing, stage=ListingMark.Stage.REJECTED)
+
+
+def home(limit_m: int | None) -> None:
+    """The owner's settings: a home point in Kretinga and a distance limit (or none)."""
+    row = UserSettings.load()
+    row.home_location = north(0)
+    row.max_home_distance_m = limit_m
+    row.save()
+
+
+@pytest.mark.parametrize("how", ["hidden", "rejected"])
+def test_an_ad_set_aside_after_it_was_seen_is_not_announced_as_new(email_only, how):
+    gone = ad()
+    set_aside(gone, how)
+    kept = ad()
+
+    send_digest(NOW)
+
+    assert sent_ids() == {kept.pk}
+
+
+@pytest.mark.parametrize("how", ["hidden", "rejected"])
+def test_a_property_set_aside_is_not_announced_as_cheaper_with_a_filter(email_only, how):
+    digest_filter(name="Pigūs", max_price=Decimal(100_000))
+    gone = dropped(90_000, 100_000)
+    set_aside(gone, how)
+    kept = dropped(90_000, 100_000)
+
+    send_digest(NOW)
+
+    assert sent_ids(reason="price_drop") == {kept.pk}
+
+
+@pytest.mark.parametrize("how", ["hidden", "rejected"])
+def test_a_favourite_set_aside_is_not_announced_as_cheaper(email_only, how):
+    gone = dropped(90_000, 100_000)
+    mark = set_aside(gone, how)
+    mark.is_favourite = True
+    mark.save()
+
+    assert send_digest(NOW)["status"] == "empty"
+
+
+@pytest.mark.parametrize("how", ["hidden", "rejected"])
+def test_a_mark_on_another_listing_of_the_property_sets_it_aside(email_only, how):
+    shown = ad()
+    twin = ad(source="domoplius")
+    group = baker.make(ListingCluster, canonical=shown)
+    group.listings.add(shown, twin)
+    set_aside(twin, how)  # the owner marked the other portal's copy
+
+    assert send_digest(NOW)["status"] == "empty"
+
+
+def test_a_cleared_mark_or_another_stage_does_not_set_a_property_aside(email_only):
+    cleared = ad()
+    ListingMark.objects.create(listing=cleared, stage="", hidden_at=None)
+    viewed = ad()
+    ListingMark.objects.create(listing=viewed, stage=ListingMark.Stage.VIEWED)
+
+    send_digest(NOW)
+
+    assert sent_ids() == {cleared.pk, viewed.pk}
+
+
+def test_a_favourite_on_another_listing_of_the_property_counts_for_a_price_cut(email_only):
+    shown = dropped(90_000, 100_000)
+    twin = ad(seen=NOW - 10 * DAY, source="domoplius")
+    group = baker.make(ListingCluster, canonical=shown)
+    group.listings.add(shown, twin)
+    favourite(twin)  # only the other portal's copy carries the heart
+
+    send_digest(NOW)
+
+    assert sent_ids(reason="price_drop") == {shown.pk}
+
+
+def test_an_ad_beyond_the_distance_limit_is_not_announced(email_only):
+    home(15_000)
+    near = ad(location=north(2_000))
+    ad(location=north(40_000))
+
+    send_digest(NOW)
+
+    assert sent_ids() == {near.pk}
+
+
+def test_a_cut_beyond_the_distance_limit_is_not_announced(email_only):
+    home(15_000)
+    digest_filter(name="Pigūs", max_price=Decimal(100_000))
+    near = dropped(90_000, 100_000, location=north(2_000))
+    far = dropped(90_000, 100_000, location=north(40_000))
+    favourite(far)
+
+    send_digest(NOW)
+
+    assert sent_ids(reason="price_drop") == {near.pk}
+
+
+def test_without_a_home_point_the_distance_limit_is_ignored(email_only):
+    row = UserSettings.load()
+    row.home_location = None
+    row.max_home_distance_m = 15_000
+    row.save()
+    far = ad(location=north(40_000))
+
+    send_digest(NOW)
+
+    assert sent_ids() == {far.pk}
+
+
+def test_without_a_limit_distance_does_not_matter(email_only):
+    home(None)
+    far = ad(location=north(40_000))
+
+    send_digest(NOW)
+
+    assert sent_ids() == {far.pk}

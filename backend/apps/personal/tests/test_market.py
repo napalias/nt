@@ -8,6 +8,7 @@ import pytest
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext, override_settings
+from django.utils import timezone
 
 from apps.listings.models import ExcludedListing
 from apps.personal import market
@@ -444,6 +445,31 @@ class TestSimilarAds:
 
         assert similar_ids(data) == [keep.pk]
         assert hidden.pk not in similar_ids(data)
+
+    @pytest.mark.parametrize("how", ["hidden", "rejected"])
+    def test_leaves_out_properties_the_owner_set_aside(self, client, how):
+        subject = ad()
+        keep = ad(NEAR)
+        gone = ad(NEAR)
+        alone = ad(NEAR, source="domoplius")
+        twin = ad(NEAR, source="skelbiu")
+        cluster(alone, twin, canonical=alone)
+        mark = {"hidden_at": timezone.now()} if how == "hidden" else {"stage": "rejected"}
+        ListingMark.objects.create(listing=gone, **mark)
+        ListingMark.objects.create(listing=twin, **mark)  # the mark is on the other portal's copy
+
+        data = similar(client, subject)
+
+        assert similar_ids(data) == [keep.pk]
+        assert data["candidates"] == 1
+
+    def test_a_set_aside_property_still_counts_in_the_market_statistics(self, client):
+        subject = ad()
+        comparables(4)
+        ListingMark.objects.create(listing=ad(NEAR), stage="rejected")
+
+        assert context(client, subject)["sample_size"] == 5
+        assert similar(client, subject)["candidates"] == 4
 
     def test_is_the_same_sample_as_the_context_minus_what_the_owner_hid(self, client):
         subject = ad()

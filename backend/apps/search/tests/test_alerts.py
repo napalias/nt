@@ -21,7 +21,7 @@ from model_bakery import baker
 from apps.classifier.models import ListingCluster
 from apps.listings import channels
 from apps.listings.models import ExcludedListing, Listing
-from apps.personal.models import DislikedLocation
+from apps.personal.models import DislikedLocation, ListingMark, UserSettings
 from apps.search import alerts, tasks
 from apps.search.models import InstantAlert, SavedSearch
 from config.celery import app as celery_app
@@ -203,6 +203,88 @@ def test_a_disliked_area_hides_the_ad_when_the_filter_hides_them(email_only):
 
     assert announced(hiding) == {outside.pk}
     assert announced(showing) == {inside.pk, outside.pk}
+
+
+def set_aside(listing: Listing, how: str) -> None:
+    """Mark a listing the way the owner does: "Slėpti" (`hidden`) or the stage "Atmesta"."""
+    if how == "hidden":
+        ListingMark.objects.create(listing=listing, hidden_at=NOW - MINUTE)
+    else:
+        ListingMark.objects.create(listing=listing, stage=ListingMark.Stage.REJECTED)
+
+
+def home(limit_m: int | None) -> None:
+    """The owner's settings: a home point in Kretinga and a distance limit (or none)."""
+    row = UserSettings.load()
+    row.home_location = north(0)
+    row.max_home_distance_m = limit_m
+    row.save()
+
+
+@pytest.mark.parametrize("how", ["hidden", "rejected"])
+def test_a_property_the_owner_set_aside_is_not_announced(email_only, mailoutbox, how):
+    search = alert_filter()
+    gone = ad()
+    set_aside(gone, how)
+    kept = ad()
+
+    alerts.run_instant_alerts(NOW)
+
+    assert announced(search) == {kept.pk}
+    assert gone.title not in mailoutbox[0].body
+    assert not InstantAlert.objects.filter(listing=gone).exists()
+
+
+@pytest.mark.parametrize("how", ["hidden", "rejected"])
+def test_a_mark_on_another_portals_copy_sets_the_property_aside(email_only, mailoutbox, how):
+    alert_filter()
+    shown = ad(source="aruodas")
+    twin = ad(source="domoplius")
+    group = baker.make(ListingCluster, canonical=shown)
+    group.listings.add(shown, twin)
+    set_aside(twin, how)
+
+    result = alerts.run_instant_alerts(NOW)
+
+    assert result["status"] == "nothing"
+    assert InstantAlert.objects.count() == 0
+    assert mailoutbox == []
+
+
+def test_an_ad_beyond_the_distance_limit_is_not_announced(email_only, mailoutbox):
+    home(15_000)
+    search = alert_filter()
+    near = ad(location=north(2_000))
+    far = ad(location=north(40_000))
+
+    alerts.run_instant_alerts(NOW)
+
+    assert announced(search) == {near.pk}
+    assert not InstantAlert.objects.filter(listing=far).exists()
+    assert far.title not in mailoutbox[0].body
+
+
+def test_without_a_home_point_the_distance_limit_is_ignored(email_only):
+    row = UserSettings.load()
+    row.home_location = None
+    row.max_home_distance_m = 15_000
+    row.save()
+    search = alert_filter()
+    far = ad(location=north(40_000))
+
+    alerts.run_instant_alerts(NOW)
+
+    assert announced(search) == {far.pk}
+
+
+def test_without_a_limit_distance_does_not_matter(email_only):
+    home(None)
+    search = alert_filter()
+    far = ad(location=north(40_000))
+
+    alerts.run_instant_alerts(NOW)
+
+    assert announced(search) == {far.pk}
 
 
 def test_the_window_decides_what_is_new_enough(email_only, settings):
