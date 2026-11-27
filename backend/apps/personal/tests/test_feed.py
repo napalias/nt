@@ -321,6 +321,29 @@ class TestNewSinceLastVisit:
 
         assert feed(client, view="new")["count"] == 1
 
+    def test_a_repost_of_an_old_property_is_not_new(self, client):
+        """A 60-day-old house re-posted on another portal with more photos: the re-post
+        represents the property (canonical_rank prefers photos), but the property is old."""
+        old = make(first_seen_days_ago=60)
+        repost = make(first_seen_days_ago=0.5, source="skelbiu", photo_urls=["u"] * 9)
+        cluster(old, repost, canonical=repost)
+        fresh = make(first_seen_days_ago=0.2)
+        middle = make(first_seen_days_ago=30)
+        row = UserSettings.load()
+        row.previous_visit_at = timezone.now() - timedelta(days=1)
+        row.save()
+
+        data = feed(client)
+
+        assert ids(data) == [fresh.pk, middle.pk, repost.pk]  # newest by the first sighting
+        card = data["results"][-1]
+        assert card["is_new"] is False
+        sighted = {s["listing_id"]: s["first_seen_at"] for s in card["sources"]}
+        assert card["first_seen_at"] == sighted[old.pk] != sighted[repost.pk]
+        assert data["counts"]["new"] == 1
+        assert ids(feed(client, view="new")) == [fresh.pk]
+        assert ids(feed(client, sort="oldest")) == [repost.pk, middle.pk, fresh.pk]
+
 
 # --- Filters ----------------------------------------------------------------------------------
 
