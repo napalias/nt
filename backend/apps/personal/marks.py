@@ -1,10 +1,12 @@
 """How a property's marks are read from the marks of its listings.
 
 A property (one feed row) can be several listings, one per portal, each with its own
-ListingMark row. Writes go to all of them (services.apply_mark_to_property), so they
-normally agree; they disagree when an ad joins the property after the others were marked.
-`fold_marks` decides what the property's mark is then, the same way for the feed rows and
-for the write path, which compares a new stage with the property's current one."""
+ListingMark row. Writes go to all of them (services.apply_mark_to_property), and when dedup
+joins listings marked apart it gives them all the folded mark at once
+(services.reconcile_property_marks), so they agree: the feed's SQL filters read a mark on
+any listing, the card reads the fold. `fold_marks` decides what the property's mark is, the
+same way for the feed rows, for that reconciling and for the write path, which compares a new
+stage with the property's current one."""
 
 from __future__ import annotations
 

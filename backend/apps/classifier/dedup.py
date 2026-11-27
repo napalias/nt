@@ -29,7 +29,9 @@
    and no run rescores it: "same" keeps two ads together, "different" keeps them apart for
    good, also transitively (two clusters are never merged when that would put a manually
    separated pair together), "unsure" leaves the pair to the owner. Undo is below.
-6. "Same" pairs merge transitively into one ListingCluster (the older cluster survives). An
+6. "Same" pairs merge transitively into one ListingCluster (the older cluster survives), and
+   every listing of the property then carries its folded owner mark, so the feed's filters
+   and its card agree (personal.services.reconcile_property_marks; it never clears one). An
    automatic merge is also refused when it would join two listings the scorer vetoes
    (different house numbers, say: an ad without a number cannot chain number 12 and number
    14 together) or two active ads of one portal, unless that very pair is recorded "same"
@@ -78,6 +80,7 @@ from apps.classifier.llm import get_client
 from apps.classifier.models import DedupPair, JudgmentLog, ListingCluster
 from apps.listings.models import Listing, ListingPhotoHash
 from apps.listings.textnorm import fold
+from apps.personal.services import reconcile_property_marks
 
 logger = logging.getLogger(__name__)
 
@@ -635,6 +638,7 @@ def file_same(
                 signals=match.signals,
             )
             cluster.listings.add(a, b)
+            reconcile_property_marks([a, b])
             return "created", cluster, None
 
         keep, *others = clusters
@@ -649,6 +653,7 @@ def file_same(
         if match.method == ListingCluster.Method.MANUAL or match.confidence > keep.confidence:
             _take_match(keep, match)
         keep.save()
+        reconcile_property_marks(keep.listings.all())
     return ("merged" if others else "joined"), keep, None
 
 
@@ -999,6 +1004,7 @@ def _rejoin(old: dict[str, Any], low: Listing, high: Listing) -> tuple[str, list
         if _find_conflict({ad.pk}, members, False, (low.pk, high.pk)) is not None:
             return "blocked", [cluster]
         cluster.listings.add(ad)
+        reconcile_property_marks(cluster.listings.all())
         repick_canonical(cluster)
         return "restored", [cluster]
     return "cluster_gone", []
