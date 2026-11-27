@@ -28,7 +28,8 @@
 #
 # Each checkout gets its own database name (realestate_<slug>), so pytest's test database is
 # test_realestate_<slug> and worktrees never share one. The real `realestate` database is
-# never used here, and the AI keys from .env are blanked, so no test can make a paid call.
+# never used here, and the AI keys, the Telegram token and chat and the e-mail recipient from
+# .env are blanked, so no test or private app can make a paid call or message the owner.
 # Needs only postgres and redis up: `docker compose up -d postgres redis`.
 #
 # WT_PIP="rapidfuzz>=3.10 other" installs extra packages for that one run (a dependency added
@@ -63,8 +64,16 @@ if [ -n "${WT_CPUS:-}" ]; then cpus=(--cpus "$WT_CPUS"); fi
 # talks to a Redis database of its own (15) that no worker reads: a task a private app or a
 # test queues (a resume scan, a live browser session) must never reach the real workers,
 # which would run it against the real database and the owner's browser profiles.
+# Nothing started here can message the owner either (CLAUDE.md rule 10): the Telegram token and
+# chat, and the e-mail recipient are blanked (no channel is "configured"), and the SMTP settings
+# are pinned to the local Mailpit, so even a recipient set by hand never reaches a real server.
+# NT_PRIVATE_APP is blanked here and set only for the private backend in `up` (e2e/seed.py
+# refuses to wipe anything without it).
 common=(--network "$network" --env-file "$main/.env"
   -e "DATABASE_URL=$db_url" -e ANTHROPIC_API_KEY= -e TYPESAFE_API_KEY= -e BRAVE_SEARCH_API_KEY= -e JEV_MODE=off
+  -e TELEGRAM_BOT_TOKEN= -e TELEGRAM_CHAT_ID= -e NOTIFY_EMAIL=
+  -e EMAIL_HOST=mailpit -e EMAIL_PORT=1025 -e EMAIL_HOST_USER= -e EMAIL_HOST_PASSWORD=
+  -e EMAIL_USE_TLS=False -e NT_PRIVATE_APP=
   -e CELERY_BROKER_URL=redis://redis:6379/15)
 
 with_pip() {
@@ -122,7 +131,7 @@ print(json.dumps(api.get_openapi_schema()))
     docker rm -f "nt-wt-${host}-lan" "nt-wt-${host}-backend" "nt-wt-${host}-frontend" \
       >/dev/null 2>&1 || true
     docker run -d --rm --name "nt-wt-${host}-backend" ${cpus[@]+"${cpus[@]}"} "${common[@]}" \
-      -v "$root/backend:/app" -w /app nt-backend \
+      -e NT_PRIVATE_APP=1 -v "$root/backend:/app" -w /app nt-backend \
       sh -c "$(with_pip)python manage.py migrate --noinput && exec python manage.py runserver 0.0.0.0:8000" \
       >/dev/null
     # The live browser's screen: never the stack's (it shows the owner's real profiles), only
@@ -167,8 +176,9 @@ print(json.dumps(api.get_openapi_schema()))
       -v "$root:/work" -w /work nt-scraper_worker python scripts/wt_shot.py "$@"
     ;;
   e2e)
-    # The seed (e2e/seed.py) refuses any database that is not a private realestate_<slug> one.
-    # It clears the owner's tables there first, so every run starts from the same data.
+    # The seed (e2e/seed.py) refuses to run unless the private backend carries NT_PRIVATE_APP=1
+    # (set by `up` only) on a realestate_<slug> database. It clears the owner's tables there
+    # first, so every run starts from the same data.
     backend="nt-wt-${host}-backend"
     docker exec "$backend" true >/dev/null 2>&1 \
       || { echo "No private app is running: bash scripts/wt.sh up" >&2; exit 1; }
@@ -188,7 +198,7 @@ print(json.dumps(api.get_openapi_schema()))
       >/dev/null 2>&1 || true
     ;;
   *)
-    sed -n '2,39p' "$0"
+    sed -n '2,40p' "$0"
     exit 2
     ;;
 esac

@@ -2,8 +2,9 @@
 
     bash scripts/wt.sh e2e seed            (what `bash scripts/wt.sh e2e` runs first)
 
-It refuses to run unless the database is a private copy (name starts with `realestate_` and is
-not the real `realestate`), because the first thing it does is clear every table it fills.
+It refuses to run unless it is inside the private app copy of `scripts/wt.sh up` (the
+NT_PRIVATE_APP=1 marker) on a `realestate_<checkout>` database that is not a restored copy,
+because the first thing it does is clear every table it fills.
 Listings go through the real write path (apps.listings.store.save_scraped), so signals, price
 history and keyword scoring run as in a crawl; the duplicate matcher runs afterwards, as it does
 after a scan. Running it twice gives the same state: it wipes first, then fills.
@@ -24,6 +25,7 @@ What the database holds afterwards (the tests rely on these numbers; see e2e/REA
 
 import hashlib
 import json
+import os
 from datetime import timedelta
 
 from django.conf import settings
@@ -46,14 +48,38 @@ from apps.listings.store import save_scraped
 from apps.personal.models import DislikedLocation, KeywordRule, ListingMark, UserSettings
 from apps.search.models import DigestItem, DigestLog, InstantAlert, SavedSearch
 
-# --- The guard -----------------------------------------------------------------------------
+# --- The guard (begin) ---------------------------------------------------------------------
+# The first thing the seed does is clear every table it fills, so it runs only in the private
+# app copy that `scripts/wt.sh up` starts, which carries NT_PRIVATE_APP=1 (the main stack never
+# does). The database name is a second, independent check: never the live `realestate`, and
+# never a restored copy (scripts/stack.sh tells the owner to point DATABASE_URL at
+# `realestate_restored_<date>` after a restore, which then IS the live database).
+# e2e/test_harness.py executes exactly this block, so keep it free of imports and of Django.
+
+PRIVATE_MARKER = "NT_PRIVATE_APP"
+LIVE_DB_PREFIXES = ("realestate_restored", "realestate_restorecheck")
+
+
+def refusal(db_name: str, env) -> str | None:
+    """Why the seed must not run on this database in this environment; None when it may."""
+    if env.get(PRIVATE_MARKER) != "1":
+        return (
+            f"{PRIVATE_MARKER}=1 is not set: this is not a private app copy "
+            "started by `bash scripts/wt.sh up`."
+        )
+    if db_name == "realestate" or db_name.startswith(LIVE_DB_PREFIXES):
+        return f"database {db_name!r} is, or may be, the live one (the real or a restored copy)."
+    if not db_name.startswith("realestate_"):
+        return f"database {db_name!r} is not named realestate_<checkout>."
+    return None
+
+
+# --- The guard (end) -----------------------------------------------------------------------
 
 db_name = connection.settings_dict["NAME"]
-if not db_name.startswith("realestate_") or db_name == "realestate":
-    raise SystemExit(
-        f"e2e seed refused: database {db_name!r} is not a private copy "
-        "(its name must start with 'realestate_' and not be 'realestate')."
-    )
+_reason = refusal(db_name, os.environ)
+if _reason:
+    raise SystemExit(f"e2e seed refused: {_reason}")
 
 HOME = (55.8895, 21.2428)  # Kretinga, centre
 HOME_LABEL = "Kretinga, centras"
