@@ -1,0 +1,238 @@
+"""Unsaved edits are not thrown away without a word: /settings, /filters (a new or an edited
+filter) and /keywords (an open rule form). Leaving the page inside the app, or opening a second
+rule form over a changed one, asks first; reloading or closing the tab raises the browser's own
+prompt. With nothing changed nothing asks.
+
+Tests that need a saved filter make one through the API and switch it off afterwards (filters
+are never deleted). `wt.sh e2e` reseeds the private database on every run, so test_filters'
+"no filters yet" start is not disturbed."""
+
+import re
+import time
+
+from support import E2ETestCase, expect
+
+ASK = "Atmesti neišsaugotus pakeitimus?"
+
+
+class _Asks:
+    def asked(self):
+        return self.page.get_by_role("dialog", name=ASK)
+
+    def stay(self) -> None:
+        self.asked().get_by_role("button", name="Grįžti prie redagavimo").click()
+        expect(self.asked()).to_have_count(0)
+
+    def leave(self) -> None:
+        self.asked().get_by_role("button", name="Atmesti pakeitimus").click()
+        expect(self.asked()).to_have_count(0)
+
+    def nav(self, label: str):
+        """A link of the top menu (the primary ones, or the "Daugiau" ones when they fit)."""
+        return self.page.get_by_role("banner").get_by_role("link", name=label, exact=True).first
+
+    def browser_prompt_is_armed(self) -> bool:
+        """True when closing or reloading the tab would raise the browser's own prompt."""
+        return self.page.evaluate(
+            """() => {
+                const event = new Event('beforeunload', { cancelable: true });
+                window.dispatchEvent(event);
+                return event.defaultPrevented;
+            }"""
+        )
+
+
+class SettingsUnsaved(_Asks, E2ETestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.addCleanup(self.api.call, "PATCH", "/me/settings", {"default_dislike_radius_m": 3000})
+        self.open("/settings")
+        self.radius = self.page.get_by_role("spinbutton", name="Spindulys")
+        expect(self.radius).to_have_value("3")
+
+    def test_leaving_with_a_changed_form_asks_and_staying_keeps_the_edit(self):
+        self.radius.fill("5")
+        self.nav("Skelbimai").click()
+        expect(self.asked()).to_be_visible()
+        expect(self.page).to_have_url(re.compile(r"/settings$"))
+        self.stay()
+        expect(self.page).to_have_url(re.compile(r"/settings$"))
+        expect(self.radius).to_have_value("5")
+        expect(self.page.get_by_text("Yra neišsaugotų pakeitimų.")).to_be_visible()
+
+    def test_agreeing_leaves_and_nothing_was_saved(self):
+        self.radius.fill("5")
+        self.nav("Skelbimai").click()
+        expect(self.asked()).to_be_visible()
+        self.leave()
+        expect(self.page).to_have_url(re.compile(r"/listings"))
+        self.assertEqual(3000, self.api.get("/me/settings")["default_dislike_radius_m"])
+
+    def test_the_browser_back_button_asks_too(self):
+        self.open("/keywords")
+        self.nav("Nustatymai").click()
+        expect(self.page).to_have_url(re.compile(r"/settings$"))
+        self.radius.fill("5")
+        self.page.go_back()
+        expect(self.asked()).to_be_visible()
+        expect(self.page).to_have_url(re.compile(r"/settings$"))
+        self.stay()
+
+    def test_nothing_changed_nothing_asks(self):
+        self.assertFalse(self.browser_prompt_is_armed())
+        self.nav("Skelbimai").click()
+        expect(self.page).to_have_url(re.compile(r"/listings"))
+
+    def test_a_changed_form_arms_the_browsers_own_prompt_and_a_saved_one_does_not(self):
+        self.radius.fill("5")
+        self.assertTrue(self.browser_prompt_is_armed())
+        self.page.get_by_role("button", name="Išsaugoti", exact=True).click()
+        expect(self.toast(re.compile(r"Išsaugota: numatytasis spindulys 5 km"))).to_be_visible()
+        self.assertFalse(self.browser_prompt_is_armed())
+        # A saved form leaves without a question.
+        self.nav("Skelbimai").click()
+        expect(self.page).to_have_url(re.compile(r"/listings"))
+
+    def test_a_change_put_back_by_hand_is_not_a_change(self):
+        self.radius.fill("5")
+        self.radius.fill("3")
+        self.assertFalse(self.browser_prompt_is_armed())
+
+    def test_the_page_description_names_every_section(self):
+        # The page has five sections: radius, home point, distance limit, digest, phones.
+        description = self.page.locator("h1 + p").inner_text().lower()
+        for word in ("spindulys", "namų taškas", "atstumo", "suvestinė", "telefon"):
+            self.assertIn(word, description)
+
+
+class FilterUnsaved(_Asks, E2ETestCase):
+    def test_a_half_filled_new_filter_asks_before_the_back_link_leaves(self):
+        before = len(self.api.get("/searches?include_inactive=true"))
+        self.open("/filters?new")
+        self.page.get_by_label("Pavadinimas").fill("Pusė filtro")
+        self.page.get_by_role("link", name="Visi filtrai").click()
+        expect(self.asked()).to_be_visible()
+        expect(self.page).to_have_url(re.compile(r"/filters\?new$"))
+        self.stay()
+        expect(self.page.get_by_label("Pavadinimas")).to_have_value("Pusė filtro")
+        self.assertTrue(self.browser_prompt_is_armed())
+        self.page.get_by_role("link", name="Visi filtrai").click()
+        self.leave()
+        expect(self.page).to_have_url(re.compile(r"/filters$"))
+        self.assertEqual(before, len(self.api.get("/searches?include_inactive=true")))
+
+    def test_cancel_on_a_changed_filter_asks_and_on_an_untouched_one_does_not(self):
+        self.open("/filters?new")
+        self.assertFalse(self.browser_prompt_is_armed())
+        self.page.get_by_role("button", name="Atšaukti").click()
+        expect(self.page).to_have_url(re.compile(r"/filters$"))
+        self.page.get_by_role("link", name="Naujas filtras").first.click()
+        expect(self.page).to_have_url(re.compile(r"/filters\?new$"))
+        self.page.get_by_label("Pavadinimas").fill("x")
+        self.page.get_by_role("button", name="Atšaukti").click()
+        expect(self.asked()).to_be_visible()
+        self.stay()
+
+    def test_editing_a_saved_filter_asks_only_after_a_change(self):
+        name = f"E2E redaguojamas {int(time.time())}"
+        made = self.api.call("POST", "/searches", {"name": name})
+        self.addCleanup(self.api.call, "PATCH", f"/searches/{made['id']}", {"is_active": False})
+        self.open(f"/filters?edit={made['id']}")
+        expect(self.page.get_by_label("Pavadinimas")).to_have_value(name)
+        self.assertFalse(self.browser_prompt_is_armed())
+        self.page.get_by_role("link", name="Visi filtrai").click()
+        expect(self.page).to_have_url(re.compile(r"/filters$"))
+
+        self.open(f"/filters?edit={made['id']}")
+        self.page.get_by_label("Pavadinimas").fill(name + " 2")
+        self.page.get_by_role("link", name="Visi filtrai").click()
+        expect(self.asked()).to_be_visible()
+        self.stay()
+        # Put the name back by hand: nothing to lose, nothing asks.
+        self.page.get_by_label("Pavadinimas").fill(name)
+        self.assertFalse(self.browser_prompt_is_armed())
+        self.page.get_by_role("link", name="Visi filtrai").click()
+        expect(self.page).to_have_url(re.compile(r"/filters$"))
+
+    def test_saving_a_filter_leaves_without_a_question(self):
+        name = f"E2E išsaugotas {int(time.time())}"
+        self.open("/filters?new")
+        self.page.get_by_label("Pavadinimas").fill(name)
+        self.page.get_by_role("button", name="Išsaugoti filtrą").click()
+        expect(self.toast("Filtras išsaugotas")).to_be_visible()
+        expect(self.page).to_have_url(re.compile(r"/filters$"))
+        expect(self.asked()).to_have_count(0)
+        for found in self.api.get("/searches?include_inactive=true"):
+            if found["name"] == name:
+                self.addCleanup(
+                    self.api.call, "PATCH", f"/searches/{found['id']}", {"is_active": False}
+                )
+
+
+class KeywordUnsaved(_Asks, E2ETestCase):
+    SEEDED = "Miškas šalia"
+
+    def edit_button(self, label: str):
+        row = self.page.get_by_role("listitem").filter(
+            has=self.page.get_by_role("heading", name=label)
+        )
+        return row.get_by_role("button", name="Redaguoti")
+
+    def test_a_second_edit_button_over_a_changed_form_asks(self):
+        self.open("/keywords")
+        self.page.get_by_role("button", name="Nauja taisyklė").click()
+        self.page.get_by_label("Pavadinimas").fill("Pusė taisyklės")
+        self.edit_button(self.SEEDED).click()
+        expect(self.asked()).to_be_visible()
+        # The new form is still there, with its text.
+        expect(self.page.get_by_label("Pavadinimas")).to_have_value("Pusė taisyklės")
+        self.stay()
+        expect(self.page.get_by_label("Pavadinimas")).to_have_value("Pusė taisyklės")
+        self.edit_button(self.SEEDED).click()
+        self.leave()
+        # Now the seeded rule's form is open, not the new one.
+        expect(self.page.get_by_role("heading", name="Redaguoti taisyklę")).to_be_visible()
+        expect(self.page.get_by_label("Pavadinimas")).to_have_value(self.SEEDED)
+
+    def test_a_second_edit_button_over_an_untouched_form_just_switches(self):
+        self.open("/keywords")
+        self.edit_button(self.SEEDED).click()
+        expect(self.page.get_by_role("heading", name="Redaguoti taisyklę")).to_be_visible()
+        self.assertFalse(self.browser_prompt_is_armed())
+        self.page.get_by_role("button", name="Atšaukti").click()
+        expect(self.page.get_by_role("heading", name="Redaguoti taisyklę")).to_have_count(0)
+        self.page.get_by_role("button", name="Nauja taisyklė").click()
+        expect(self.page.get_by_role("heading", name="Nauja taisyklė", level=2)).to_be_visible()
+        # An empty new form is nothing to lose: the edit button swaps it at once.
+        self.edit_button(self.SEEDED).click()
+        expect(self.asked()).to_have_count(0)
+        expect(self.page.get_by_label("Pavadinimas")).to_have_value(self.SEEDED)
+
+    def test_leaving_the_page_with_a_changed_rule_form_asks(self):
+        self.open("/keywords")
+        self.edit_button(self.SEEDED).click()
+        stems = self.page.get_by_label("Žodžių kamienai")
+        stems.fill("ežer")
+        stems.press("Enter")
+        self.assertTrue(self.browser_prompt_is_armed())
+        self.nav("Skelbimai").click()
+        expect(self.asked()).to_be_visible()
+        expect(self.page).to_have_url(re.compile(r"/keywords$"))
+        self.stay()
+        expect(self.page.get_by_role("button", name="Pašalinti „ezer“")).to_be_visible()
+        self.nav("Skelbimai").click()
+        self.leave()
+        expect(self.page).to_have_url(re.compile(r"/listings"))
+        # Nothing was saved: the seeded rule keeps its one stem.
+        rule = next(
+            r for r in self.api.get("/keywords/?include_inactive=true") if r["label"] == self.SEEDED
+        )
+        self.assertNotIn("ezer", rule["terms"])
+
+    def test_a_form_closed_by_saving_or_cancelling_does_not_ask_later(self):
+        self.open("/keywords")
+        self.edit_button(self.SEEDED).click()
+        self.page.get_by_role("button", name="Atšaukti").click()
+        self.assertFalse(self.browser_prompt_is_armed())
+        self.nav("Skelbimai").click()
+        expect(self.page).to_have_url(re.compile(r"/listings"))
