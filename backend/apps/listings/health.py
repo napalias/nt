@@ -4,7 +4,8 @@ ScrapeRun is the history; SourceState is the one-row-per-source answer to "is it
 when may it be tried again?". The state is a pure function of the source's finished runs, so
 `refresh_state` can rebuild it at any time and calling it twice changes nothing.
 
-Health, from the latest finished run (a run that is still going says nothing yet):
+Health is judged per target (house, plot, ...: Source.targets), from each target's latest
+finished run (a run that is still going says nothing yet):
 
     paused    the source is off the beat schedule in the registry (whatever its runs say)
     blocked   the latest run was blocked or needs a person (captcha, login, robots, 403/429)
@@ -12,6 +13,15 @@ Health, from the latest finished run (a run that is still going says nothing yet
     degraded  partial; a single failure (a retry is usually queued); ok right after failures
     healthy   ok, and the run before it was not a failure
     unknown   never ran
+
+The source's state is its worst target's (blocked > failing > degraded > healthy > unknown):
+with SCAN_PROPERTY_TYPES=house,plot the plot crawl runs after the house crawl, so the source's
+newest run alone would let a good plot run hide a house target that is blocked every day. Only
+the targets the source scans under SCAN_PROPERTY_TYPES count; a run with no property type (an
+old row, a gov crawl, a hand-started crawl of a spider without targets) counts for every
+target. The stored fields stay the source's: health, consecutive_failures, last_ok_at and
+last_error are the worst target's, and last_error starts with that target's name ("Namas: ")
+when the source scans several; last_run_at is the source's newest finished run.
 
 A failure is a run that saved nothing: failed, empty or blocked. Partial and ok runs end a
 streak. `run_spider` calls `record_run` after every crawl. Crawls started by hand with
@@ -30,16 +40,28 @@ from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
-from apps.listings.models import ScrapeRun, SourceState
+from apps.listings.models import Listing, ScrapeRun, SourceState
 from apps.listings.scrub import scrub_text
-from apps.listings.sources import SOURCES, Source, get_source
+from apps.listings.sources import SOURCES, Source, Target, get_source
 
 logger = logging.getLogger(__name__)
 
 Health = SourceState.Health
 Status = ScrapeRun.Status
+
+# Which target's state stands for the source: the highest. Paused is the source's, not a
+# target's (every target is paused at once).
+HEALTH_RANK = {
+    Health.UNKNOWN: 0,
+    Health.HEALTHY: 1,
+    Health.DEGRADED: 2,
+    Health.FAILING: 3,
+    Health.BLOCKED: 4,
+    Health.PAUSED: 5,
+}
 
 # What a finished run counts as for health.
 OK, PARTIAL, EMPTY, FAILED, BLOCKED = "ok", "partial", "empty", "failed", "blocked"
@@ -124,9 +146,32 @@ def _paused(spider: str) -> bool:
     return source is not None and not source.enabled
 
 
-def compute(spider: str) -> dict:
-    """SourceState field values for `spider`, from its finished runs."""
-    finished = _finished_runs(spider).order_by("-started_at", "-pk")
+def runs_of_target(runs: QuerySet[ScrapeRun], property_type: str) -> QuerySet[ScrapeRun]:
+    """The runs among `runs` that scanned the target of `property_type`. A run that recorded
+    no property type (an old row, a gov crawl, a spider without targets) counts for every
+    target: nothing says which one it scanned."""
+    return runs.filter(Q(property_type=property_type) | Q(property_type=""))
+
+
+def scanned_targets(source: Source) -> tuple[Target, ...]:
+    """The targets `source` scans under settings.SCAN_PROPERTY_TYPES. An unknown type there
+    fails run_spider loudly; the health read logs it and judges the source as one whole."""
+    try:
+        return source.active_targets(settings.SCAN_PROPERTY_TYPES)
+    except ValueError:
+        logger.exception("SCAN_PROPERTY_TYPES is not valid; judging %s as one", source.spider)
+        return ()
+
+
+def target_label(property_type: str) -> str:
+    """A target's name for the owner (Lithuanian, like the page): "Namas", "Sklypas"."""
+    return Listing.PropertyType(property_type).label if property_type else ""
+
+
+def _scope_fields(finished: QuerySet[ScrapeRun], paused: bool) -> dict:
+    """Health fields of one scope (a target's runs, or a whole source's), plus its latest
+    finished run under "latest"."""
+    finished = finished.order_by("-started_at", "-pk")
     latest_two = list(finished[:2])
     latest = latest_two[0] if latest_two else None
     previous = latest_two[1] if len(latest_two) > 1 else None
@@ -141,12 +186,33 @@ def compute(spider: str) -> dict:
     latest_outcome = outcome(latest) if latest else None
     previous_outcome = outcome(previous) if previous else None
     return {
-        "health": health_of(latest_outcome, previous_outcome, failures, _paused(spider)),
+        "health": health_of(latest_outcome, previous_outcome, failures, paused),
         "consecutive_failures": min(failures, 32767),  # PositiveSmallIntegerField
-        "last_run_at": _when(latest) if latest else None,
         "last_ok_at": _when(last_ok) if last_ok else None,
         "last_error": short_error(latest) if latest and latest_outcome != OK else "",
+        "latest": latest,
     }
+
+
+def compute(spider: str) -> dict:
+    """SourceState field values for `spider`, from its finished runs: its worst target's
+    state (see the module docstring), and its newest finished run as last_run_at."""
+    finished = _finished_runs(spider)
+    paused = _paused(spider)
+    source = _registry_source(spider)
+    targets = scanned_targets(source) if source is not None else ()
+    if targets:
+        scopes = [_scope_fields(runs_of_target(finished, t.property_type), paused) for t in targets]
+    else:  # not in the registry, or no valid target: the source as one whole
+        scopes = [_scope_fields(finished, paused)]
+    # max() keeps the first of equals: on a tie the earlier target in the registry speaks.
+    worst = max(scopes, key=lambda s: (HEALTH_RANK[s["health"]], s["consecutive_failures"]))
+    latest = worst.pop("latest")
+    if len(targets) > 1 and worst["last_error"] and latest.property_type:
+        label = target_label(latest.property_type)
+        worst["last_error"] = f"{label}: {worst['last_error']}"[:LAST_ERROR_CHARS]
+    newest = finished.order_by("-started_at", "-pk").first()
+    return {**worst, "last_run_at": _when(newest) if newest else None}
 
 
 def refresh_state(spider: str) -> SourceState:
