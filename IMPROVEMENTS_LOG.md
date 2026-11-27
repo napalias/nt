@@ -759,11 +759,11 @@ finding I acted on I first confirmed in the code, or it is being proven by a fai
 
 | Lens | Model | Result |
 |---|---|---|
-| Ingest, lifecycle and scan health (`apps/listings`, the write pipeline) | Opus, xhigh | pending |
+| Ingest, lifecycle and scan health (`apps/listings`, the write pipeline) | Opus, xhigh | 9 findings: 3 wrong behaviour, the backup among them |
 | Your layer: feed, marks, search, digest and alerts, dedup, geocoder | Opus, xhigh | 12 findings: 1 lost data, 2 wrong behaviour |
-| Scrapers | Opus, xhigh | pending |
-| Frontend code | Opus, xhigh | pending |
-| Security and operations boundary | Opus, xhigh | pending |
+| Scrapers | Opus, xhigh | 15 findings: 3 rule breaches, 3 wrong data |
+| Frontend code | Opus, xhigh | 14 findings: 4 that can lose your input |
+| Security and operations boundary | Opus, xhigh | 12 findings: the backups, and what a web page in your browser can reach |
 | Pages of the triage flow at 1440, 820 and 390 px | Opus, xhigh | 15 findings |
 | Settings and health pages and the shell, same widths | Opus, xhigh | 15 findings |
 | Tests and tooling | Sonnet | coverage map of your rules, 10 gaps ranked, 14 tooling defects |
@@ -864,19 +864,88 @@ for you: `PUBLIC_API_URL` is set in `docker-compose.yml` and `prod.yml` and read
 | V14 | settings, duplicates, activity | Copy slips: "Kanalai: Nenustatyta", a stale page description, "(live_browser)" shown to you. | defect | planned |
 | V15 | menu | Five of the thirteen menu entries are the old pages; "Paieška" is both a heading and a link. | defect | yours (section 8, item 10 is still open) |
 
-The four pending reviews (ingest, scrapers, frontend code, security) are added below when
-they land.
+**Ingest, lifecycle and scan health**
+
+| # | Finding | Checked | State |
+|---|---|---|---|
+| I1 | A crawl that is killed (`pnpm stop` or `restart`, Docker quitting) leaves its row "running". Catch-up counts that row as a scan, so that day's scan never happens and nothing reports it. Catch-up is also judged per source, not per target (house, plot). (`listings/tasks.py`, `extensions.py`) | reviewer confirmed; not yet by me | planned |
+| I2 | Health and the scan-problem message read only a source's newest finished run. The plot crawl always runs after the house crawl, so a good plot run hides a house target that comes back empty or blocked every day. This is the cause behind V1. (`listings/health.py`, `notify.py`) | reviewer confirmed; not yet by me | planned |
+| I3 | **The nightly backup fails open.** `pg_dump … \| gzip > file` runs through a shell, so a failed dump still exits 0, leaves a 20-byte file, is logged as completed, and the rotation then removes a real dump. Seven failed nights and no backup is left. Two reviewers found it independently. (`listings/tasks.py`) | yes | building (Opus) |
+| I4 | When an ad is re-seen "unchanged", every column outside the content hash is frozen: location and its precision, cadastral number, energy class, floors. The write path can also replace a street-level pin with a town fallback. (`listings/store.py`) | from the report | planned |
+| I5 | A field the spider failed to read is stored as if the seller removed it. A price that fails to parse writes false price-history rows and wipes the previous price; an empty description blanks the cleaned text. (`pipelines.py`, `store.py`) | mechanism confirmed by the reviewer, how often is unknown | planned, test first |
+| I6 | The README tells you to run `seed_listings` on the live database. It writes made-up ads under real source names. | from the report | planned |
+| I7 | No `EMAIL_TIMEOUT`: an SMTP server that stalls can block a database transaction or a crawl without limit. | plausible | planned |
+| I8 | Smaller: removed-ad detection compares ad addresses as raw strings; `sites.yml` is rewritten in place with no lock. | plausible | planned |
+
+**Security and operations**
+
+| # | Finding | Who could use it | Checked | State |
+|---|---|---|---|---|
+| S1 | **The nightly dumps do not pass your own restore drill.** They are written by `pg_dump` 17.12 (the backend image) from a 16.4 server and start with `\restrict` and `SET transaction_timeout`, which the 16.4 tools reject. | nobody; it is your safety net | I read the header of tonight's dump: 17.12 from 16.4, both lines present. The drill itself refused to run: Docker's disk is too full | planned: pin the client in `backend/Dockerfile` to the server's version, then rebuild. See D17 |
+| S2 | The same fail-open backup as I3. | nobody | yes | building |
+| S3 | No origin check on the API's write routes (only the live-browser and sites routes have one). Any web page open in your browser can post to `127.0.0.1:8000`: start paid Claude calls, send the digest, queue scans, rotate the Wi-Fi key. | a web page in your browser, also ad scripts on a portal page | reviewer confirmed for routes with no body | planned (Opus); needs the phone-gateway tests, so it needs power |
+| S4 | `ALLOWED_HOSTS = ["*"]` with debug on: a DNS-rebinding page could read and write the whole API, your home point and notes included. | a web page in your browser | plausible | planned, with S3 |
+| S5 | The older session browser serves its screen with no password and no origin check. Any page could drive a Chromium that holds your portal logins, while that fallback runs. | a web page, only while the fallback runs | plausible | yours, D18 |
+| S6 | The live browser runs Chromium as root without a sandbox on third-party pages, in a container that holds every `.env` secret and write access to `backend/` and `scrapers/`. | a malicious ad page plus a browser bug | plausible | planned |
+| S7 | The photo fetcher follows a redirect to any host, private addresses included. | a malicious ad | code confirmed | planned |
+| S8 | Server-side fetches in the frontend skip the gateway header; a future page load on a phone-allowed route would run with the Mac's rights. | nobody today | confirmed by the reviewer | planned |
+| S9 | No `.dockerignore`: every image build copies `backend/backups/*.sql.gz` (your notes, your home point) into an image layer. | nobody today | confirmed by the reviewer | planned |
+| S10 | The phone join link is the cookie itself: it never expires and cannot be taken back from one device. `prod.yml` is unsafe if it is ever used. | someone who once saw the QR | by design | yours |
+
+**Frontend code**
+
+| # | Finding | Checked | State |
+|---|---|---|---|
+| C1 | The note dialog opens with focus on its close button, not the text field. In triage, typing a note closes it at the first space and the next letters run as decisions. (`lib/ui/Dialog.svelte`, `lib/listings/NoteDialog.svelte`) | plausible | planned, with a browser test first |
+| C2 | Every opening of the list or of triage moves the visit clock. Thirty minutes after a visit began, the next opening starts a new visit, and ads you had not looked at yet leave "Nauji" and triage. | reviewer confirmed | yours, D19 |
+| C3 | Viewing and reminder dates save on every change. Editing by keyboard sends one request per keystroke in no fixed order, and clearing one part of the date sends an empty value and wipes the booked viewing. (`lib/progress/ViewingFields.svelte`) | plausible | planned, with a browser test first |
+| C4 | Unsaved edits on Nustatymai, a filter being edited and Raktažodžiai are thrown away without a word when you leave. | reviewer confirmed | planned |
+| C5 | Once Veikla has data on screen it hides every failed refresh, also after your own click on "Atnaujinti". Old state is shown as now. | reviewer confirmed | planned |
+| C6 | Address search on the current pages still uses the old client. When the geocoder is down the page says "nerasta, pabandykite tikslesnį adresą". | reviewer confirmed | planned |
+| C7 | Undo toasts last a fixed 8 seconds, do not pause on hover or focus, and on a phone sit over the bottom bars. | timer confirmed | planned |
+| C8 | Smaller: a late answer on the ad page can land on the next ad; a failed triage decision stays counted and its retry can resend one you undid; ads seen in the last half second before leaving stay unseen; map pins cannot be reached by keyboard. | mixed | planned |
+
+**Scrapers**
+
+| # | Finding | Checked | State |
+|---|---|---|---|
+| P1 | The 3 second minimum between requests was not a minimum. Scrapy's default spreads each wait over half to one and a half times the delay: 1.5 s on a 3 s source, 5 s on pamario-nt, whose robots.txt asks for 10. | yes: a test failed first (`True is not False`) | merged (my own two-line fix: `RANDOMIZE_DOWNLOAD_DELAY = False`, pinned by the test) |
+| P2 | `infostatyba` sets `ROBOTSTXT_OBEY: False` and runs every day. Round 1 removed the same override from aruodas. | yes | yours, D16 |
+| P3 | Descriptions keep the broker's name, licence number, web address and "call me" lines; only phones and e-mails are scrubbed (your rule 6). Confirmed for skelbiu and alio. | reviewer confirmed | planned |
+| P4 | Plot sizes are parsed by four different number rules. Plots of 10 ha or more are stored a thousand times too small on capital and realu; "x ha" on a house ad a hundred times too small. | the parser behaviour is confirmed by the reviewer; a real ad with it is not | planned, test first |
+| P5 | Both government spiders (`infostatyba`, `tpdris`) are scheduled but were never checked against the sites: no saved page, no test, guessed selectors, and a key match that can merge different permits into one row. | plausible | yours, D16 |
+| P6 | pamario-nt: when the category redirects to its single object the walk never ends, so removed-ad detection can never run for it. | reviewer confirmed | planned |
+| P7 | A broken page after page 1, or a pager selector that stops matching, counts as the natural end, so a cut walk is marked complete and removed-ad detection trusts it. | plausible | planned |
+| P8 | Disguise beyond D8: the `curl_cffi` handler imitates Chrome's TLS fingerprint with our user agent removed, and the recon browser says it is Chrome 131 on a Mac. `CLAUDE.md` bans fingerprint spoofing in rule 13 and names `curl_cffi` in the stack table. | reviewer confirmed | yours, with D8 |
+| P9 | `scrapy crawl test` calls httpbin.org and writes a made-up "Test Listing — Kretinga" into whichever database it is pointed at; in the containers that is the real one, and your rule 8 means it then stays. | reviewer confirmed | planned (switch the spider's write off) |
+| P10 | Smaller: skelbiu fetches every card though the card already names its district (9 of 24 fetched only to be skipped); capital never fetches house shares, which four other sources keep as houses; realu ignores its "Statusas" row; aruodas is not built on the shared base; a race in the browser-profile lock. | mixed | planned; house shares are yours |
+
+**Docker's disk.** At 20:16 it had 0.8 GB free, the state that stops your database (D9, a
+week ago). My own run had added to it: every worktree gets a dependency cache of several
+hundred MB. I removed six unused caches, five of them from worktrees whose branches were
+merged days ago, and it has 1.9 GB free now. That is still far under the 5 GB line. The big
+items are yours to judge: 28 GB of images (6 GB unused) and 13 GB of build cache.
 
 ### Tasks and models
 
 | Task | What | Model | State |
 |---|---|---|---|
 | R4-D1 | Eight doc fixes | Haiku | merged (cdbb57f); I read the diff |
-| R4-B1 | Backend guard rails: A4, A6, half of A8 | Sonnet | building |
-| R4-B2 | Tooling guard rails: A5, A7, the scraper half of A8 | Sonnet | building |
+| R4-B1 | Backend guard rails: A4, A6, half of A8. One mixin on every admin class of the four apps, 30 new tests | Sonnet | merged (d1f49f9); I read the diff |
+| R4-B2 | Tooling guard rails: A5, A7, the scraper half of A8. The seed now needs a marker only `wt.sh up` sets; 16 new scraper tests, 6 seed-guard tests | Sonnet | merged (5522b5d); I read the diff |
+| R4-M2 | Digest, alerts and similar ads leave out what the list leaves out: A3. 24 new tests, 19 of them failed on the old code | Sonnet | merged (50be1dd); I read the diff |
+| R4-P1 | The download delay is a fixed minimum: P1 | me, two lines, test first | merged (cbdbdf6) |
 | R4-M1 | Marks and notes on merge: A1, A2, A9 | Opus | building |
-| R4-M2 | Digest, alerts and similar ads leave out what the list leaves out: A3 | Sonnet | building |
+| R4-K1 | The nightly backup fails closed: I3 | Opus | building |
 | R4-U1, R4-U2 | The page defects and rule breaches above, split by page group, with the design skill, then looked at by a model that did not build them | Sonnet, checked by Opus | planned, needs power |
+| R4-S1 | Origin check on the API's write routes and a real `ALLOWED_HOSTS`: S3, S4 | Opus | planned, needs power (the phone-gateway tests) |
+| R4-I1 | Scan bookkeeping: a killed crawl must not count as a scan, health per target: I1, I2, V1 | Opus | planned |
+| R4-P2 | Scraper data: one number parser for plot sizes, broker lines scrubbed, pamario-nt's endless walk: P3, P4, P6, P7 | Opus for the parser, Sonnet for the rest | planned |
+| R4-C1 | Frontend input safety: note dialog focus, viewing dates, unsaved-edit guard, Veikla refresh errors: C1, C3, C4, C5 | Sonnet, each with a browser test | planned, needs power |
+
+After the four merges, on `main`: backend 3136 passed, 2 skipped (3082 before, plus 30 and
+24); ruff clean; no migration drift; scrapers 685 tests pass, 1 skipped by design. I did not
+take a scraper baseline before the changes: 669 is the count two agents reported.
 
 Model rule, the same as in round 1: Opus where owner data is written or where judgment is
 still open, Sonnet once the approach is set, Haiku for exact mechanical edits. Each task has
@@ -899,6 +968,22 @@ its own worktree; I read every diff and rerun the suites on `main` before and af
   rarely used three (Lyginti, Pastaba, Nepatinka ši vieta) behind one "Daugiau" button.
 - **D15. `BUILD_PLAN.md` and the build commands.** The plan has never been ticked, so
   `/project:next` always answers Phase 0. Either tick what is built or retire the plan.
+- **D16. The two government spiders.** `infostatyba` ignores robots.txt and runs daily; both
+  it and `tpdris` were never checked against the real sites. Round 1 took the same robots
+  override out of aruodas. I would switch both off in the registry until someone has looked
+  at the sites and saved a page for a test. I changed nothing: it is a source you chose.
+- **D17. Backups you can restore.** Two steps, both yours to start. First free Docker disk
+  (D9 again: 1.9 GB free tonight), because the restore drill refuses to run below 5 GB and a
+  full disk stops the database. Then `pnpm backup` and `pnpm restore-check` on the file it
+  writes: that dump is made inside the 16.4 container, so it restores. The nightly files
+  need the client version pinned in `backend/Dockerfile` and one `pnpm start --build`; say
+  the word and I prepare that change. Until then a nightly file restores only by hand with
+  errors ignored (drop `-v ON_ERROR_STOP=1`; the two rejected lines are harmless).
+- **D18. The older session browser** (`docker compose --profile session`). It has no
+  password. `pnpm session` no longer uses it. I would retire it.
+- **D19. What a visit is.** Today a new visit starts 30 minutes after the last one began, and
+  ads you had not looked at then stop being "Nauji". The alternative: an ad stays new until
+  it has been on your screen. I would take the alternative; it is what triage already assumes.
 
 ### Execution log
 
@@ -910,3 +995,11 @@ its own worktree; I read every diff and rerun the suites on `main` before and af
 - 20:08 Build wave 1 at 62% battery, only from findings already checked: R4-B1, R4-B2, R4-D1.
 - 20:11 Build wave 2 at 56%: R4-M1, R4-M2. Page fixes held back: they need the browser checks.
 - 20:13 R4-D1 merged after I read its diff.
+- 20:14 The last four reviews in. Tonight's nightly dump read: written by pg_dump 17.12 from
+  a 16.4 server.
+- 20:16 The restore drill refused to run: Docker's disk had 0.8 GB free. Private copy
+  stopped, six unused dependency caches removed (five from worktrees merged days ago),
+  1.9 GB free.
+- 20:17 R4-K1 started at 47% battery. R4-B1, R4-B2, R4-M2 back, diffs read, merged.
+- 20:20 Suites on `main` after the merges: all pass (numbers above). R4-P1 written by me
+  test-first and merged.

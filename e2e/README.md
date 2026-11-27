@@ -31,8 +31,10 @@ wait: the dev server compiles a page on first use.
 
 The seed runs through `manage.py shell` in the private backend and **clears the owner's tables
 first** (listings, marks, areas, rules, filters, attention items, scan runs). It refuses to run
-unless the database name starts with `realestate_` and is not `realestate`, which is the real
-one. Run twice it gives the same state. Each `e2e` run reseeds, so every run starts equal.
+unless the backend carries `NT_PRIVATE_APP=1` (only `scripts/wt.sh up` sets it, on the private
+backend), the database is named `realestate_<checkout>`, and that name is neither the real
+`realestate` nor a restored copy (`realestate_restored_*`, `realestate_restorecheck_*`).
+Run twice it gives the same state. Each `e2e` run reseeds, so every run starts equal.
 
 ## What the seed gives (the tests rely on these numbers)
 

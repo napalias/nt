@@ -265,8 +265,8 @@ Everything else is optional and documented, with its default, in `.env.example`:
 - Backend uses **pytest** with `pytest-django` and `model-bakery` for factories
 - Test files go in `apps/<app>/tests/` (not a top-level `tests/` directory)
 - Use `baker.make(Listing)` to create model instances in tests — don't write manual factory functions
-- `conftest.py` at `backend/conftest.py` for shared fixtures (db, client, etc.); it also keeps every test away from TypeSafe and Telegram
-- **Run tests through `scripts/wt.sh`.** It runs the suite for the checkout you are in (the main repo or a worktree of it) against a throwaway database named for that checkout (`realestate_<slug>`, pytest's test database `test_realestate_<slug>`), never the real `realestate` one, and blanks `ANTHROPIC_API_KEY` and `TYPESAFE_API_KEY` so no test can make a paid call. Its Celery uses Redis database 15, which no worker reads, so a task a test or private app queues never runs on the real workers; a private frontend's live browser socket points at `nt-wt-<checkout>-live`, never the stack's `live_browser`. It needs only `docker compose up -d postgres redis`.
+- `conftest.py` at `backend/conftest.py` for shared fixtures (db, client, etc.); it also keeps every test away from Anthropic, TypeSafe, Telegram and Brave Search
+- **Run tests through `scripts/wt.sh`.** It runs the suite for the checkout you are in (the main repo or a worktree of it) against a throwaway database named for that checkout (`realestate_<slug>`, pytest's test database `test_realestate_<slug>`), never the real `realestate` one, and blanks `ANTHROPIC_API_KEY` and `TYPESAFE_API_KEY` so no test can make a paid call. It also blanks the Telegram token and chat and `NOTIFY_EMAIL` and points SMTP at Mailpit, so a private app copy cannot message the owner. Its Celery uses Redis database 15, which no worker reads, so a task a test or private app queues never runs on the real workers; a private frontend's live browser socket points at `nt-wt-<checkout>-live`, never the stack's `live_browser`. It needs only `docker compose up -d postgres redis`.
 
 ```bash
 bash scripts/wt.sh backend pytest -q --reuse-db                        # backend (whole suite)
@@ -278,7 +278,7 @@ bash scripts/wt.sh backend python manage.py makemigrations --check --dry-run
 bash scripts/wt.sh up && bash scripts/wt.sh e2e && bash scripts/wt.sh down   # browser smoke suite
 ```
 
-- Frontend smoke tests live in `e2e/` (stdlib `unittest` + Playwright, run in the scrapers image, no new dependency). `bash scripts/wt.sh e2e` reseeds the private database from `e2e/seed.py` (it refuses any database not named `realestate_<slug>`) and exits non-zero on a failure. Run it after a frontend change that touches a page flow, and update the test when you change a flow on purpose.
+- Frontend smoke tests live in `e2e/` (stdlib `unittest` + Playwright, run in the scrapers image, no new dependency). `bash scripts/wt.sh e2e` reseeds the private database from `e2e/seed.py` (it refuses to run without the `NT_PRIVATE_APP=1` marker that only `wt.sh up` sets on the private backend, on any database not named `realestate_<slug>`, and on a restored copy's name) and exits non-zero on a failure. Run it after a frontend change that touches a page flow, and update the test when you change a flow on purpose.
 
 - The long-running containers mount the main checkout and carry the real `.env`. In a worktree never use `docker compose exec|up|down|build|run` and never rebuild a shared image (`.claude/agent-rules.md`). `bash scripts/wt.sh up` gives a worktree its own private app copy (throwaway migrated DB, dev servers, no host ports); `shot` screenshots a page of it into `.shots/`; `down` stops it, always run it when done.
 - **Scraper tests are stdlib `unittest`, and they run against whatever database `DATABASE_URL` names.** In the `scraper_worker` container that is the real database. Run them through `bash scripts/wt.sh scrapers ...` (a throwaway database), never with `docker compose exec scraper_worker python -m unittest ...`.
@@ -307,7 +307,7 @@ bash scripts/wt.sh up && bash scripts/wt.sh e2e && bash scripts/wt.sh down   # b
 ### Scrapy
 - One spider per source, named after the domain (`aruodas`, `domoplius`, ...)
 - Spiders only extract; pipelines validate, geocode, and persist
-- `DOWNLOAD_DELAY` minimum 3s, `CONCURRENT_REQUESTS_PER_DOMAIN: 1` — be polite
+- `DOWNLOAD_DELAY` minimum 3s, `CONCURRENT_REQUESTS_PER_DOMAIN: 1` — be polite. `RANDOMIZE_DOWNLOAD_DELAY` is off, so the delay is a true minimum (`scrapers/tests/test_polite_defaults.py` pins all three)
 - HTTPCACHE is off by default so scheduled scans always fetch fresh pages. Set `SCRAPY_HTTPCACHE=1` to enable it for dev iteration without re-hitting sites
 - Use `scrapy-playwright` only when the site requires JS rendering — default to plain Scrapy
 - Before writing or fixing a spider, run `pnpm inspect <site>` and read `scrapers/recon/out/<site>-*/report.md` for real selectors, card containers, pagination and JSON endpoints
@@ -323,9 +323,9 @@ bash scripts/wt.sh up && bash scripts/wt.sh e2e && bash scripts/wt.sh down   # b
 5. **Listing photos: link, don't re-host.** Store the source URL of each image; the frontend can hot-link via a thumbnail proxy if needed. Avoids copyright issues.
 6. **Phone numbers / contact info: don't store.** Link to original listing for contact.
 7. **Migrations are sacred.** Never edit a migration that's been applied. Create a new one.
-8. **Nothing is ever deleted.** No code path deletes listings, marks, notes, price history, disliked places or saved filters. "Remove" and "undo" mean an `is_active=False` flag or a status change, with a reason (`inactive_reason`: `not_seen`, `gone`, `stale`, `manual`). Ads the scans can no longer reach are switched off with `manage.py retire_listings`, which never deletes either; a later sighting switches an ad back on. Migrations only add tables and columns.
+8. **Nothing is ever deleted.** No code path deletes listings, marks, notes, price history, disliked places or saved filters. "Remove" and "undo" mean an `is_active=False` flag or a status change, with a reason (`inactive_reason`: `not_seen`, `gone`, `stale`, `manual`). Ads the scans can no longer reach are switched off with `manage.py retire_listings`, which never deletes either; a later sighting switches an ad back on. Migrations only add tables and columns. The Django admin cannot delete either (`NoDeleteAdminMixin` in `apps/listings/admin.py`, on every admin class of the listings, personal, search and classifier apps), and `apps/listings/tests/test_guard_rails.py` fails on a new ORM delete call or a new DELETE route that is not on its known list.
 9. **Only registry sources can have attention items or session state.** In `apps/listings/attention.py`, `open_item` (behind `open_for_block`) and `record_session_status` call `get_source(name)` and raise `ValueError` for a name that is not in `apps/listings/sources.py`, so a test spider or a mistyped name never opens an item, writes a state row or sends a message.
-10. **Tests never reach Anthropic, TypeSafe, Telegram, SMTP or a portal.** Mock at the boundary. `backend/conftest.py` turns Jev off and blanks the Telegram settings for every test; `scripts/wt.sh` blanks the AI keys.
+10. **Tests never reach Anthropic, TypeSafe, Telegram, SMTP or a portal.** Mock at the boundary. `backend/conftest.py` turns Jev off and blanks the Anthropic key and the Telegram settings for every test; `scripts/wt.sh` blanks the AI keys, the Telegram settings and the e-mail recipient.
 11. **No hard-coded radii or thresholds.** Put them in `backend/config/settings/base.py`, in the block of their feature, and read `settings.X`.
 12. **Code, comments and commit messages are English; UI text is Lithuanian.**
 13. **No evasion in scrapers.** No stealth plugins, fingerprint spoofing, user-agent rotation, paid unblocker or CAPTCHA solver (`.claude/agent-rules.md`). A CAPTCHA or login wall goes to the needs-attention queue for the owner (`docs/BROWSER_SESSIONS.md`).
