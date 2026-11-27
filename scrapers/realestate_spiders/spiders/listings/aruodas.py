@@ -1,10 +1,12 @@
 """Aruodas.lt spider — Lithuania's largest real estate portal.
 
 Usage:
-    scrapy crawl aruodas
-    scrapy crawl aruodas -a max_pages=2            # debug: limit pages
-    scrapy crawl aruodas -a property_type=namai     # houses only
-    scrapy crawl aruodas -a property_type=butai     # flats only
+    scrapy crawl aruodas                           # the registry's start URL and page cap
+    scrapy crawl aruodas -a max_pages=1            # explicit args win over the registry
+
+The start URL, `max_pages` and `property_type` come from the registry entry
+(apps/listings/sources.py): Kretinga houses only, at most 3 index pages (#15). Later pages
+are `<start URL>puslapis/N/`.
 
 Switched off in the registry (apps/listings/sources.py, `enabled=False`) and meant to stay
 off: aruodas answers bots with a PerimeterX / HUMAN challenge (not Cloudflare), and its
@@ -27,15 +29,11 @@ import re
 from datetime import UTC, datetime
 
 import scrapy
+from apps.listings.sources import get_source
 from scrapy.http import HtmlResponse
 
 from realestate_spiders.browser_session import BrowserSessionSpider
 from realestate_spiders.items import ListingItem
-
-CATEGORY_PATHS: dict[str, str] = {
-    "namai": "/namai/puslapis/{page}/",
-    "butai": "/butai/puslapis/{page}/",
-}
 
 PROPERTY_TYPE_MAP: dict[str, str] = {
     "namai": "house",
@@ -75,17 +73,21 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
         },
     }
 
-    def __init__(
-        self,
-        max_pages: int = 0,
-        property_type: str = "namai",
-        *args,
-        **kwargs,
-    ):
-        super().__init__(*args, **kwargs)
-        self.max_pages = int(max_pages)
-        self.property_type = property_type
+    def __init__(self, target: str | None = None, **kwargs):
+        source = get_source(self.name)
+        chosen = source.target(target or None)
+        args = {**source.crawl_args(chosen, {}), **kwargs}  # explicit -a args win
+        super().__init__(**args)
+        self.start_url: str = chosen.start_urls[0]
+        self.max_pages = int(getattr(self, "max_pages", 0) or 0)
+        self.property_type: str = getattr(self, "property_type", "namai")
         self.current_page = 1
+
+    def page_url(self, page: int) -> str:
+        """Index page `page` of the registry's start URL: aruodas pages are `.../puslapis/N/`."""
+        if page <= 1:
+            return self.start_url
+        return self.start_url.rstrip("/") + f"/puslapis/{page}/"
 
     def _playwright_meta(self) -> dict:
         """Common meta dict for all playwright requests."""
@@ -100,18 +102,16 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
         }
 
     async def start(self):  # Scrapy >=2.13 entry point; start_requests() is no longer called
-        path_template = CATEGORY_PATHS.get(self.property_type)
-        if not path_template:
+        if self.property_type not in PROPERTY_TYPE_MAP:
             self.logger.error(
                 "Unknown property_type=%s. Valid: %s",
                 self.property_type,
-                ", ".join(CATEGORY_PATHS),
+                ", ".join(PROPERTY_TYPE_MAP),
             )
             return
 
-        url = "https://www.aruodas.lt" + path_template.format(page=1)
         yield scrapy.Request(
-            url,
+            self.page_url(1),
             callback=self.parse_index,
             meta=self._playwright_meta(),
             dont_filter=True,
@@ -171,10 +171,8 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
             self.logger.info("Reached max_pages=%d, stopping", self.max_pages)
             return
 
-        path_template = CATEGORY_PATHS[self.property_type]
-        next_url = "https://www.aruodas.lt" + path_template.format(page=self.current_page)
         yield scrapy.Request(
-            next_url,
+            self.page_url(self.current_page),
             callback=self.parse_index,
             meta=self._playwright_meta(),
             dont_filter=True,
@@ -410,7 +408,7 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
 
         # Pattern: coordinates in JS variable or data attribute
         lat_match = re.search(r'"lat(?:itude)?"\s*:\s*([0-9]+\.[0-9]+)', body_text)
-        lng_match = re.search(r'"lng|lon(?:gitude)?"\s*:\s*([0-9]+\.[0-9]+)', body_text)
+        lng_match = re.search(r'"(?:lng|lon(?:gitude)?)"\s*:\s*([0-9]+\.[0-9]+)', body_text)
 
         if lat_match and lng_match:
             return lat_match.group(1), lng_match.group(1)
