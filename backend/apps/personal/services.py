@@ -5,6 +5,8 @@ change stamps) are plain functions with their own tests. Nothing here deletes a 
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import Enum
@@ -31,6 +33,8 @@ from apps.listings.models import Listing
 from apps.personal.marks import fold_marks
 from apps.personal.models import DislikedLocation, ListingMark, UserSettings
 from apps.personal.queries import sources_for
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -246,6 +250,119 @@ def apply_mark_to_property(
             if member.pk != listing.pk:
                 apply_mark(member, **change)
         return apply_mark(listing, **change)
+
+
+@dataclass(frozen=True)
+class MarkFix:
+    """One field of one listing's mark that reconciling sets to the property's value."""
+
+    listing_id: int
+    field: str
+    old: object
+    new: object
+
+
+def _is_empty(value: object) -> bool:
+    return value is None or value == "" or value is False
+
+
+def _property_target(marks: list[ListingMark]) -> dict[str, object]:
+    """The mark every listing of the property should carry, field by field, from fold_marks.
+
+    Only fields some listing has a value for are listed, so spreading the target never
+    clears anything. The stage is the latest-stamped non-empty one: when the latest change
+    was a clear on one listing while another still has a stage, the stage is kept, because
+    writing the clear would erase the other listing's stage."""
+    folded = fold_marks(marks)
+    target: dict[str, object] = {
+        "is_favourite": folded.is_favourite,
+        "seen_at": folded.seen_at,
+        "note": folded.note,
+        "viewing_at": folded.viewing_at,
+        "remind_at": folded.remind_at,
+        "hidden_at": folded.hidden_at,
+    }
+    staged = fold_marks(m for m in marks if m.stage)
+    target["stage"] = staged.stage
+    if staged.stage and staged.stage_changed_at is not None:
+        target["stage_changed_at"] = staged.stage_changed_at
+    return {name: value for name, value in target.items() if not _is_empty(value)}
+
+
+def _earliest(values: Iterable[datetime | None]) -> datetime | None:
+    present = [v for v in values if v is not None]
+    return min(present) if present else None
+
+
+def _latest(values: Iterable[datetime | None]) -> datetime | None:
+    present = [v for v in values if v is not None]
+    return max(present) if present else None
+
+
+def reconcile_property_marks(
+    listings: Iterable[Listing], *, dry_run: bool = False, now: datetime | None = None
+) -> list[MarkFix]:
+    """Give every listing of the given listings' properties the property's folded mark.
+
+    The feed's filters read a mark on any listing of a property, the card reads them folded
+    (fold_marks); they agree only while the listings carry the same mark. Owner writes keep
+    it so (apply_mark_to_property); dedup breaks it when it joins listings marked apart, and
+    calls this right after. Only values are spread, nothing is cleared: the notes are joined
+    (fold_notes), a favourite or "Slėpti" on one listing reaches all, the latest stage,
+    viewing time and reminder replace older ones. A listing with no mark row gets one only
+    when the property has something to carry. Returns what changed (or would, with
+    `dry_run`); each overwritten value is also logged."""
+    now = now or timezone.now()
+    given = list(listings)
+    if not given:
+        return []
+    member_ids = sorted({m.pk for group in sources_for(given).values() for m in group})
+    if len(member_ids) < 2:
+        return []
+    with transaction.atomic():
+        rows = ListingMark.objects.filter(listing_id__in=member_ids).order_by("listing_id")
+        if not dry_run:
+            rows = rows.select_for_update()
+        marks = {mark.listing_id: mark for mark in rows}
+        if not marks:
+            return []
+        target = _property_target(list(marks.values()))
+        favourited_at = _earliest(m.favourited_at for m in marks.values() if m.is_favourite)
+        note_updated_at = _latest(m.note_updated_at for m in marks.values())
+        fixes: list[MarkFix] = []
+        for listing_id in member_ids:
+            mark = marks.get(listing_id) or ListingMark(listing_id=listing_id)
+            changed = [
+                MarkFix(listing_id, name, getattr(mark, name), value)
+                for name, value in target.items()
+                if getattr(mark, name) != value
+            ]
+            if not changed:
+                continue
+            for fix in changed:
+                if _is_empty(fix.new) and not _is_empty(fix.old):
+                    raise ValueError(f"Reconciling would clear {fix.field} on {listing_id}")
+            fixes.extend(changed)
+            if dry_run:
+                continue
+            for fix in changed:
+                setattr(mark, fix.field, fix.new)
+                if fix.field == "is_favourite":
+                    mark.favourited_at = favourited_at or now
+                elif fix.field == "note":
+                    mark.note_updated_at = note_updated_at
+                # A replaced value leaves a trace. Notes are never replaced (the joined note
+                # holds the old one) and their text stays out of the log.
+                if fix.field != "note" and not _is_empty(fix.old):
+                    logger.info(
+                        "Marks of listing %s reconciled: %s %r -> %r",
+                        listing_id,
+                        fix.field,
+                        fix.old,
+                        fix.new,
+                    )
+            mark.save()
+    return fixes
 
 
 @dataclass(frozen=True)

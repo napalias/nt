@@ -11,6 +11,8 @@ import pytest
 from django.test import Client
 from django.utils import timezone
 
+from apps.classifier.dedup import Match, file_same
+from apps.classifier.models import ListingCluster
 from apps.listings.models import Listing, ListingChange, PriceChange
 from apps.personal import services
 from apps.personal.facts import PriceFacts, price_facts_for, utility_codes
@@ -290,6 +292,76 @@ class TestRowFields:
         cluster(a, b)
 
         assert _row(client, a)["stage"] == "negotiating"
+
+    def test_two_notes_survive_a_merge_and_an_edit(self, client):
+        a = make()
+        b = make(source="skelbiu")
+        old = timezone.now() - timedelta(days=5)
+        services.apply_mark(a, is_favourite=None, note="Šlapias rūsys", seen=None, now=old)
+        services.apply_mark(b, is_favourite=None, note="Skambinau, apžiūra penktadienį", seen=None)
+        cluster(a, b)
+
+        shown = _row(client, a)["note"]
+        assert shown == "Skambinau, apžiūra penktadienį\n\nŠlapias rūsys"
+        assert client.get(f"/api/listings/{b.pk}").json()["note"] == shown
+
+        # The owner edits what he sees; the write goes to both listings.
+        edited = shown + "\n\nKaina derama."
+        _put_mark(client, b.pk, {"note": edited})
+
+        assert _row(client, a)["note"] == edited
+        assert ListingMark.objects.get(listing=a).note == edited
+        assert "Šlapias rūsys" in ListingMark.objects.get(listing=b).note
+
+    def test_filters_and_card_agree_when_listings_disagree(self, client):
+        # Two cards marked apart: one rejected long ago, one with a viewing planned now.
+        a = make()
+        b = make(source="skelbiu")
+        old = timezone.now() - timedelta(days=5)
+        viewing = timezone.now() + timedelta(days=2)
+        services.apply_mark(a, is_favourite=None, note=None, seen=None, stage="rejected", now=old)
+        services.apply_mark(
+            b,
+            is_favourite=True,
+            note=None,
+            seen=None,
+            stage="viewing_planned",
+            viewing_at=viewing,
+            remind_at=date(2026, 12, 3),
+        )
+        # Dedup finds they are one house (vetoes off: baker fills the facts at random).
+        match = Match(ListingCluster.Method.FUZZY, 0.9, "test", {})
+        assert file_same(a, b, match, check_vetoes=False)[0] == "created"
+
+        [row] = feed(client)["results"]  # one card; either listing may represent it
+        card = row["id"]
+        assert (row["stage"], row["is_favourite"]) == ("viewing_planned", True)
+        assert row["remind_at"] == "2026-12-03"
+        # Every view and filter reads the same stage as the card.
+        assert ids(feed(client, hide_rejected="true")) == [card]
+        assert ids(feed(client, view="favourites", hide_rejected="true")) == [card]
+        assert ids(feed(client, view="rejected")) == []
+        assert ids(feed(client, stage="rejected")) == []
+        assert ids(feed(client, stage="viewing_planned")) == [card]
+        points = client.get("/api/listings/map", {"hide_rejected": "true"}).json()["points"]
+        assert [p["id"] for p in points] == [card]
+        # Both listings now carry the property's mark.
+        for listing in (a, b):
+            mark = ListingMark.objects.get(listing=listing)
+            assert (mark.stage, mark.viewing_at, mark.is_favourite) == (
+                "viewing_planned",
+                viewing,
+                True,
+            )
+
+    def test_identical_notes_fold_to_one(self, client):
+        a = make()
+        b = make(source="skelbiu")
+        services.apply_mark(a, is_favourite=None, note="Šlapias rūsys", seen=None)
+        services.apply_mark(b, is_favourite=None, note="Šlapias rūsys", seen=None)
+        cluster(a, b)
+
+        assert _row(client, a)["note"] == "Šlapias rūsys"
 
 
 class TestDaysOnMarket:

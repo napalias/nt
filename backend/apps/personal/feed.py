@@ -27,8 +27,10 @@ always agree (they all go through `feed_queryset` and `view_q`):
 - `all`, `new` and `hidden` show active ads unless `include_inactive`; `inactive` shows only
   inactive ones. Ads excluded with the older "hide this ad" button (ExcludedListing) are
   left out of every view.
-- New: first seen after the previous visit (UserSettings.previous_visit_at); before any
-  previous visit, not yet marked seen.
+- New: the property first seen, on any of its portals, after the previous visit
+  (UserSettings.previous_visit_at); before any previous visit, not yet marked seen. The
+  newest and oldest sorts and a row's `first_seen_at` use that same first sighting, so a
+  re-post of an old house on another portal is not new.
 """
 
 from __future__ import annotations
@@ -51,7 +53,9 @@ from django.db.models import (
     OuterRef,
     Q,
     QuerySet,
+    Subquery,
 )
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from ninja import Query, Router
@@ -271,11 +275,25 @@ def _apply_filters(qs: QuerySet[Listing], filters: FeedFilters, ctx: FeedContext
     return within_home_distance(qs, ctx.max_home_distance_m, home=ctx.home)
 
 
+def _property_first_seen() -> Coalesce:
+    """The property's first sighting: the earliest `first_seen_at` of the listing and every
+    listing clustered with it, in the row's own query. A re-post on another portal can
+    represent the property (more photos), but it does not make an old property new."""
+    earliest = (
+        Listing.objects.filter(clusters__listings=OuterRef("pk"))
+        .order_by("first_seen_at")
+        .values("first_seen_at")[:1]
+    )
+    # In no cluster: the subquery finds nothing and the listing's own sighting counts.
+    return Coalesce(Subquery(earliest), F("first_seen_at"))
+
+
 def _annotate(qs: QuerySet[Listing], ctx: FeedContext) -> QuerySet[Listing]:
-    """The per-row flags every view and count filters on: is_hidden, is_favourite, is_new,
-    price_dropped, home_distance_m."""
+    """The per-row flags every view and count filters on: property_first_seen_at, is_hidden,
+    is_favourite, is_new, price_dropped, home_distance_m."""
+    qs = qs.annotate(property_first_seen_at=_property_first_seen())
     if ctx.previous_visit_at is not None:
-        is_new = Q(first_seen_at__gt=ctx.previous_visit_at)
+        is_new = Q(property_first_seen_at__gt=ctx.previous_visit_at)
     else:
         is_new = ~_property_mark_q(seen_at__isnull=False)
     # Hidden = in a disliked place, or set aside by the owner ("Slėpti") on any of its
@@ -329,7 +347,7 @@ def view_counts(qs: QuerySet[Listing], ctx: FeedContext) -> dict[str, int]:
 
 
 def _ordered(qs: QuerySet[Listing], sort: FeedSort, ctx: FeedContext) -> QuerySet[Listing]:
-    newest = (F("first_seen_at").desc(),)
+    newest = (F("property_first_seen_at").desc(),)
     if sort == FeedSort.SCORE:
         keys = (F("keyword_score").desc(), *newest)
     elif sort == FeedSort.PRICE_ASC:
@@ -355,7 +373,7 @@ def _ordered(qs: QuerySet[Listing], sort: FeedSort, ctx: FeedContext) -> QuerySe
         keys = (F("plot_area_ares").desc(nulls_last=True),)
     elif sort == FeedSort.OLDEST:
         # The mirror of newest, ties included: the longest on the list first.
-        return qs.order_by(F("first_seen_at").asc(), F("pk").asc())
+        return qs.order_by(F("property_first_seen_at").asc(), F("pk").asc())
     else:  # newest, and distance without a home point
         keys = newest
     return qs.order_by(*keys, F("pk").desc())
@@ -445,7 +463,9 @@ def _row_fields(
         "location_precision": listing.location_precision,
         "photo_urls": photo_urls[:photos] if photos is not None else photo_urls,
         "photo_count": len(photo_urls),
-        "first_seen_at": listing.first_seen_at,
+        # The property's first sighting, like days_on_market and the newest sort; each
+        # source keeps its own in `sources`.
+        "first_seen_at": min(m.first_seen_at for m in members),
         "last_seen_at": listing.last_seen_at,
         "is_active": listing.is_active,
         "inactive_since": listing.inactive_since,

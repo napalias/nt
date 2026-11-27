@@ -2,6 +2,7 @@
 verdicts, cluster merges and the canonical ad. No test reaches Anthropic or TypeSafe: AI is
 off (blank key) unless a test sets a key and patches the client."""
 
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from itertools import count
 from unittest.mock import MagicMock, patch
@@ -9,6 +10,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from django.conf import settings as django_settings
 from django.contrib.gis.geos import Point
+from django.utils import timezone
 from model_bakery import baker
 
 from apps.classifier import judge, llm
@@ -28,6 +30,8 @@ from apps.classifier.models import DedupPair, JudgmentLog, ListingCluster
 from apps.classifier.tests.helpers import COMPARE_PAYLOAD, make_client, make_response
 from apps.listings.models import Listing, ListingPhotoHash
 from apps.listings.normalize import address_key
+from apps.personal.models import ListingMark
+from apps.personal.services import apply_mark
 
 LNG, LAT = 21.2420, 55.8835
 POINT = Point(LNG, LAT, srid=4326)
@@ -1107,6 +1111,110 @@ class TestClusters:
 
         cluster.refresh_from_db()
         assert cluster.canonical == b
+
+
+# --- The owner's marks when listings become one property ---
+
+_SPREAD = ("is_favourite", "note", "stage", "stage_changed_at", "viewing_at", "remind_at")
+
+
+def _mark(listing: Listing, at: datetime | None = None, **change) -> None:
+    change = {"is_favourite": None, "note": None, "seen": None, **change}
+    apply_mark(listing, now=at or timezone.now(), **change)
+
+
+def _mark_of(listing: Listing) -> ListingMark:
+    """The listing's mark row, or an empty unsaved one: a missing row reads as no mark."""
+    return ListingMark.objects.filter(listing=listing).first() or ListingMark()
+
+
+def _carried(listing: Listing) -> tuple:
+    mark = _mark_of(listing)
+    return tuple(getattr(mark, f) for f in (*_SPREAD, "hidden_at", "seen_at"))
+
+
+@pytest.mark.django_db
+class TestMergeReconcilesMarks:
+    """When dedup joins listings into one property, every listing gets the property's folded
+    mark (personal.marks.fold_marks), so the feed's SQL filters ("any listing") and the card
+    (the fold) cannot disagree. A merge only spreads values: it never clears one."""
+
+    def test_a_new_cluster_gives_both_listings_the_property_mark(self):
+        a, b = _duplicate()
+        old = timezone.now() - timedelta(days=5)
+        viewing = timezone.now() + timedelta(days=1)
+        _mark(a, old, note="Šlapias rūsys", stage="rejected", seen=True)
+        _mark(b, note="Skambinau", stage="viewing_planned", is_favourite=True, viewing_at=viewing)
+        _mark(b, remind_at=date(2026, 12, 3), hidden=True)
+
+        assert file_same(a, b, _match())[0] == "created"
+
+        assert _carried(a) == _carried(b)
+        mark = _mark_of(a)
+        assert mark.note == "Skambinau\n\nŠlapias rūsys"
+        assert (mark.stage, mark.viewing_at, mark.is_favourite) == (
+            "viewing_planned",
+            viewing,
+            True,
+        )
+        assert mark.remind_at == date(2026, 12, 3)
+        assert mark.hidden_at is not None
+        assert mark.seen_at == old == _mark_of(b).seen_at  # a's, the only one
+        assert mark.favourited_at is not None
+
+    def test_a_merge_never_clears_a_stage_some_listing_has(self):
+        a, b = _duplicate()
+        old = timezone.now() - timedelta(days=5)
+        _mark(a, old, stage="rejected")
+        _mark(b, old, stage="call")
+        _mark(b, stage="")  # cleared later: the latest stage change is a clear
+
+        file_same(a, b, _match())
+
+        assert _mark_of(a).stage == "rejected"
+        assert _mark_of(b).stage == "rejected"
+
+    def test_an_ad_joining_a_marked_property_takes_its_mark(self):
+        a, b = _duplicate()
+        x = _listing("aruodas", address_raw="Vilniaus g. 12")
+        _cluster(a, x)
+        _mark(a, stage="negotiating", note="Derybos dėl kainos")
+        _mark(x, stage="negotiating", note="Derybos dėl kainos")
+
+        assert file_same(b, a, _match())[0] == "joined"
+
+        assert _mark_of(b).stage == "negotiating"
+        assert _mark_of(b).note == "Derybos dėl kainos"
+        assert _carried(a) == _carried(b) == _carried(x)
+
+    def test_unmarked_listings_get_no_mark_rows(self):
+        a, b = _duplicate()
+
+        file_same(a, b, _match())
+
+        assert not ListingMark.objects.exists()
+
+    def test_the_run_and_an_owner_same_reconcile_too(self, no_ai):
+        a, b = _duplicate()
+        _mark(a, stage="call")
+        run_dedup()
+        assert _mark_of(b).stage == "call"
+
+        x = _listing("aruodas", city="Palanga")
+        _mark(x, is_favourite=True)
+        decide(x, a, "same")
+        assert {_mark_of(m).is_favourite for m in (a, b, x)} == {True}
+        assert {_mark_of(m).stage for m in (a, b, x)} == {"call"}
+
+    def test_an_ad_put_back_by_undo_takes_the_property_mark(self):
+        a, b = _duplicate()
+        decide(a, b, "same")
+        decide(a, b, "different")
+        _mark(a, stage="viewed")
+
+        decide(a, b, "unsure")  # undo: b goes back into the group
+
+        assert _mark_of(b).stage == "viewed"
 
 
 # --- The judge: Jev and Claude in the grey band ---
