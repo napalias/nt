@@ -152,7 +152,7 @@ Once a day the app sends the new matching ads and price drops by e-mail and/or T
 - Telegram: `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (both needed).
 - Tuning: `DIGEST_CHANNELS`, `DIGEST_HOUR`, `DIGEST_MAX_ADS`, `DIGEST_FIRST_RUN_HOURS`, `APP_BASE_URL`.
 
-Check the result without sending anything: the card on `/settings`, or `docker compose exec backend python manage.py send_digest --dry-run`. The needs-attention messages go through the same e-mail and Telegram settings. The hourly scan-problem e-mail uses `NOTIFY_EMAIL` as one address, so give it one address.
+Check the result without sending anything: the card on `/settings`, or `docker compose exec backend python manage.py send_digest --dry-run`. The needs-attention messages go through the same e-mail and Telegram settings. `NOTIFY_EMAIL` takes several comma-separated addresses for the digest, the needs-attention messages and the hourly scan-problem e-mail alike.
 
 ### Instant alerts and reminders
 

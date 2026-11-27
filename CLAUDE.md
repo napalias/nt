@@ -120,7 +120,8 @@ nt/
     │   │                       #   preferences, property; ui = design-system page
     │   ├── lib/
     │   │   ├── api/            # typed clients: activity.ts, app.ts, dedup.ts, digest.ts,
-    │   │   │                   #   keywords.ts, market.ts, scrapes.ts, http.ts (fetch helpers),
+    │   │   │                   #   keywords.ts, lan.ts, market.ts, scrapes.ts, sites.ts,
+    │   │   │                   #   system.ts, http.ts (fetch helpers),
     │   │   │                   #   older client.ts; schema.d.ts is generated from OpenAPI
     │   │   ├── ui/             # shared primitives (Button, Card, Dialog, Field, Badge, Toaster,
     │   │   │                   #   LiveScreen, ...), imported as `from '$lib/ui'`
@@ -257,7 +258,7 @@ The `.env` file (copied from `.env.example`) must define:
 | `SECRET_KEY` | (any random string) | Django secret key; with `DATABASE_URL`, one of the two settings with no default |
 | `DEBUG` | `True` | Listed in `.env.example` but not read: `dev.py` sets `DEBUG = True`, `prod.py` sets `False` |
 
-Everything else is optional and documented, with its default, in `.env.example`: `SCAN_PROPERTY_TYPES` (`house`; add `plot` to scan land plots), `INACTIVE_AFTER_MISSED_SCANS`, the scan retry variables, the e-mail (`EMAIL_*`, `NOTIFY_EMAIL`) and Telegram variables, the daily digest (`DIGEST_*`, `APP_BASE_URL`), instant alerts and reminders (`INSTANT_ALERT_*`, `REMINDER_*`), browser sessions (`BROWSER_SESSION_*`, `CAPTCHA_HANDLER`), the AI keys (`ANTHROPIC_API_KEY`, `TYPESAFE_API_KEY`, `JEV_*`), site discovery (`BRAVE_SEARCH_API_KEY`, `SITE_DISCOVERY_*`), the dedup thresholds (`DEDUP_*`) and production settings. Every setting is read in `backend/config/settings/base.py` (scrapers: `scrapers/realestate_spiders/settings.py`); a new tunable goes into `base.py` in its feature's block, with its variable added to `.env.example`. Never read or print the real `.env`.
+Everything else is optional and documented, with its default, in `.env.example`: `SCAN_PROPERTY_TYPES` (`house,plot`; set `house` for houses only), `INACTIVE_AFTER_MISSED_SCANS`, the scan retry variables, the e-mail (`EMAIL_*`, `NOTIFY_EMAIL`) and Telegram variables, the daily digest (`DIGEST_*`, `APP_BASE_URL`), instant alerts and reminders (`INSTANT_ALERT_*`, `REMINDER_*`), browser sessions (`BROWSER_SESSION_*`, `CAPTCHA_HANDLER`), the AI keys (`ANTHROPIC_API_KEY`, `TYPESAFE_API_KEY`, `JEV_*`), site discovery (`BRAVE_SEARCH_API_KEY`, `SITE_DISCOVERY_*`), the dedup thresholds (`DEDUP_*`) and production settings. Every setting is read in `backend/config/settings/base.py` (scrapers: `scrapers/realestate_spiders/settings.py`), except `TYPESAFE_API_KEY`, which `apps/classifier/judge.py` reads from the environment at call time; a new tunable goes into `base.py` in its feature's block, with its variable added to `.env.example`. Never read or print the real `.env`.
 
 ## Testing
 
@@ -296,7 +297,7 @@ bash scripts/wt.sh up && bash scripts/wt.sh e2e && bash scripts/wt.sh down   # b
 ### Svelte / TypeScript
 - Svelte 5 runes syntax (`$state`, `$derived`, `$effect`) — not the legacy `$:` syntax
 - All API types come from `src/lib/api/schema.d.ts` (generated, never hand-edited). Regenerate it with `bash scripts/wt.sh openapi` after any backend API change; never write an API type by hand
-- Calls to the API go through the typed clients in `src/lib/api/` (`app.ts`, `dedup.ts`, `digest.ts`, `keywords.ts`, `scrapes.ts`, built on the `http.ts` helpers `getJson`/`sendJson`). Add a call there when a page needs one; do not copy a call into a page. `client.ts` is the older client and stays as it is
+- Calls to the API go through the typed clients in `src/lib/api/` (`activity.ts`, `app.ts`, `dedup.ts`, `digest.ts`, `keywords.ts`, `lan.ts`, `market.ts`, `scrapes.ts`, `sites.ts`, `system.ts`, built on the `http.ts` helpers `getJson`/`sendJson`). Add a call there when a page needs one; do not copy a call into a page. `client.ts` is the older client and stays as it is
 - UI text is Lithuanian. Build pages from the primitives in `src/lib/ui` (`import ... from '$lib/ui'`), shown in every state on the `/ui` route; if one is missing, add it there and to `/ui`. `DESIGN.md` holds the rules
 - Ground geometry (distance between points, a circle as a polygon, a circle's bounding box) lives in one module, `src/lib/geo.ts`. Import from it; do not write a second copy in a page or component
 - URL is the source of truth for filter state — use SvelteKit's `$page.url` and load functions

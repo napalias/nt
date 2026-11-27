@@ -76,6 +76,15 @@ A test fails on any of these even if it never looks:
 | `test_scans.py` | the needs-attention item with its steps; dismiss asks first; the header count follows; sources and history |
 | `test_phone.py` | 390 px wide: list (also with the filter panel open), map and scans do not scroll sideways |
 | `test_lan.py` | the LAN door through the real nginx gateway (`wt.sh up` starts a private one, reachable here as http://localhost): sharing off refuses everything; join with the right, wrong and old key; the cookie's flags; a new key signs devices out; Mac-only pages and API refused; path tricks, forged headers, the websocket and big bodies refused; marks go through, drawing an area does not; the join link is rate-limited; a 390 px phone joins and uses the list, an ad, the map, compare, triage and progress with no refused call and no Mac-only link; the /settings card: on, new key, off |
+| `test_activity.py` | `/activity` (Veikla): the offline line, the attention item's buttons and the finished runs; no live browser, since the private app has none |
+| `test_ad_page.py` | `/listings/<id>`: the reserved badge, land facts, days and price cuts, "Mano eiga" (stage and viewing date), compare and print, market context and similar ads, and the change log |
+| `test_compare.py` | `/compare`: up to four ads side by side with the ids in the URL, and the selection toggle and tray shown on `/ui` |
+| `test_export.py` | the CSV export downloads what the list shows (a filtered export is shorter); `/listings/<id>/print` is a paper page without the app's navigation; the export button is driven on `/ui`, since the list does not carry it yet |
+| `test_list_round3.py` | `/listings` after round 3: the reserved badge and switch, land and stage filters, rejected properties, the "longest on the market" sort, the compare tray, the export and triage links, and the header (also at phone width) |
+| `test_photos.py` | `/listings/<id>`: the photo arrows, counter, arrow keys, swipe and a thumbnail strip that keeps the selected thumbnail in view |
+| `test_progress.py` | `/progress` ("Mano eiga"): the board of properties, the stage control on a card, viewing and reminder dates, and the strip of what is coming up |
+| `test_sites.py` | `/sites` ("Svetainės"): the owner's site list and the box to paste links into; the paste is answered in the browser, so `sites.yml` is not written |
+| `test_triage.py` | `/triage` ("Peržiūra"): the unseen ads one at a time, a decision on each, "Atgal" to undo it; the keys decide, go back and browse too |
 
 ## Deliberately not covered
 
@@ -87,8 +96,9 @@ A test fails on any of these even if it never looks:
 - **Sending a duplicate verdict.** It is a permanent decision with no undo in the API. Only the
   cancelled path is tested.
 - The older pages (`/`, `/search`, `/finder`, `/searches`, `/preferences`, `/property`), editing
-  a filter or rule, the home point picker, paging, map pin clicks and clusters, and keyboard-only
-  use.
+  a filter or rule, the home point picker, paging, map pin clicks and clusters, and keyboard use
+  outside the two flows below. The keys are tested on `/triage` (`test_triage.py`: f, x, s, z,
+  Backspace, n, o and the arrows) and in the photo lightbox (`test_photos.py`: the arrows and Escape).
 - Scale: twelve ads cannot show a slow list.
 
 ## Writing a test

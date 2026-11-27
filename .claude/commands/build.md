@@ -28,7 +28,7 @@ If empty, read BUILD_PLAN.md and pick the next incomplete task (first unchecked 
 - Write ONE test for the smallest provable behavior
 - Test file location: `apps/<app>/tests/test_<thing>.py`
 - Use `baker.make(Model)` for instances, not manual construction
-- Run: `docker compose exec backend pytest <test_file>::<TestClass>::<test_name> -x -v`
+- Run: `bash scripts/wt.sh backend pytest --reuse-db <test_file>::<TestClass>::<test_name> -x -v`
 - **MUST fail.** If it passes → the feature exists or the test is vacuous. Fix the test.
 
 ### GREEN — Minimal Pass
@@ -41,8 +41,8 @@ If empty, read BUILD_PLAN.md and pick the next incomplete task (first unchecked 
 ### REFACTOR — Clean While Green
 
 - Improve naming, remove duplication, apply CLAUDE.md conventions
-- Run lint: `docker compose exec backend ruff check --fix . && docker compose exec backend ruff format .`
-- Run full suite: `docker compose exec backend pytest`
+- Run lint: `bash scripts/wt.sh backend ruff check --fix . && bash scripts/wt.sh backend ruff format .`
+- Run full suite: `bash scripts/wt.sh backend pytest -q --reuse-db`
 - **ALL tests MUST pass.** If anything broke, fix it before moving on.
 
 ### Mark the unit done in your task list, then start the next unit.
@@ -54,9 +54,9 @@ If empty, read BUILD_PLAN.md and pick the next incomplete task (first unchecked 
 Run these checks — all must pass before the task is done:
 
 ```bash
-docker compose exec backend pytest -v                              # full test suite
+bash scripts/wt.sh backend pytest --reuse-db -v                    # full test suite
 docker compose exec backend python manage.py migrate --check       # no unapplied migrations
-docker compose exec backend ruff check .                           # lint clean
+bash scripts/wt.sh backend ruff check .                            # lint clean
 ```
 
 If the task touched frontend:
