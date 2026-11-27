@@ -2,6 +2,7 @@
 on a card, the viewing and reminder dates, and the strip of what is coming up. The seed has no
 stages, so each test sets what it needs through the API and puts it back afterwards."""
 
+import json
 import re
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
@@ -189,3 +190,134 @@ class ProgressPage(E2ETestCase):
         header = self.column("Skambinti").get_by_role("button", name=re.compile(r"^Skambinti"))
         header.click()
         expect(self.column("Skambinti").get_by_role("article")).to_have_count(0)
+
+
+FARM = "Sodyba prie miško Kartenoje"
+BOOKED = "2026-12-20T14:30:00"  # the viewing every test below starts from, Lithuanian time
+BOOKED_INPUT = "2026-12-20T14:30"
+
+
+class _ViewingDateEditing:
+    """Editing the viewing and reminder dates with the keyboard, part by part. The native
+    inputs fire `input` and `change` for every part that is edited, and an emptied part makes
+    the whole value empty: the fields must save once per finished edit and never take a half
+    entered value for "clear" (only "Išvalyti" clears). Run on both pages that show them."""
+
+    def prepare(self, listing: int) -> None:  # open the page where the two fields are shown
+        raise NotImplementedError
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.listing = self.api.listing_id(FARM)
+        self.addCleanup(self.api.mark, self.listing, stage=None, viewing_at=None, remind_at=None)
+        self.api.mark(self.listing, stage="call", viewing_at=BOOKED, remind_at="2026-12-18")
+        self.writes: list[dict] = []
+        mark_url = f"/me/listings/{self.listing}/mark"
+
+        def on_request(request) -> None:
+            if request.method == "PUT" and request.url.endswith(mark_url):
+                self.writes.append(json.loads(request.post_data or "{}"))
+
+        self.page.on("request", on_request)
+        self.prepare(self.listing)
+        self.viewing = self.page.get_by_label("Apžiūra", exact=True)
+        self.remind = self.page.get_by_label("Priminti", exact=True)
+        expect(self.viewing).to_have_value(BOOKED_INPUT)
+        expect(self.remind).to_have_value("2026-12-18")
+
+    def stored(self) -> dict:
+        row = next(r for r in self.api.listings()["results"] if r["id"] == self.listing)
+        return {"viewing_at": row["viewing_at"], "remind_at": row["remind_at"]}
+
+    def test_emptying_one_part_of_the_date_does_not_clear_the_viewing(self):
+        before = self.stored()
+        self.assertIsNotNone(before["viewing_at"])
+        self.viewing.focus()
+        self.page.keyboard.press("Backspace")  # empties the part under the cursor
+        self.page.wait_for_timeout(1500)  # longer than any wait the page may keep before saving
+        self.viewing.blur()
+        self.page.wait_for_timeout(500)
+        self.assertEqual([], self.writes, "a half-entered date was sent to the server")
+        self.assertEqual(before, self.stored())
+        # And the field shows what is saved again, not an emptied date.
+        expect(self.viewing).to_have_value(BOOKED_INPUT)
+
+    def test_emptying_one_part_of_the_reminder_does_not_clear_it(self):
+        before = self.stored()
+        self.remind.focus()
+        self.page.keyboard.press("Backspace")
+        self.page.wait_for_timeout(1500)
+        self.remind.blur()
+        self.page.wait_for_timeout(500)
+        self.assertEqual([], self.writes)
+        self.assertEqual(before, self.stored())
+        expect(self.remind).to_have_value("2026-12-18")
+
+    def test_stepping_the_viewing_with_the_arrow_keys_saves_once(self):
+        before = self.stored()
+        self.viewing.focus()
+        for _ in range(3):  # three edits of one part, each a valid date on its own
+            self.page.keyboard.press("ArrowUp")
+        expect(self.toast("Apžiūra:")).to_be_visible()
+        self.page.wait_for_timeout(1500)
+        self.assertEqual(1, len(self.writes), f"one save per finished edit, got {self.writes}")
+        self.assertIsNotNone(self.writes[0]["viewing_at"])
+        self.assertNotEqual(before["viewing_at"], self.stored()["viewing_at"])
+        self.assertEqual(before["remind_at"], self.stored()["remind_at"])
+
+    def test_leaving_the_field_saves_at_once(self):
+        before = self.stored()
+        self.remind.focus()
+        self.page.keyboard.press("ArrowUp")
+        self.page.keyboard.press("ArrowUp")
+        self.remind.blur()
+        expect(self.toast("Priminimas:")).to_be_visible()
+        self.page.wait_for_timeout(1500)
+        self.assertEqual(1, len(self.writes), f"one save per finished edit, got {self.writes}")
+        self.assertNotEqual(before["remind_at"], self.stored()["remind_at"])
+        self.assertEqual(before["viewing_at"], self.stored()["viewing_at"])
+
+    def test_a_visit_to_the_field_without_a_change_sends_nothing(self):
+        self.viewing.focus()
+        self.viewing.blur()
+        self.remind.focus()
+        self.remind.blur()
+        self.page.wait_for_timeout(1500)
+        self.assertEqual([], self.writes)
+
+    def test_the_clear_link_still_clears_and_undo_brings_it_back(self):
+        before = self.stored()
+        self.page.get_by_role("button", name="Išvalyti apžiūros laiką").click()
+        expect(self.toast("Apžiūros laikas išvalytas")).to_be_visible()
+        expect(self.viewing).to_have_value("")
+        self.assertIsNone(self.stored()["viewing_at"])
+        self.page.get_by_role("button", name="Atšaukti").click()
+        expect(self.viewing).to_have_value(BOOKED_INPUT)
+        self.assertEqual(before, self.stored())
+
+    def test_a_failed_save_puts_the_saved_value_back_and_says_so(self):
+        before = self.stored()
+        self.expect_api_error(500, f"/api/me/listings/{self.listing}/mark")
+        self.page.route(
+            f"**/api/me/listings/{self.listing}/mark",
+            lambda route: route.fulfill(status=500, json={"detail": "boom"}),
+        )
+        self.viewing.focus()
+        self.page.keyboard.press("ArrowUp")
+        self.viewing.blur()
+        expect(self.toast("Nepavyko išsaugoti")).to_be_visible()
+        expect(self.viewing).to_have_value(BOOKED_INPUT)
+        self.assertEqual(before, self.stored())
+
+
+class ViewingDatesOnTheAdPage(_ViewingDateEditing, E2ETestCase):
+    def prepare(self, listing: int) -> None:
+        self.open(f"/listings/{listing}")
+        expect(self.page.get_by_role("heading", level=1)).to_contain_text(FARM)
+
+
+class ViewingDatesOnTheBoard(_ViewingDateEditing, E2ETestCase):
+    def prepare(self, listing: int) -> None:
+        self.open("/progress")
+        card = self.page.get_by_role("article").filter(has_text=FARM)
+        card.get_by_role("button", name="Keisti datas").click()
