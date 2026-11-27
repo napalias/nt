@@ -39,6 +39,42 @@ class Sites(E2ETestCase):
         facebook = self.page.get_by_role("listitem").filter(has_text="NT Kretinga (Facebook grupė)")
         expect(facebook.get_by_text("Netikrinama")).to_be_visible()
 
+    def test_the_same_source_state_has_the_same_word_here_and_on_scans(self):
+        self.open("/sites")
+        here = {}
+        for name in ("Aruodas.lt", "Realu.lt"):
+            row = self.page.get_by_role("listitem").filter(has_text=name).first
+            badge = row.locator("span.rounded-full").last
+            here[name] = badge.inner_text().strip()
+            if name == "Realu.lt":
+                # Never scanned: grey "Tikrinama", not the green of a scan that worked.
+                self.assertNotIn("success", badge.get_attribute("class") or "")
+        self.open("/scans")
+        sources = self.page.get_by_role("region", name="Šaltiniai")
+        off = sources.get_by_text("Aruodas.lt", exact=True).locator("..").inner_text()
+        self.assertIn(here["Aruodas.lt"], off)
+        scans_row = sources.get_by_role("listitem").filter(
+            has=self.page.get_by_role("link", name="Realu.lt")
+        )
+        expect(scans_row.get_by_text(here["Realu.lt"], exact=True)).to_be_visible()
+        self.assertEqual({"Aruodas.lt": "Išjungta", "Realu.lt": "Tikrinama"}, here)
+
+    def test_a_list_that_does_not_match_the_crawlers_is_an_error_not_a_green_card(self):
+        def answer(route) -> None:
+            response = route.fetch()
+            body = response.json()
+            body["errors"] = ["Aruodas.lt: has a spider and status skip"]
+            route.fulfill(response=response, json=body)
+
+        self.page.route(lambda url: url.endswith("/api/sites/"), answer)
+        self.open("/sites")
+        notice = self.page.get_by_role("alert").filter(
+            has_text="sites.yml ir skaitytuvų sąrašas nesutampa"
+        )
+        expect(notice).to_be_visible()
+        expect(notice).to_contain_text("Aruodas.lt: has a spider and status skip")
+        self.assertEqual(0, self.page.locator(".border-status-drop-line").count())
+
     def test_pasted_links_report_what_was_added_and_what_was_already_there(self):
         sent: list[dict] = []
 
@@ -70,6 +106,27 @@ class Sites(E2ETestCase):
         expect(self.page.get_by_text("jau sąraše kaip „Aruodas.lt“")).to_be_visible()
         self.assertEqual([{"text": "naujas.lt\nhttps://www.aruodas.lt/x"}], sent)
         expect(self.page.get_by_label("Įklijuokite nuorodas")).to_have_value("")
+
+
+class SitesPinnedHeader(E2ETestCase):
+    def test_the_header_is_pinned_on_a_laptop(self):
+        self.open("/sites")
+        header = self.page.locator("#content header").first
+        self.assertEqual("sticky", header.evaluate("e => getComputedStyle(e).position"))
+        expect(header.get_by_text("Visos svetainės, kurias programa tikrina")).to_be_visible()
+
+
+class SitesPinnedHeaderOnAPhone(E2ETestCase):
+    viewport = PHONE
+
+    def test_nothing_is_pinned_under_the_app_header(self):
+        self.open("/sites")
+        expect(self.page.get_by_role("heading", name="Svetainės", level=1)).to_be_visible()
+        header = self.page.locator("#content header").first
+        self.assertEqual("static", header.evaluate("e => getComputedStyle(e).position"))
+        self.page.mouse.wheel(0, 500)
+        self.page.wait_for_timeout(300)
+        expect(self.page.get_by_role("heading", name="Svetainės", level=1)).not_to_be_in_viewport()
 
 
 class DiscoveryHarness(E2ETestCase):
