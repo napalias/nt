@@ -16,6 +16,9 @@ NEWSPIDER_MODULE = "realestate_spiders.spiders"
 # Crawl responsibly — be polite
 ROBOTSTXT_OBEY = True
 DOWNLOAD_DELAY = 3
+# The delay is a minimum, so it is fixed: Scrapy's default would wait anywhere between half
+# and one and a half times DOWNLOAD_DELAY (1.5 s on a 3 s source).
+RANDOMIZE_DOWNLOAD_DELAY = False
 CONCURRENT_REQUESTS_PER_DOMAIN = 1
 CONCURRENT_REQUESTS = 4
 

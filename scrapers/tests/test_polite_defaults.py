@@ -22,6 +22,12 @@ class PoliteProjectDefaultsTest(unittest.TestCase):
     def test_download_delay_is_at_least_three_seconds(self) -> None:
         self.assertGreaterEqual(get_project_settings().getfloat("DOWNLOAD_DELAY"), MIN_DELAY_S)
 
+    def test_the_delay_is_not_randomised_below_three_seconds(self) -> None:
+        # Scrapy's default spreads each wait over 0.5x to 1.5x of DOWNLOAD_DELAY, so a 3 s
+        # source would be asked again after 1.5 s (and pamario-nt, whose robots.txt asks for
+        # 10 s, after 5). The stated minimum is a minimum: the delay is fixed.
+        self.assertIs(get_project_settings().getbool("RANDOMIZE_DOWNLOAD_DELAY"), False)
+
     def test_one_request_at_a_time_per_domain(self) -> None:
         settings = get_project_settings()
         self.assertEqual(settings.getint("CONCURRENT_REQUESTS_PER_DOMAIN"), MAX_PER_DOMAIN)
