@@ -119,7 +119,7 @@
 	{:else if status}
 		<dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-sm">
 			<dt class="text-ink-subtle">Kanalai</dt>
-			<dd class="text-ink">{configured.length ? configured.map(channelName).join(', ') : 'Nenustatyta'}</dd>
+			<dd class="text-ink">{configured.length ? configured.map(channelName).join(', ') : 'Nenustatyti'}</dd>
 			<dt class="text-ink-subtle">Siunčiama</dt>
 			<dd class="text-ink tabular-nums">kasdien apie {hour}</dd>
 			<dt class="text-ink-subtle">Paskutinė</dt>

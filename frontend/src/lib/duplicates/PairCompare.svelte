@@ -2,7 +2,7 @@
 	import type { DedupPair } from '$lib/api/dedup';
 	import ListingPanel from './ListingPanel.svelte';
 	import { sourceLabel } from './labels';
-	import { historyLine, pairWhyLine, sameSourceLabel } from './reasons';
+	import { historyLine, pairReasonLines, sameSourceLabel } from './reasons';
 
 	interface Props {
 		pair: DedupPair;
@@ -13,6 +13,7 @@
 	const sameSource = $derived(pair.listing_a.source === pair.listing_b.source);
 	const sourceWhy = $derived(sameSourceLabel(pair));
 	const earlier = $derived(historyLine(pair.history));
+	const why = $derived(pairReasonLines(pair));
 </script>
 
 <div class="flex flex-col gap-4">
@@ -24,10 +25,19 @@
 				{#if sourceWhy}{sourceWhy}{/if}
 			</p>
 		{/if}
-		<p>
-			<span class="font-medium">Kodėl neaišku.</span>
-			{pairWhyLine(pair)}
-		</p>
+		<div class="flex flex-col gap-0.5">
+			<p class="font-medium">Kodėl neaišku.</p>
+			{#if why.fallback}
+				<p>{why.fallback}</p>
+			{:else}
+				{#if why.agree}
+					<p><span class="text-ink-muted">Sutampa:</span> {why.agree}</p>
+				{/if}
+				{#if why.differ}
+					<p><span class="text-ink-muted">Skiriasi:</span> {why.differ}</p>
+				{/if}
+			{/if}
+		</div>
 		{#if earlier}<p class="text-ink-muted">{earlier}</p>{/if}
 	</div>
 	<div class="grid gap-4 lg:grid-cols-2">

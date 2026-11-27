@@ -31,6 +31,12 @@ class Duplicates(E2ETestCase):
         )
         self.assertIn("Skelbiu.lt", self.page.locator("body").inner_text())
         expect(self.page.get_by_text("Kodėl neaišku.")).to_be_visible()
+        # What agrees and what differs are two lines, never one sentence that says both.
+        agree = self.page.get_by_text(re.compile(r"^Sutampa: "))
+        differ = self.page.get_by_text(re.compile(r"^Skiriasi: "))
+        expect(agree).to_have_count(1)
+        expect(differ).to_have_count(1)
+        self.assertNotIn("sutampa tik", self.page.locator("body").inner_text().lower())
 
         # Answer: the verdict is sent at once, not held back.
         self.page.get_by_role("button", name="Skirtingi objektai").click()

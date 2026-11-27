@@ -28,20 +28,33 @@ export interface Reasons {
 	vetoes: string[];
 }
 
-function addressText(signal: Json): { agree: boolean; text: string } | null {
+type Reason = { agree: boolean; text: string };
+
+/**
+ * What an address match means, as what agrees and what differs. A partial match is both, said
+ * as two things ("gyvenvietė sutampa" and "gatvė nesutampa arba nenurodyta"), never as one
+ * sentence that agrees and disagrees at once.
+ */
+function addressText(signal: Json): Reason[] {
 	switch (signal.match) {
 		case 'full':
-			return { agree: true, text: 'adresas sutampa' };
+			return [{ agree: true, text: 'adresas sutampa' }];
 		case 'street':
-			return { agree: true, text: 'gatvė ta pati, bet namo numeris nesutampa arba nenurodytas' };
+			return [
+				{ agree: true, text: 'gatvė ta pati' },
+				{ agree: false, text: 'namo numeris nesutampa arba nenurodytas' }
+			];
 		case 'settlement':
-			return { agree: true, text: 'sutampa tik gyvenvietė' };
+			return [
+				{ agree: true, text: 'gyvenvietė ta pati' },
+				{ agree: false, text: 'gatvė nesutampa arba nenurodyta' }
+			];
 		case 'settlement_differs':
-			return { agree: false, text: 'gyvenvietės skiriasi' };
+			return [{ agree: false, text: 'gyvenvietės skiriasi' }];
 		case 'street_differs':
-			return { agree: false, text: 'gatvės skiriasi' };
+			return [{ agree: false, text: 'gatvės skiriasi' }];
 		default:
-			return null;
+			return [];
 	}
 }
 
@@ -71,8 +84,10 @@ export function readReasons(signals: unknown): Reasons {
 	if (Object.keys(parts).length === 0) return out;
 	// With a hard veto the veto is the reason; the partial matches would only muddy it.
 	if (out.vetoes.length) return out;
-	const put = (item: { agree: boolean; text: string } | null) => {
-		if (item) (item.agree ? out.agree : out.differ).push(item.text);
+	const put = (item: Reason | Reason[] | null) => {
+		for (const one of Array.isArray(item) ? item : item ? [item] : []) {
+			(one.agree ? out.agree : out.differ).push(one.text);
+		}
 	};
 	const part = (key: string): Json | null => (isObject(parts[key]) ? (parts[key] as Json) : null);
 
@@ -196,17 +211,31 @@ const hasBreakdown = (signals: unknown) => {
 	return agree.length + differ.length + vetoes.length > 0;
 };
 
+const listed = (parts: string[]) => (parts.length ? `${parts.join(', ')}.` : '');
+
 /**
- * The "why unsure" sentence of a waiting pair. A pair the owner sent back to the queue carries
- * no score of its own (a manual row), so the breakdown is taken from the latest earlier state
- * that had one.
+ * The "why unsure" reading of a waiting pair as two lines, so what agrees and what differs are
+ * never one sentence. A pair the owner sent back to the queue carries no score of its own (a
+ * manual row), so the breakdown is taken from the latest earlier state that had one. `agree` ("adresas sutampa, taškai žemėlapyje sutampa.") and `differ` ("kaina
+ * skiriasi 12 %."). Either is '' when empty; both are '' when the matcher left nothing to
+ * quote, and `fallback` says so.
  */
-export function pairWhyLine(pair: DedupPair): string {
-	if (hasBreakdown(pair.signals)) return hesitationLine(pair.signals);
-	for (const entry of earlierStates(pair).reverse()) {
-		if (hasBreakdown(entry.signals)) return hesitationLine(entry.signals);
+export function pairReasonLines(pair: DedupPair): { agree: string; differ: string; fallback: string } {
+	let signals: unknown = pair.signals;
+	if (!hasBreakdown(signals)) {
+		signals = earlierStates(pair)
+			.reverse()
+			.map((entry) => entry.signals)
+			.find(hasBreakdown);
 	}
-	return hesitationLine(null);
+	const { agree, differ, vetoes } = readReasons(signals);
+	const lines = {
+		agree: listed(agree),
+		differ: listed([...differ, ...vetoes.map((v) => v.toLowerCase())]),
+		fallback: ''
+	};
+	if (!lines.agree && !lines.differ) lines.fallback = hesitationLine(null);
+	return lines;
 }
 
 /** One earlier decision: who, and what. A manual "unsure" is the owner sending the pair back. */
