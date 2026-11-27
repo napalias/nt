@@ -15,7 +15,6 @@ import scrapy
 from scrapy.spiderloader import SpiderLoader
 from scrapy.utils.project import get_project_settings
 
-
 # Spiders this check fails on today, left as they are on purpose (a finding for the owner, not
 # fixed here): the no-op `test` spider only lists `start_urls` and has no start() of its own.
 # Remove the entry when that spider gets an `async def start()` or is deleted.
