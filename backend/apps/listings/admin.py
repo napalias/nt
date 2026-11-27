@@ -12,8 +12,38 @@ from apps.listings.models import (
 )
 
 
+class _RefuseDelete:
+    def has_delete_permission(self, request, obj=None) -> bool:
+        return False
+
+
+class NoDeleteInlineMixin(_RefuseDelete):
+    """CLAUDE.md rule 8: nothing is ever deleted, so an inline offers no "Delete" checkbox."""
+
+    can_delete = False
+
+
+class NoDeleteAdminMixin(_RefuseDelete):
+    """The same guard for a ModelAdmin: no delete page, no bulk "delete selected".
+
+    Deleting a `Listing` would cascade through its price history, change log, photo hashes,
+    exclusion, evaluation, feedback and dedup pairs. "Remove" means an `is_active` flag or a
+    status change, edited in the admin like any other field. Put this first in the bases of
+    every ModelAdmin (and `NoDeleteInlineMixin` in every inline) of the listings, personal,
+    search and classifier apps; `test_admin_no_delete` walks the admin registry and fails for
+    a class that forgot it.
+    """
+
+    def get_actions(self, request):
+        # Django already hides the action when delete is refused; dropping it by name keeps
+        # that true even if a class later widens has_delete_permission.
+        actions = super().get_actions(request)
+        actions.pop("delete_selected", None)
+        return actions
+
+
 @gis_admin.register(Listing)
-class ListingAdmin(gis_admin.GISModelAdmin):
+class ListingAdmin(NoDeleteAdminMixin, gis_admin.GISModelAdmin):
     list_display = [
         "title",
         "source",
@@ -120,7 +150,7 @@ class ListingAdmin(gis_admin.GISModelAdmin):
 
 
 @gis_admin.register(ExcludedListing)
-class ExcludedListingAdmin(gis_admin.ModelAdmin):
+class ExcludedListingAdmin(NoDeleteAdminMixin, gis_admin.ModelAdmin):
     list_display = ["listing", "reason", "excluded_at"]
     list_filter = ["excluded_at"]
     search_fields = ["listing__title", "reason"]
@@ -129,7 +159,7 @@ class ExcludedListingAdmin(gis_admin.ModelAdmin):
 
 
 @gis_admin.register(ScrapeRun)
-class ScrapeRunAdmin(gis_admin.ModelAdmin):
+class ScrapeRunAdmin(NoDeleteAdminMixin, gis_admin.ModelAdmin):
     list_display = [
         "spider",
         "status",
@@ -147,17 +177,14 @@ class ScrapeRunAdmin(gis_admin.ModelAdmin):
 
 
 @gis_admin.register(PriceChange)
-class PriceChangeAdmin(gis_admin.ModelAdmin):
+class PriceChangeAdmin(NoDeleteAdminMixin, gis_admin.ModelAdmin):
     list_display = ["listing", "old_price", "new_price", "currency", "changed_at"]
     raw_id_fields = ["listing", "scrape_run"]
     readonly_fields = [f.name for f in PriceChange._meta.fields]
 
-    def has_delete_permission(self, request, obj=None) -> bool:
-        return False  # history is never deleted
-
 
 @gis_admin.register(ListingChange)
-class ListingChangeAdmin(gis_admin.ModelAdmin):
+class ListingChangeAdmin(NoDeleteAdminMixin, gis_admin.ModelAdmin):
     """Read-only: the scans write this history, nobody edits it."""
 
     list_display = ["listing", "field", "changed_at", "scrape_run"]
@@ -171,19 +198,16 @@ class ListingChangeAdmin(gis_admin.ModelAdmin):
     def has_change_permission(self, request, obj=None) -> bool:
         return False
 
-    def has_delete_permission(self, request, obj=None) -> bool:
-        return False  # history is never deleted
-
 
 @gis_admin.register(ListingPhotoHash)
-class ListingPhotoHashAdmin(gis_admin.ModelAdmin):
+class ListingPhotoHashAdmin(NoDeleteAdminMixin, gis_admin.ModelAdmin):
     list_display = ["listing", "dhash", "error", "fetched_at"]
     search_fields = ["dhash", "url"]
     raw_id_fields = ["listing"]
 
 
 @gis_admin.register(SourceState)
-class SourceStateAdmin(gis_admin.ModelAdmin):
+class SourceStateAdmin(NoDeleteAdminMixin, gis_admin.ModelAdmin):
     list_display = [
         "spider",
         "health",
@@ -197,11 +221,8 @@ class SourceStateAdmin(gis_admin.ModelAdmin):
 
 
 @gis_admin.register(AttentionItem)
-class AttentionItemAdmin(gis_admin.ModelAdmin):
+class AttentionItemAdmin(NoDeleteAdminMixin, gis_admin.ModelAdmin):
     list_display = ["spider", "kind", "status", "created_at", "notified_at", "resolved_at"]
     list_filter = ["status", "kind", "spider"]
     raw_id_fields = ["scrape_run"]
     readonly_fields = ["created_at"]
-
-    def has_delete_permission(self, request, obj=None) -> bool:
-        return False

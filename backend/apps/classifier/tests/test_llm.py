@@ -57,6 +57,19 @@ class TestSettings:
         assert settings.CLAUDE_FAST_MODEL == "claude-haiku-5-5"
 
 
+class TestNoLiveAnthropicKey:
+    """CLAUDE.md rule 10: the containers carry a real key, so conftest blanks it for every test.
+    A test of the Anthropic path that needs a key sets a fake one itself."""
+
+    def test_every_test_starts_without_a_key(self, settings):
+        from apps.classifier import dedup
+
+        assert settings.ANTHROPIC_API_KEY == ""
+        assert dedup.ai_available() is False
+        with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
+            llm.get_client()
+
+
 class TestGetClient:
     def test_missing_key_raises_clear_error(self, settings):
         settings.ANTHROPIC_API_KEY = ""

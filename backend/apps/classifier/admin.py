@@ -7,10 +7,11 @@ from apps.classifier.models import (
     ListingEvaluation,
     UserFeedback,
 )
+from apps.listings.admin import NoDeleteAdminMixin
 
 
 @admin.register(ListingEvaluation)
-class ListingEvaluationAdmin(admin.ModelAdmin):
+class ListingEvaluationAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
     list_display = [
         "listing",
         "verdict",
@@ -24,7 +25,7 @@ class ListingEvaluationAdmin(admin.ModelAdmin):
 
 
 @admin.register(UserFeedback)
-class UserFeedbackAdmin(admin.ModelAdmin):
+class UserFeedbackAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
     list_display = ["listing", "feedback_type", "reason", "created_at"]
     list_filter = ["feedback_type"]
     search_fields = ["listing__title", "reason"]
@@ -32,7 +33,7 @@ class UserFeedbackAdmin(admin.ModelAdmin):
 
 
 @admin.register(LearnedPreference)
-class LearnedPreferenceAdmin(admin.ModelAdmin):
+class LearnedPreferenceAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
     list_display = [
         "preference_type",
         "pattern",
@@ -46,7 +47,7 @@ class LearnedPreferenceAdmin(admin.ModelAdmin):
 
 
 @admin.register(DedupPair)
-class DedupPairAdmin(admin.ModelAdmin):
+class DedupPairAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
     list_display = ["listing_a", "listing_b", "decision", "decided_by", "score", "updated_at"]
     list_filter = ["decision", "decided_by"]
     raw_id_fields = ["listing_a", "listing_b"]
@@ -54,7 +55,7 @@ class DedupPairAdmin(admin.ModelAdmin):
 
 
 @admin.register(ListingCluster)
-class ListingClusterAdmin(admin.ModelAdmin):
+class ListingClusterAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
     list_display = ["id", "method", "confidence", "canonical", "created_at", "listing_count"]
     readonly_fields = ["created_at", "updated_at"]
     filter_horizontal = ["listings"]
