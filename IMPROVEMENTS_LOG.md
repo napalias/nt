@@ -786,15 +786,15 @@ no migration drift; frontend check 0 errors (5 warnings, all in the old `/search
 
 | # | Finding | Checked | State |
 |---|---|---|---|
-| A1 | A note can be lost when two cards merge. Each card had its own note; after the merge only the newer one shows, and the next edit overwrites the other on every listing. Notes have no history. (`personal/marks.py` `fold_marks`, `personal/services.py` `apply_mark`) | yes | building (Opus) |
-| A2 | After a merge the card and the filters disagree. Filters mean "any listing has this stage", the card shows the latest stage. A property with a planned viewing on one copy and "rejected" on the other shows on `/progress` and vanishes from the list, favourites, map and export. | yes | building (Opus) |
-| A3 | The digest and the instant alerts still announce ads you rejected or set aside with Slėpti, announce price cuts on them, and ignore the distance limit from your settings. Similar ads has the same gap. | yes | building (Sonnet); the default is yours, see D11 |
-| A4 | The Django admin can delete a listing, and the delete takes its price history, change log, photo hashes and dedup pairs with it. Only an ad with a mark is protected. Saved filters, digest logs and dedup verdicts are deletable there too. | yes | building (Sonnet) |
-| A5 | The e2e seed can wipe a live database. Its guard accepts any name starting with `realestate_`, and the restore steps in `pnpm restore-check` tell you to restore into `realestate_restored_<date>` and use it. After a restore your live database passes the guard. | yes | building (Sonnet) |
-| A6 | Tests could reach Anthropic: `conftest.py` blanks the TypeSafe, Telegram and Brave keys but not that one. Only `scripts/wt.sh` blanks it. | yes | building (Sonnet) |
-| A7 | A private copy started by `wt.sh` (and the scraper tests) carries your real Telegram and e-mail settings, so a click there could message you. | yes | building (Sonnet) |
-| A8 | No test fails when someone adds a delete path, a DELETE route, a model change without a migration, a pipeline order that stores before scrubbing, an impolite scraper default, or a spider without `async def start()`. | yes | building (Sonnet ×2) |
-| A9 | A re-post makes an old property "new": the card's "Naujas", the newest sort and "first seen" come from the copy with the most photos, not from the first sighting. | from the report | building (Opus), proven by its failing test first |
+| A1 | A note can be lost when two cards merge. Each card had its own note; after the merge only the newer one shows, and the next edit overwrites the other on every listing. Notes have no history. (`personal/marks.py` `fold_marks`, `personal/services.py` `apply_mark`) | yes | merged (Opus) |
+| A2 | After a merge the card and the filters disagree. Filters mean "any listing has this stage", the card shows the latest stage. A property with a planned viewing on one copy and "rejected" on the other shows on `/progress` and vanishes from the list, favourites, map and export. | yes | merged (Opus) |
+| A3 | The digest and the instant alerts still announce ads you rejected or set aside with Slėpti, announce price cuts on them, and ignore the distance limit from your settings. Similar ads has the same gap. | yes | merged (Sonnet); the default is yours, see D11 |
+| A4 | The Django admin can delete a listing, and the delete takes its price history, change log, photo hashes and dedup pairs with it. Only an ad with a mark is protected. Saved filters, digest logs and dedup verdicts are deletable there too. | yes | merged (Sonnet) |
+| A5 | The e2e seed can wipe a live database. Its guard accepts any name starting with `realestate_`, and the restore steps in `pnpm restore-check` tell you to restore into `realestate_restored_<date>` and use it. After a restore your live database passes the guard. | yes | merged (Sonnet) |
+| A6 | Tests could reach Anthropic: `conftest.py` blanks the TypeSafe, Telegram and Brave keys but not that one. Only `scripts/wt.sh` blanks it. | yes | merged (Sonnet) |
+| A7 | A private copy started by `wt.sh` (and the scraper tests) carries your real Telegram and e-mail settings, so a click there could message you. | yes | merged (Sonnet) |
+| A8 | No test fails when someone adds a delete path, a DELETE route, a model change without a migration, a pipeline order that stores before scrubbing, an impolite scraper default, or a spider without `async def start()`. | yes | merged (Sonnet ×2) |
+| A9 | A re-post makes an old property "new": the card's "Naujas", the newest sort and "first seen" come from the copy with the most photos, not from the first sighting. | by the builder's failing test | merged (Opus). The digest and the alerts still judge "new" per listing, so a re-post can still be announced: planned |
 | A10 | A Telegram digest goes out in parts. If a later part fails, the whole digest counts as failed and the hourly catch-up sends the first parts again. | from the report | planned |
 | A11 | A failed instant alert is only a line in the worker log. After the 6 hour window those ads are never announced and nothing tells you. | from the report | planned; the visible record needs one new column |
 | A12 | A geocode fallback query drops the municipality, is not bounded, and a hit is kept for good, so a village name that exists twice can pin an ad in another district. | plausible, not reproduced | planned, test first |
@@ -870,7 +870,7 @@ for you: `PUBLIC_API_URL` is set in `docker-compose.yml` and `prod.yml` and read
 |---|---|---|---|
 | I1 | A crawl that is killed (`pnpm stop` or `restart`, Docker quitting) leaves its row "running". Catch-up counts that row as a scan, so that day's scan never happens and nothing reports it. Catch-up is also judged per source, not per target (house, plot). (`listings/tasks.py`, `extensions.py`) | reviewer confirmed; not yet by me | planned |
 | I2 | Health and the scan-problem message read only a source's newest finished run. The plot crawl always runs after the house crawl, so a good plot run hides a house target that comes back empty or blocked every day. This is the cause behind V1. (`listings/health.py`, `notify.py`) | reviewer confirmed; not yet by me | planned |
-| I3 | **The nightly backup fails open.** `pg_dump … \| gzip > file` runs through a shell, so a failed dump still exits 0, leaves a 20-byte file, is logged as completed, and the rotation then removes a real dump. Seven failed nights and no backup is left. Two reviewers found it independently. (`listings/tasks.py`) | yes | building (Opus) |
+| I3 | **The nightly backup fails open.** `pg_dump … \| gzip > file` runs through a shell, so a failed dump still exits 0, leaves a 20-byte file, is logged as completed, and the rotation then removes a real dump. Seven failed nights and no backup is left. Two reviewers found it independently. (`listings/tasks.py`) | yes | merged (Opus) |
 | I4 | When an ad is re-seen "unchanged", every column outside the content hash is frozen: location and its precision, cadastral number, energy class, floors. The write path can also replace a street-level pin with a town fallback. (`listings/store.py`) | from the report | planned |
 | I5 | A field the spider failed to read is stored as if the seller removed it. A price that fails to parse writes false price-history rows and wipes the previous price; an empty description blanks the cleaned text. (`pipelines.py`, `store.py`) | mechanism confirmed by the reviewer, how often is unknown | planned, test first |
 | I6 | The README tells you to run `seed_listings` on the live database. It writes made-up ads under real source names. | from the report | planned |
@@ -882,7 +882,7 @@ for you: `PUBLIC_API_URL` is set in `docker-compose.yml` and `prod.yml` and read
 | # | Finding | Who could use it | Checked | State |
 |---|---|---|---|---|
 | S1 | **The nightly dumps do not pass your own restore drill.** They are written by `pg_dump` 17.12 (the backend image) from a 16.4 server and start with `\restrict` and `SET transaction_timeout`, which the 16.4 tools reject. | nobody; it is your safety net | I read the header of tonight's dump: 17.12 from 16.4, both lines present. The drill itself refused to run: Docker's disk is too full | planned: pin the client in `backend/Dockerfile` to the server's version, then rebuild. See D17 |
-| S2 | The same fail-open backup as I3. | nobody | yes | building |
+| S2 | The same fail-open backup as I3. | nobody | yes | merged |
 | S3 | No origin check on the API's write routes (only the live-browser and sites routes have one). Any web page open in your browser can post to `127.0.0.1:8000`: start paid Claude calls, send the digest, queue scans, rotate the Wi-Fi key. | a web page in your browser, also ad scripts on a portal page | reviewer confirmed for routes with no body | planned (Opus); needs the phone-gateway tests, so it needs power |
 | S4 | `ALLOWED_HOSTS = ["*"]` with debug on: a DNS-rebinding page could read and write the whole API, your home point and notes included. | a web page in your browser | plausible | planned, with S3 |
 | S5 | The older session browser serves its screen with no password and no origin check. Any page could drive a Chromium that holds your portal logins, while that fallback runs. | a web page, only while the fallback runs | plausible | yours, D18 |
@@ -896,7 +896,7 @@ for you: `PUBLIC_API_URL` is set in `docker-compose.yml` and `prod.yml` and read
 
 | # | Finding | Checked | State |
 |---|---|---|---|
-| C1 | The note dialog opens with focus on its close button, not the text field. In triage, typing a note closes it at the first space and the next letters run as decisions. (`lib/ui/Dialog.svelte`, `lib/listings/NoteDialog.svelte`) | plausible | planned, with a browser test first |
+| C1 | The note dialog opens with focus on its close button, not the text field. In triage, typing a note closes it at the first space and the next letters run as decisions. (`lib/ui/Dialog.svelte`, `lib/listings/NoteDialog.svelte`) | plausible, and the existing browser test `test_keys_do_nothing_while_the_note_is_typed` passes, so it needs a repro before anyone touches it | planned, with a browser test first |
 | C2 | Every opening of the list or of triage moves the visit clock. Thirty minutes after a visit began, the next opening starts a new visit, and ads you had not looked at yet leave "Nauji" and triage. | reviewer confirmed | yours, D19 |
 | C3 | Viewing and reminder dates save on every change. Editing by keyboard sends one request per keystroke in no fixed order, and clearing one part of the date sends an empty value and wipes the booked viewing. (`lib/progress/ViewingFields.svelte`) | plausible | planned, with a browser test first |
 | C4 | Unsaved edits on Nustatymai, a filter being edited and Raktažodžiai are thrown away without a word when you leave. | reviewer confirmed | planned |
@@ -935,17 +935,22 @@ items are yours to judge: 28 GB of images (6 GB unused) and 13 GB of build cache
 | R4-B2 | Tooling guard rails: A5, A7, the scraper half of A8. The seed now needs a marker only `wt.sh up` sets; 16 new scraper tests, 6 seed-guard tests | Sonnet | merged (5522b5d); I read the diff |
 | R4-M2 | Digest, alerts and similar ads leave out what the list leaves out: A3. 24 new tests, 19 of them failed on the old code | Sonnet | merged (50be1dd); I read the diff |
 | R4-P1 | The download delay is a fixed minimum: P1 | me, two lines, test first | merged (cbdbdf6) |
-| R4-M1 | Marks and notes on merge: A1, A2, A9 | Opus | building |
-| R4-K1 | The nightly backup fails closed: I3 | Opus | building |
+| R4-M1 | Marks and notes on merge: A1, A2, A9. Notes are joined, not replaced; dedup gives every listing of a property the folded mark when it joins them; "new" and the newest sort use the property's first sighting. 17 new tests, each failed first | Opus | merged (c3e7b87); I read the whole diff, as no second model could be started below 40% battery |
+| R4-K1 | The nightly backup fails closed: I3. No shell pipeline, the dump is verified before it takes its name, rotation only after a verified dump, a Lithuanian notice on failure. 9 new tests, all failed on the old code | Opus | merged (ddc688a); I read the diff and ran one real dump of a test copy with its exact flags (exit 0, completion marker present) |
 | R4-U1, R4-U2 | The page defects and rule breaches above, split by page group, with the design skill, then looked at by a model that did not build them | Sonnet, checked by Opus | planned, needs power |
 | R4-S1 | Origin check on the API's write routes and a real `ALLOWED_HOSTS`: S3, S4 | Opus | planned, needs power (the phone-gateway tests) |
 | R4-I1 | Scan bookkeeping: a killed crawl must not count as a scan, health per target: I1, I2, V1 | Opus | planned |
 | R4-P2 | Scraper data: one number parser for plot sizes, broker lines scrubbed, pamario-nt's endless walk: P3, P4, P6, P7 | Opus for the parser, Sonnet for the rest | planned |
 | R4-C1 | Frontend input safety: note dialog focus, viewing dates, unsaved-edit guard, Veikla refresh errors: C1, C3, C4, C5 | Sonnet, each with a browser test | planned, needs power |
 
-After the four merges, on `main`: backend 3136 passed, 2 skipped (3082 before, plus 30 and
-24); ruff clean; no migration drift; scrapers 685 tests pass, 1 skipped by design. I did not
-take a scraper baseline before the changes: 669 is the count two agents reported.
+**Final state of `main` (c3e7b87, all six fix sets merged):** backend 3162 passed, 2 skipped
+(3082 before; 30 + 24 + 9 + 17 new); ruff and format clean; no migration drift; the browser
+suite 167 tests pass (161 before, plus the 6 seed-guard tests); scrapers 686 pass, 1 skipped
+by design (run at 07ec5dd; no scraper file changed after it). No frontend file changed in
+this round, so the baseline type check stands and I did not run the build. I did not take a
+scraper baseline before the changes: 669 is the count two agents reported. Your live app
+after the merges: health, settings, the admin login and the feed in five view and sort
+combinations all answer 200, and the web server's log shows no error.
 
 Model rule, the same as in round 1: Opus where owner data is written or where judgment is
 still open, Sonnet once the approach is set, Haiku for exact mechanical edits. Each task has
@@ -1003,3 +1008,47 @@ its own worktree; I read every diff and rerun the suites on `main` before and af
 - 20:17 R4-K1 started at 47% battery. R4-B1, R4-B2, R4-M2 back, diffs read, merged.
 - 20:20 Suites on `main` after the merges: all pass (numbers above). R4-P1 written by me
   test-first and merged.
+- 20:24 Battery under 40%: no new agents from here. R4-K1 back, diff read, one real dump run
+  with its flags, merged.
+- 20:27 R4-M1 back, whole diff read, merged. Final run of the backend suite and the browser
+  suite on `main` started.
+- 20:33 Final run green (numbers under "Tasks and models"). The live app answers 200 on the
+  routes the merges touched.
+- 20:34 Cleanup. The private copy is down. This round's six worktree folders are removed;
+  their branches are merged and kept (`worktree-agent-a2bb8da91183b7eb9`,
+  `-afdfc4808d1b4ec01`, `-a464b7ac51db51b22`, `-a3ae830474cd85e0a`, `-a271f35074131f1bf`,
+  `-acb825f616cacd7f0`; `git branch -d` each when you like). Five throwaway test databases
+  of this round are dropped. Left as I found them: the five older worktrees from earlier
+  sessions and their databases.
+- Stopped here at 32% battery. Not started: every "planned" row above. The page fixes are
+  the largest block, and they are the half of your request this round did not build.
+
+### What you need to do after this round
+
+1. **Free Docker disk** (D9, D17). 1.9 GB is free. Below 5 GB the restore drill refuses to
+   run, and at zero the database stops taking writes. `pnpm disk` lists what uses it.
+2. **`pnpm restart`**, when no scan is running (see Veikla). The web server already runs the
+   new code; the workers (digest, alerts, dedup, the nightly backup) keep the old code until
+   they restart. I did not restart your stack on a battery at 38%.
+3. **`pnpm backup`, then `pnpm restore-check` on the file it prints.** That is the one
+   backup of tonight's data that is known to restore. It needs step 1 first.
+4. **Marks of ads merged before tonight**, once, dry run first:
+   `docker compose exec backend python manage.py reconcile_marks --dry-run`, read what it
+   lists, then the same without `--dry-run`. It joins notes and spreads the latest stage,
+   viewing time and reminder to every copy; it never clears anything. I did not run it on
+   your database.
+5. Decide D11 to D19 above. D17 (backups) and D12 (the committed permission file) first.
+
+### What is not proven
+
+- Nothing from this round has run on your real data or on a schedule. The digest and alert
+  change was proven by 24 tests with mocked channels, never by a real message.
+- The new backup task ran a real `pg_dump` once, by hand, against a test copy. It has not
+  run as the 03:00 task, and its failure notice has never been sent for real.
+- The nightly files still fail your restore drill until the client version is pinned (D17).
+  That finding rests on the dump header I read; the drill itself could not run tonight.
+- No page was changed in this round, so no page was looked at again after the changes. The
+  30 page findings are from screenshots of seed data: photos and map tiles did not load in
+  them, by design of the seed and of the container.
+- Of the 90-odd findings I checked about 25 in the code myself. The rest carry the
+  reviewer's own confidence, written in each table's "Checked" column.
