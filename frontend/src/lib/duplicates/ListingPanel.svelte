@@ -3,6 +3,7 @@
 	import type { DedupListing } from '$lib/api/dedup';
 	import { errorMessage } from '$lib/api/http';
 	import { Badge, Button, Card, cx, formatArea, formatPlot, formatPrice, Icon } from '$lib/ui';
+	import PhotoMissing from '$lib/listings/PhotoMissing.svelte';
 	import { sourceLabel } from './labels';
 
 	interface Props {
@@ -86,9 +87,7 @@
 						class={cx('size-full object-cover', !listing.is_active && 'opacity-60')}
 					/>
 				{:else}
-					<p class="flex size-full items-center justify-center px-3 text-center text-sm text-ink-subtle">
-						{listing.photo_url ? 'Nuotraukos užkrauti nepavyko' : 'Nėra nuotraukų'}
-					</p>
+					<PhotoMissing />
 				{/if}
 			</div>
 			{#if gallery && gallery.length}

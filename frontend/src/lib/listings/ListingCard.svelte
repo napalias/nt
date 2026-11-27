@@ -159,7 +159,7 @@
 	{:else}
 		<PhotoMissing />
 	{/if}
-	{#if item.photo_count > 1}
+	{#if item.photo_count > 1 && !imageFailed}
 		<span class="absolute bottom-1.5 left-1.5 rounded-full bg-gray-900/70 px-2 py-0.5 text-xs tabular-nums text-white">
 			{item.photo_count} nuotr.
 		</span>

@@ -319,6 +319,17 @@ class CardPhotos(PhotoCase):
         expect(lightbox).to_be_hidden()
         expect(self.page).to_have_url(re.compile(r"/listings(\?|$)"))
 
+    def test_a_card_whose_photo_failed_shows_no_photo_count(self):
+        self.open("/listings")
+        card = self.card(KURMAICIAI)
+        expect(card.get_by_text("3 nuotr.", exact=True)).to_be_visible()
+        # Same card, photos dead: the tile says so and no count points at nothing.
+        self.page.route(f"{PHOTO_HOST}/**", lambda route: route.abort())
+        self.open("/listings")
+        card = self.card(KURMAICIAI)
+        expect(card.get_by_text("Nėra nuotraukos", exact=True)).to_be_visible()
+        expect(card.get_by_text("3 nuotr.", exact=True)).to_have_count(0)
+
     def test_placiau_opens_the_ad(self):
         self.open("/listings")
         self.card(KURMAICIAI).get_by_role("link", name="Plačiau").click()

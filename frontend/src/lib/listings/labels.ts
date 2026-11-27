@@ -64,7 +64,8 @@ export const landLine = (item: Pick<FactsSource, 'land_purpose_label' | 'utility
 /**
  * How long an ad has been on the market, worded one way everywhere (card, triage, compare, print
  * sheet). `value` is what a table cell under "Skelbiama" prints, `text` the whole phrase for a
- * line of text. Under a day the days count says nothing, so it says when the ad was found.
+ * line of text. Under a day the days count says nothing: the line says when the ad was found
+ * ("Rastas prieš 7 min."), while a table cell says "šiandien" (a moment would be stale on paper).
  */
 export function marketAge(
 	item: { days_on_market: number; first_seen_at: string },
@@ -74,6 +75,6 @@ export function marketAge(
 		const value = `${formatNumber(item.days_on_market)} d.`;
 		return { value, text: `Skelbiama ${value}` };
 	}
-	const value = formatRelativeDate(item.first_seen_at, now) || 'šiandien';
-	return { value, text: `Rastas ${value}` };
+	const found = formatRelativeDate(item.first_seen_at, now) || 'šiandien';
+	return { value: 'šiandien', text: `Rastas ${found}` };
 }

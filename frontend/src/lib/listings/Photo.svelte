@@ -18,7 +18,8 @@
 	const ok = $derived(Boolean(src) && failedSrc !== src);
 </script>
 
-<div class={cx('relative overflow-hidden bg-gray-100', className)}>
+<!-- A span, not a div: the thumbnail strip puts this inside a <button> (phrasing content only). -->
+<span class={cx('relative block overflow-hidden bg-gray-100', className)}>
 	{#if ok}
 		<img
 			{src}
@@ -31,4 +32,4 @@
 	{:else}
 		<PhotoMissing {compact} />
 	{/if}
-</div>
+</span>
