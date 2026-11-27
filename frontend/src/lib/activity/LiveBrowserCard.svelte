@@ -91,8 +91,8 @@
 				{/if}
 				{#if live.state === 'offline'}
 					<p class="mt-1 max-w-prose text-sm text-ink-muted">
-						Naršyklė veikia atskirame konteineryje (live_browser). Kol jo nėra, naršyklės
-						šaltiniai nenuskaitomi.
+						Gyva naršyklė veikia atskirai nuo kitų nuskaitymų. Kol jos nėra, naršyklės šaltiniai
+						nenuskaitomi.
 					</p>
 				{/if}
 			</div>

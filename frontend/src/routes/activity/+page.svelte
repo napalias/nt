@@ -30,6 +30,12 @@
 		return activity.load(true);
 	}
 
+	/** "Bandyti dar kartą" on the notices: a refresh whose failure is shown, not kept quiet. */
+	function retry() {
+		now = new Date();
+		return activity.load(false);
+	}
+
 	async function refreshByHand() {
 		refreshing = true;
 		try {
@@ -67,9 +73,7 @@
 	description="Kas dabar vyksta, ko reikia iš jūsų ir kas jau padaryta. Gyva naršyklė rodo, ką daro nuskaitymas, ir leidžia jums įsikišti."
 >
 	{#snippet actions()}
-		<Button variant="quiet" icon="refresh" loading={refreshing} onclick={refreshByHand}>
-			Atnaujinti
-		</Button>
+		<Button icon="refresh" loading={refreshing} onclick={refreshByHand}>Atnaujinti</Button>
 	{/snippet}
 </PageHeader>
 
@@ -101,6 +105,14 @@
 		</div>
 	{:else}
 		{@const data = activity.data}
+		{#if activity.staleError !== undefined}
+			<!-- The page keeps the last answer on screen: say that it is not current. -->
+			<ErrorNotice
+				title="Nepavyko atnaujinti veiklos: rodoma paskutinė gauta būsena"
+				error={activity.staleError}
+				onretry={retry}
+			/>
+		{/if}
 		<LiveBrowserCard
 			live={data.live_browser}
 			sources={data.sources}
@@ -116,6 +128,7 @@
 			queueKnown={data.queue_known}
 			{now}
 			{runHref}
+			onretry={retry}
 		/>
 		<NeedsYouSection
 			items={data.attention_open}

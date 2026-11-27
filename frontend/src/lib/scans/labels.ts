@@ -31,13 +31,41 @@ const HEALTH_TONE: Record<string, BadgeTone> = {
 };
 export const healthTone = (key: string): BadgeTone => HEALTH_TONE[key] ?? NEUTRAL;
 
-/** Registry state of a source that is not on the schedule. */
-const SOURCE_STATE: Record<string, string> = {
-	paused: 'Sustabdyta',
-	not_built: 'Dar nesukurta',
-	needs_login: 'Reikia prisijungimo'
+/**
+ * The state of a source as the owner reads it, one word per state on every page. /scans keys it
+ * by the source registry's state, /sites by the state that sites.yml and the registry add up to;
+ * the aliases point at one entry, so "Išjungta" or "Tikrinama" is never spelt two ways.
+ */
+const ON: Entry = { label: 'Tikrinama', tone: 'neutral' };
+const OFF: Entry = { label: 'Išjungta', tone: 'inactive' };
+const WAITING: Entry = { label: 'Laukia skaitytuvo', tone: 'new' };
+const SOURCE_STATE: Record<string, Entry> = {
+	scheduled: ON,
+	on: ON,
+	paused: OFF,
+	off: OFF,
+	not_built: WAITING,
+	new: WAITING,
+	needs_login: { label: 'Reikia prisijungimo', tone: 'warning' },
+	skip: { label: 'Netikrinama', tone: 'neutral' },
+	unknown: { label: 'Klaida', tone: 'error' }
 };
-export const sourceStateLabel = (key: string): string => SOURCE_STATE[key] ?? key;
+export const sourceState = (key: string): Entry => pick(SOURCE_STATE, key);
+export const sourceStateLabel = (key: string): string => sourceState(key).label;
+
+/**
+ * What the "Būklė" column of a source on the schedule says. A source never scanned is simply
+ * "Tikrinama" (green is for a scan that worked); one with an open needs-attention item is never
+ * shown as healthy, whatever its last run says (a scan the removed-ad guard doubts still ends
+ * "ok").
+ */
+export function sourceHealth(health: string, healthLabel: string, openAttention: number): Entry {
+	if (openAttention > 0 && healthTone(health) !== 'error') {
+		return { label: 'Reikia dėmesio', tone: 'warning' };
+	}
+	if (health === 'unknown') return SOURCE_STATE.scheduled;
+	return { label: healthLabel, tone: healthTone(health) };
+}
 
 /** What the attention list calls a problem. */
 const PROBLEM: Record<string, string> = {
