@@ -35,6 +35,7 @@
 	import {
 		APPROX_SQUARE,
 		HOME_COLOUR,
+		HOME_ICON_PATHS,
 		MAP_BACKGROUND,
 		PIN_STROKE,
 		PIN_STYLES,
@@ -454,7 +455,9 @@
 		el.setAttribute('role', 'img');
 		el.title = homeLabel;
 		el.innerHTML =
-			'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#ffffff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>';
+			'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#ffffff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+			HOME_ICON_PATHS +
+			'</svg>';
 		homeMarker = addMarker(m, el, home.lng, home.lat, homeLabel);
 	});
 

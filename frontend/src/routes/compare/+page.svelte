@@ -6,6 +6,7 @@
 	import { ApiError, errorMessage } from '$lib/api/http';
 	import { buildRows, type CellText } from '$lib/compare/rows';
 	import { compare, compareHref, MAX_COMPARE, parseIds } from '$lib/compare/store.svelte';
+	import Photo from '$lib/listings/Photo.svelte';
 	import { Badge, Button, cx, EmptyState, Icon, PageHeader, Skeleton, Switch } from '$lib/ui';
 
 	// One state per ad id. An id that does not exist or failed to load fills its own column and
@@ -208,22 +209,11 @@
 								{@const col = cols[id]}
 								<td class={cx('p-3 align-top', c > 0 && 'border-l border-line')}>
 									{#if col?.state === 'ok'}
-										{@const photo = col.item.photo_urls[0]}
-										{#if photo}
-											<img
-												src={photo}
-												alt={col.item.title}
-												loading="lazy"
-												class={cx(
-													'h-32 w-full rounded-control bg-gray-100 object-cover',
-													!col.item.is_active && 'opacity-60'
-												)}
-											/>
-										{:else}
-											<p class="flex h-32 w-full items-center justify-center rounded-control bg-gray-100 text-xs text-ink-subtle">
-												Nėra nuotraukų
-											</p>
-										{/if}
+										<Photo
+											src={col.item.photo_urls[0]}
+											dimmed={!col.item.is_active}
+											class="h-32 w-full rounded-control"
+										/>
 									{:else if col?.state === 'loading' || !col}
 										<Skeleton variant="block" height="8rem" />
 									{/if}

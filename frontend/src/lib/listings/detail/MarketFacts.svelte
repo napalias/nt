@@ -5,6 +5,7 @@
 	 * nothing to say (a fresh ad, a price that never fell).
 	 */
 	import { formatNumber, plural } from '$lib/ui';
+	import { marketAge } from '../labels';
 
 	interface Props {
 		daysOnMarket: number;
@@ -17,7 +18,10 @@
 
 	const lines = $derived.by(() => {
 		const out: string[] = [];
-		if (daysOnMarket > 0) out.push(`Skelbiama ${formatNumber(daysOnMarket)} d.`);
+		// One wording with the card, triage, compare and print (marketAge). A fresh ad says nothing.
+		if (daysOnMarket > 0) {
+			out.push(marketAge({ days_on_market: daysOnMarket, first_seen_at: '' }).text);
+		}
 		if (priceDropCount > 0) {
 			const times = plural(priceDropCount, 'kartą', 'kartus', 'kartų');
 			const total = priceDropTotalPct ? `, −${formatNumber(priceDropTotalPct)}\u00a0%` : '';

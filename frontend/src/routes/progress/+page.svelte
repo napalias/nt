@@ -196,7 +196,7 @@
 			<EmptyState
 				title="Eigoje dar nieko nėra"
 				description="Čia atsiranda skelbimai, kuriems nustatėte etapą. Atidarykite skelbimą, pasirinkite „Eiga“ ir etapą, pavyzdžiui „Skambinti“. Skelbimas sąraše niekur nedingsta."
-				icon="map-pin"
+				icon={null}
 			>
 				{#snippet actions()}
 					<Button variant="primary" href="/listings">Eiti į skelbimus</Button>

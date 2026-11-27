@@ -15,8 +15,9 @@ export interface PinStyle {
 }
 
 export const PIN_STYLES: Record<PinKind, PinStyle> = {
-	// gray-600: an ordinary active ad.
-	plain: { label: 'Skelbimas', fill: '#4f5667', stroke: '#ffffff', radius: 6, ring: '#4f5667' },
+	// gray-600: an ordinary active ad with no status. ("Skelbimas" would read like the shape key
+	// above it, which draws the same grey.)
+	plain: { label: 'Be žymos', fill: '#4f5667', stroke: '#ffffff', radius: 6, ring: '#4f5667' },
 	// status-new
 	new: { label: 'Naujas', fill: '#2347a0', stroke: '#ffffff', radius: 7.5, ring: '#2347a0' },
 	// status-drop
@@ -34,6 +35,9 @@ export const ZONE_COLOUR = '#5b4f78';
 
 /** Home marker colour: brand-700. */
 export const HOME_COLOUR = '#2347a0';
+
+/** The house drawn inside the home marker (24 px grid, white stroke), on the map and in the legend. */
+export const HOME_ICON_PATHS = '<path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>';
 
 /** Map background shown under the tiles (and instead of them when they cannot load). */
 export const MAP_BACKGROUND = '#eef0f4';

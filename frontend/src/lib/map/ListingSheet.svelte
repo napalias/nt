@@ -24,6 +24,7 @@
 		plural,
 		toast
 	} from '$lib/ui';
+	import PhotoMissing from '$lib/listings/PhotoMissing.svelte';
 	import { isApproximate } from './geo';
 	import { propertyTypeLabel } from './labels';
 
@@ -224,11 +225,9 @@
 				{:else if loading}
 					<Skeleton variant="block" class="h-24 w-28 shrink-0 sm:h-44 sm:w-full" />
 				{:else}
-					<div
-						class="flex h-24 w-28 shrink-0 items-center justify-center rounded-control bg-gray-100 text-xs text-ink-subtle sm:h-28 sm:w-full"
-					>
-						Nuotraukos nėra
-					</div>
+					<span class="relative block h-24 w-28 shrink-0 overflow-hidden rounded-control sm:h-28 sm:w-full">
+						<PhotoMissing />
+					</span>
 				{/if}
 
 				<div class="min-w-0 flex-1 sm:mt-3">

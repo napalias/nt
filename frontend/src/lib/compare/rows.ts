@@ -5,7 +5,7 @@
  */
 import type { FeedListingDetail } from '$lib/api/app';
 import { formatScore, readKeywordHits } from '$lib/listings/keywords';
-import { placeLine, propertyTypeLabel } from '$lib/listings/labels';
+import { marketAge, placeLine, propertyTypeLabel } from '$lib/listings/labels';
 import {
 	formatArea,
 	formatDate,
@@ -60,7 +60,6 @@ function formatDateTime(value: string | null): string {
 	return `${formatDate(d)} ${time}`;
 }
 
-const days = (n: number) => `${n} ${plural(n, 'diena', 'dienos', 'dienų')}`;
 
 export const ROWS: RowDef[] = [
 	{
@@ -107,7 +106,7 @@ export const ROWS: RowDef[] = [
 		cell: (i) => t(i.home_distance_m !== null ? formatDistance(i.home_distance_m) : ''),
 		best: { pick: 'min', value: (i) => (i.home_distance_m === null ? null : i.home_distance_m) }
 	},
-	{ key: 'days', label: 'Skelbiama', cell: (i) => t(days(i.days_on_market)) },
+	{ key: 'days', label: 'Skelbiama', cell: (i) => t(marketAge(i).value) },
 	{
 		key: 'cuts',
 		label: 'Kainos kritimai',

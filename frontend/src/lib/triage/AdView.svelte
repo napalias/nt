@@ -2,18 +2,15 @@
 	import type { FeedListing } from '$lib/api/app';
 	import Badges from '$lib/listings/Badges.svelte';
 	import { readKeywordHits } from '$lib/listings/keywords';
-	import { placeLine, propertyTypeLabel } from '$lib/listings/labels';
+	import { factsLine, landLine, marketAge, placeLine } from '$lib/listings/labels';
 	import PhotoViewer from '$lib/listings/PhotoViewer.svelte';
 	import {
 		Badge,
 		Button,
-		formatArea,
 		formatDate,
 		formatDistance,
 		formatNumber,
-		formatPlot,
 		formatPrice,
-		formatRelativeDate,
 		plural
 	} from '$lib/ui';
 	import { KEY_HINTS } from './keys';
@@ -35,23 +32,13 @@
 	const others = $derived(item.sources.slice(1));
 	const hits = $derived(readKeywordHits(item.keyword_hits));
 
-	const facts = $derived(
-		[
-			propertyTypeLabel(item.property_type),
-			item.area_sqm ? formatArea(item.area_sqm) : '',
-			item.plot_area_ares ? `${formatPlot(item.plot_area_ares)} sklypas` : '',
-			item.rooms ? `${item.rooms} kamb.` : '',
-			item.year_built ? `${item.year_built} m.` : ''
-		].filter(Boolean)
-	);
+	const facts = $derived(factsLine(item));
+	// A plot is judged by what may be built on it: the purpose and the utilities.
+	const land = $derived(landLine(item));
 
 	const place = $derived(placeLine(item.city, item.municipality) || item.address_raw);
 
-	const onMarket = $derived(
-		item.days_on_market > 0
-			? `Skelbiama ${item.days_on_market} ${plural(item.days_on_market, 'diena', 'dienos', 'dienų')}`
-			: 'Skelbiama nuo šiandien'
-	);
+	const onMarket = $derived(marketAge(item, now).text);
 	const cuts = $derived(
 		item.price_drop_count > 0
 			? `Kaina mažinta ${item.price_drop_count} ${plural(item.price_drop_count, 'kartą', 'kartus', 'kartų')}` +
@@ -93,7 +80,10 @@
 			{/if}
 		</p>
 
-		<p class="mt-2 text-sm text-ink">{facts.join(' · ')}</p>
+		<p class="mt-2 text-sm text-ink">{facts}</p>
+		{#if land}
+			<p class="mt-1 text-sm text-ink">{land}</p>
+		{/if}
 
 		<p class="mt-1 text-sm text-ink-muted">
 			{place}{#if approximate}{' '}<span class="text-ink-subtle">(apytikslė vieta)</span>{/if}
@@ -105,8 +95,7 @@
 		</p>
 
 		<p class="mt-3 text-sm text-ink-muted">
-			<span title={formatDate(item.first_seen_at)}>{onMarket}</span>
-			· rastas {formatRelativeDate(item.first_seen_at, now)}
+			<span title="Rastas {formatDate(item.first_seen_at)}">{onMarket}</span>
 			{#if cuts}<br />{cuts}{/if}
 		</p>
 

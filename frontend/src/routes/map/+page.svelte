@@ -202,13 +202,18 @@
 	let positioned = urlView !== null;
 	let map = $state<ReturnType<typeof AdMap>>();
 
-	// Without `at` in the URL: start on the home point when there is one, else fit the ads.
+	// Without `at` in the URL the first view shows the ads, and the home point with them when
+	// there is one (a fixed zoom on the home point could leave most ads off a phone's screen while
+	// the bar counts them all). With a home point and no ads, start on the home point.
 	$effect(() => {
 		if (positioned || !map || !auxDone || !pointsDone) return;
 		positioned = true;
 		untrack(() => {
-			if (home) map?.jumpTo({ lat: home.lat, lng: home.lng, zoom: HOME_ZOOM });
-			else map?.fitTo(points);
+			if (home && points.length === 0) {
+				map?.jumpTo({ lat: home.lat, lng: home.lng, zoom: HOME_ZOOM });
+			} else {
+				map?.fitTo(home ? [...points, home] : points);
+			}
 		});
 	});
 
@@ -320,7 +325,7 @@
 			{/if}
 		</p>
 		<div
-			class="order-3 flex min-w-0 basis-full items-center gap-2 overflow-x-auto sm:order-2 sm:basis-auto"
+			class="order-3 flex min-w-0 basis-full flex-wrap items-center gap-2 sm:order-2 sm:basis-auto"
 		>
 			<Select
 				class="w-36 shrink-0 sm:w-44"

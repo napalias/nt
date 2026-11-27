@@ -246,6 +246,107 @@ class MyProgressOnTheAdPage(AdPageCase):
         self.assertIsNone(self.stored(listing)["remind_at"])
 
 
+class AdPageActions(AdPageCase):
+    """Slėpti and Atmesti on the ad page, the same actions (and toasts) as on a list card."""
+
+    def put_back(self, listing: int) -> None:
+        self.addCleanup(self.api.mark, listing, hidden=False, stage=None)
+
+    def test_hide_is_stored_and_the_toast_undoes_it(self):
+        listing = self.api.listing_id(FARM)
+        self.put_back(listing)
+        self.open_ad(FARM)
+        self.assertIsNone(self.api.get(f"/listings/{listing}")["hidden_at"])
+        self.card().get_by_role("button", name="Slėpti", exact=True).click()
+        expect(self.toast("Paslėpta")).to_be_visible()
+        self.assertIsNotNone(self.api.get(f"/listings/{listing}")["hidden_at"])
+        # The page follows at once: the button now offers the way back and the badge shows.
+        expect(self.card().get_by_role("button", name="Rodyti", exact=True)).to_be_visible()
+        expect(self.card().get_by_text("Paslėptas", exact=True)).to_be_visible()
+        self.page.get_by_role("button", name="Atšaukti").click()
+        expect(self.card().get_by_role("button", name="Slėpti", exact=True)).to_be_visible()
+        self.assertIsNone(self.api.get(f"/listings/{listing}")["hidden_at"])
+        # Nothing was deleted: the ad is still there after a reload.
+        self.page.reload(wait_until="networkidle")
+        expect(self.page.get_by_role("heading", level=1)).to_contain_text(FARM)
+
+    def test_reject_is_stored_moves_the_stage_and_the_toast_undoes_it(self):
+        listing = self.api.listing_id(FARM)
+        self.put_back(listing)
+        self.open_ad(FARM)
+        select = self.page.get_by_label("Eigos etapas")
+        self.card().get_by_role("button", name="Atmesti", exact=True).click()
+        expect(self.toast("Atmesta")).to_be_visible()
+        self.assertEqual("rejected", self.api.get(f"/listings/{listing}")["stage"])
+        expect(select).to_have_value("rejected")
+        expect(self.card().get_by_role("button", name="Grąžinti", exact=True)).to_be_visible()
+        self.page.get_by_role("button", name="Atšaukti").click()
+        expect(select).to_have_value("")
+        expect(self.card().get_by_role("button", name="Atmesti", exact=True)).to_be_visible()
+        self.assertEqual("", self.api.get(f"/listings/{listing}")["stage"])
+
+    def test_a_refused_save_changes_nothing_and_says_so(self):
+        listing = self.api.listing_id(FARM)
+        self.put_back(listing)
+        self.open_ad(FARM)
+        self.expect_api_error(500, f"/api/me/listings/{listing}/mark")
+        self.page.route(
+            f"**/api/me/listings/{listing}/mark",
+            lambda route: route.fulfill(status=500, json={"detail": "boom"}),
+        )
+        self.card().get_by_role("button", name="Slėpti", exact=True).click()
+        expect(self.toast("Nepavyko pakeisti")).to_be_visible()
+        expect(self.card().get_by_role("button", name="Slėpti", exact=True)).to_be_visible()
+        self.assertIsNone(self.api.get(f"/listings/{listing}")["hidden_at"])
+
+    def test_the_note_has_one_way_in(self):
+        self.open_ad(FARM)
+        card = self.card()
+        # No second "Pastaba" / "Keisti pastabą" button next to the actions.
+        expect(card.get_by_role("button", name="Pastaba", exact=True)).to_have_count(0)
+        expect(card.get_by_role("button", name="Keisti pastabą")).to_have_count(0)
+        write = card.get_by_role("button", name="Rašyti", exact=True)
+        # The one way in is a touch target: at least 40 px wide and high.
+        box = write.bounding_box()
+        self.assertGreaterEqual(box["width"], 40, "the note link is too narrow to touch")
+        self.assertGreaterEqual(box["height"], 40, "the note link is too short to touch")
+        write.click()
+        expect(self.page.get_by_role("dialog", name="Pastaba")).to_be_visible()
+
+    def test_undo_after_opening_another_ad_does_not_paint_the_old_mark_on_it(self):
+        farm = self.api.listing_id(FARM)
+        plot = self.api.listing_id(PLOT)
+        self.put_back(farm)
+        # The second ad is hidden already, so a stray "not hidden" mark painted on it would show.
+        self.put_back(plot)
+        self.api.mark(plot, hidden=True)
+        self.open_ad(FARM)
+        self.card().get_by_role("button", name="Slėpti", exact=True).click()
+        expect(self.toast("Paslėpta")).to_be_visible()
+        self.assertIsNotNone(self.api.get(f"/listings/{farm}")["hidden_at"])
+        # Another ad opens on the same page component (a similar ad's link does exactly this):
+        # a link added to the page is followed by SvelteKit's router, not by a reload.
+        self.page.evaluate(
+            "id => { const a = document.createElement('a'); a.href = `/listings/${id}`;"
+            " a.id = 'to-other-ad'; a.textContent = 'x'; document.body.append(a); }",
+            plot,
+        )
+        self.page.locator("#to-other-ad").click()
+        expect(self.page.get_by_role("heading", level=1)).to_contain_text(PLOT)
+        self.page.get_by_role("button", name="Atšaukti").click()
+        # The server put the first ad back ...
+        self.retry(
+            lambda: self.assertIsNone(self.api.get(f"/listings/{farm}")["hidden_at"]),
+            "the undo never reached the server",
+        )
+        # ... and the ad on screen is still the plot, as it was: hidden (it offers "Rodyti").
+        # (A wrong paint would land just after the response: give it the time to show.)
+        self.page.wait_for_timeout(600)
+        expect(self.card().get_by_role("button", name="Rodyti", exact=True)).to_be_visible()
+        expect(self.card().get_by_role("button", name="Slėpti", exact=True)).to_have_count(0)
+        self.assertIsNotNone(self.api.get(f"/listings/{plot}")["hidden_at"])
+
+
 class AdPageOnAPhone(AdPageCase):
     viewport = PHONE
 

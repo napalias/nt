@@ -57,6 +57,23 @@ class ComparePage(E2ETestCase):
         expect(portal).to_have_attribute("target", "_blank")
         expect(portal).to_have_attribute("href", re.compile(r"^https://aruodas\."))
 
+    def test_a_photo_that_does_not_load_is_one_quiet_tile_with_no_alt_text(self):
+        self.page.route("https://photos.e2e.invalid/**", lambda route: route.abort())
+        self.open_compare(HOUSE, FARM)
+        row = self.row("Nuotrauka")
+        expect(row.get_by_text("Nėra nuotraukos", exact=True)).to_have_count(2)
+        # No broken-image icon and no ad title standing in for the picture.
+        expect(row.locator("img")).to_have_count(0)
+        expect(row).not_to_contain_text(HOUSE)
+
+    def test_how_long_an_ad_has_been_up_is_worded_as_on_the_card(self):
+        self.open_compare(HOUSE, FARM)
+        cells = self.row("Skelbiama").get_by_role("cell")
+        expect(cells).to_have_count(2)
+        for text in cells.all_inner_texts():
+            # "12 d." from a day on; under a day when it was found. Never "N dienos".
+            self.assertRegex(text.strip(), r"^(\d+ d\.|prieš .+|ką tik|šiandien)$")
+
     def test_the_best_value_is_marked_only_where_smaller_or_larger_is_better(self):
         self.open_compare(HOUSE, FARM, PLOT)
         # Price: the plot is the lowest. The marked cell says so for a screen reader.

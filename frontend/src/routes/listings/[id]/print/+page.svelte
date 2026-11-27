@@ -7,7 +7,7 @@
 	import { page } from '$app/stores';
 	import { getListing, type FeedListingDetail } from '$lib/api/app';
 	import { readKeywordHits } from '$lib/listings/keywords';
-	import { placeLine, propertyTypeLabel } from '$lib/listings/labels';
+	import { marketAge, placeLine, propertyTypeLabel } from '$lib/listings/labels';
 	import {
 		Button,
 		ErrorNotice,
@@ -86,7 +86,7 @@
 					['Statybos metai', item.year_built ? String(item.year_built) : ''],
 					['Atstumas nuo namų', item.home_distance_m !== null ? formatDistance(item.home_distance_m) : ''],
 					['Rastas', formatDate(item.first_seen_at)],
-					['Dienos rinkoje', String(item.days_on_market)],
+					['Skelbiama', marketAge(item).value],
 					['Rezervuotas', item.is_reserved ? 'Taip' : ''],
 					['Neaktualus', item.is_active ? '' : 'Taip']
 				].filter(([, value]) => value)

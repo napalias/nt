@@ -152,7 +152,14 @@
 </script>
 
 <ActionBar position="top">
-	<SegmentedControl label="Skelbimų rodinys" param="view" defaultValue="all" options={viewOptions} />
+	<!-- On a phone the six tabs are two even rows of three equal tabs (no empty grey area). -->
+	<SegmentedControl
+		class="max-sm:grid max-sm:w-full max-sm:grid-cols-3"
+		label="Skelbimų rodinys"
+		param="view"
+		defaultValue="all"
+		options={viewOptions}
+	/>
 	<div class="ml-auto flex items-center gap-2 max-sm:w-full">
 		<Select
 			aria-label="Rikiavimas"

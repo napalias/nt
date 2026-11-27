@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Icon, cx } from '$lib/ui';
+	import PhotoMissing from './PhotoMissing.svelte';
 
 	// The big photo of an ad with the means to browse: previous / next arrows, a quiet counter,
 	// the arrow keys and a swipe. Photos are hot-linked from the portals, never re-hosted. The
@@ -21,7 +22,6 @@
 		keys?: boolean;
 		/** A swipe on a touch screen changes the photo. */
 		swipe?: boolean;
-		emptyText?: string;
 		/** Given: a click on the photo calls it (the page opens the lightbox). */
 		onopen?: () => void;
 	}
@@ -36,14 +36,16 @@
 		dimmed = false,
 		keys = true,
 		swipe = true,
-		emptyText = 'Nėra nuotraukos',
 		onopen
 	}: Props = $props();
 
 	let failed = $state<Record<string, boolean>>({});
 
 	const photo = $derived(photos[index] ?? photos[0]);
-	const several = $derived(photos.length > 1);
+	const showing = $derived(Boolean(photo) && !failed[photo]);
+	// Browsing makes sense while some photo may still load; when every one failed there is
+	// nothing to browse (and no "1 / 2" over an empty tile).
+	const several = $derived(photos.length > 1 && photos.some((p) => !failed[p]));
 
 	// --- keyboard ---
 	/** Typing in a field, picking from a select or working inside a dialog keeps its arrow keys. */
@@ -96,7 +98,7 @@
 	{onpointerup}
 	onpointercancel={oncancel}
 >
-	{#if photo && !failed[photo]}
+	{#if showing}
 		<img
 			src={photo}
 			alt="{title}, nuotrauka {index + 1} iš {photos.length}"
@@ -119,16 +121,16 @@
 			></button>
 		{/if}
 	{:else}
-		<span class="absolute inset-0 flex items-center justify-center text-sm text-ink-subtle">
-			{emptyText}
-		</span>
+		<PhotoMissing />
 	{/if}
 	{#if several}
-		<span
-			class="absolute bottom-2 left-2 rounded-full bg-gray-900/70 px-2.5 py-0.5 text-xs tabular-nums text-white"
-		>
-			{index + 1} / {photos.length}
-		</span>
+		{#if showing}
+			<span
+				class="absolute bottom-2 left-2 rounded-full bg-gray-900/70 px-2.5 py-0.5 text-xs tabular-nums text-white"
+			>
+				{index + 1} / {photos.length}
+			</span>
+		{/if}
 		<button
 			type="button"
 			aria-label="Ankstesnė nuotrauka"

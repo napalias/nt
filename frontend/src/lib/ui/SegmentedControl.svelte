@@ -55,7 +55,7 @@
 	}
 
 	const item =
-		'inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2.5 text-sm sm:px-3 font-medium transition-colors duration-150';
+		'inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-2.5 text-sm font-medium transition-colors duration-150 max-sm:h-10 sm:px-3';
 	const on = 'bg-surface text-ink shadow-raised';
 	const off = 'text-ink-muted hover:text-ink';
 </script>
@@ -64,7 +64,9 @@
 	role="group"
 	aria-label={label}
 	class={cx(
-		'inline-flex max-w-full gap-0.5 overflow-x-auto rounded-control bg-gray-100 p-0.5',
+		// Wraps onto a second row where the options do not fit (a phone), so none is ever cut off
+		// or hidden behind a sideways scroll.
+		'inline-flex max-w-full flex-wrap gap-0.5 rounded-control bg-gray-100 p-0.5',
 		className
 	)}
 >
