@@ -69,9 +69,16 @@ class SettingsUnsaved(_Asks, E2ETestCase):
         self.assertEqual(3000, self.api.get("/me/settings")["default_dislike_radius_m"])
 
     def test_the_browser_back_button_asks_too(self):
+        # Arrive from another page by a link the router follows (not a reload), so Back is a
+        # step inside the app.
         self.open("/keywords")
-        self.nav("Nustatymai").click()
+        self.page.evaluate(
+            """() => { const a = document.createElement('a'); a.href = '/settings';
+                a.id = 'to-settings'; a.textContent = 'x'; document.body.append(a); }"""
+        )
+        self.page.locator("#to-settings").click()
         expect(self.page).to_have_url(re.compile(r"/settings$"))
+        self.radius = self.page.get_by_role("spinbutton", name="Spindulys")
         self.radius.fill("5")
         self.page.go_back()
         expect(self.asked()).to_be_visible()
@@ -92,6 +99,24 @@ class SettingsUnsaved(_Asks, E2ETestCase):
         # A saved form leaves without a question.
         self.nav("Skelbimai").click()
         expect(self.page).to_have_url(re.compile(r"/listings"))
+
+    def test_closing_the_tab_with_a_changed_form_raises_the_browsers_prompt(self):
+        prompts: list[str] = []
+
+        def on_dialog(dialog) -> None:
+            prompts.append(dialog.type)
+            dialog.dismiss()  # "stay on this page"
+
+        self.page.on("dialog", on_dialog)
+        # Chromium raises the prompt only for a page the owner has acted on: type like him.
+        self.radius.click()
+        self.page.keyboard.press("ControlOrMeta+A")
+        self.page.keyboard.type("5")
+        expect(self.page.get_by_text("Yra neišsaugotų pakeitimų.")).to_be_visible()
+        self.page.close(run_before_unload=True)
+        self.page.wait_for_timeout(1000)  # the prompt arrives a moment after close() returns
+        self.assertEqual(["beforeunload"], prompts)
+        self.assertFalse(self.page.is_closed())
 
     def test_a_change_put_back_by_hand_is_not_a_change(self):
         self.radius.fill("5")
@@ -219,7 +244,7 @@ class KeywordUnsaved(_Asks, E2ETestCase):
         expect(self.asked()).to_be_visible()
         expect(self.page).to_have_url(re.compile(r"/keywords$"))
         self.stay()
-        expect(self.page.get_by_role("button", name="Pašalinti „ezer“")).to_be_visible()
+        expect(self.page.get_by_role("button", name="Pašalinti „ežer“")).to_be_visible()
         self.nav("Skelbimai").click()
         self.leave()
         expect(self.page).to_have_url(re.compile(r"/listings"))
