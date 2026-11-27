@@ -868,8 +868,8 @@ for you: `PUBLIC_API_URL` is set in `docker-compose.yml` and `prod.yml` and read
 
 | # | Finding | Checked | State |
 |---|---|---|---|
-| I1 | A crawl that is killed (`pnpm stop` or `restart`, Docker quitting) leaves its row "running". Catch-up counts that row as a scan, so that day's scan never happens and nothing reports it. Catch-up is also judged per source, not per target (house, plot). (`listings/tasks.py`, `extensions.py`) | reviewer confirmed; not yet by me | planned |
-| I2 | Health and the scan-problem message read only a source's newest finished run. The plot crawl always runs after the house crawl, so a good plot run hides a house target that comes back empty or blocked every day. This is the cause behind V1. (`listings/health.py`, `notify.py`) | reviewer confirmed; not yet by me | planned |
+| I1 | A crawl that is killed (`pnpm stop` or `restart`, Docker quitting) leaves its row "running". Catch-up counts that row as a scan, so that day's scan never happens and nothing reports it. Catch-up is also judged per source, not per target (house, plot). (`listings/tasks.py`, `extensions.py`) | yes, in the code before the brief | merged (Opus) |
+| I2 | Health and the scan-problem message read only a source's newest finished run. The plot crawl always runs after the house crawl, so a good plot run hides a house target that comes back empty or blocked every day. This is the cause behind V1. (`listings/health.py`, `notify.py`) | yes, in the code before the brief | merged (Opus) |
 | I3 | **The nightly backup fails open.** `pg_dump … \| gzip > file` runs through a shell, so a failed dump still exits 0, leaves a 20-byte file, is logged as completed, and the rotation then removes a real dump. Seven failed nights and no backup is left. Two reviewers found it independently. (`listings/tasks.py`) | yes | merged (Opus) |
 | I4 | When an ad is re-seen "unchanged", every column outside the content hash is frozen: location and its precision, cadastral number, energy class, floors. The write path can also replace a street-level pin with a town fallback. (`listings/store.py`) | from the report | planned |
 | I5 | A field the spider failed to read is stored as if the seller removed it. A price that fails to parse writes false price-history rows and wipes the previous price; an empty description blanks the cleaned text. (`pipelines.py`, `store.py`) | mechanism confirmed by the reviewer, how often is unknown | planned, test first |
@@ -939,7 +939,7 @@ items are yours to judge: 28 GB of images (6 GB unused) and 13 GB of build cache
 | R4-K1 | The nightly backup fails closed: I3. No shell pipeline, the dump is verified before it takes its name, rotation only after a verified dump, a Lithuanian notice on failure. 9 new tests, all failed on the old code | Opus | merged (ddc688a); I read the diff and ran one real dump of a test copy with its exact flags (exit 0, completion marker present) |
 | R4-U1, R4-U2 | The page defects and rule breaches above, split by page group, with the design skill, then looked at by a model that did not build them | Sonnet, checked by Opus | planned, needs power |
 | R4-S1 | Origin check on the API's write routes and a real `ALLOWED_HOSTS`: S3, S4 | Opus | planned, needs power (the phone-gateway tests) |
-| R4-I1 | Scan bookkeeping: a killed crawl must not count as a scan, health per target: I1, I2, V1 | Opus | planned |
+| R4-I1 | Scan bookkeeping: I1, I2 and the cause of V1. A crawl that never finished is not the day's scan; a row left running past the source's time limit is closed as interrupted at every catch-up check; catch-up and health are judged per target, the worst target stands for the source and `last_error` names it. No schema or API change. 30 new tests, the expected ones failed first | Opus | merged (4f3c6d7) after you plugged in; I read the whole diff. Suites on `main` after it: backend 3192 passed, 2 skipped |
 | R4-P2 | Scraper data: one number parser for plot sizes, broker lines scrubbed, pamario-nt's endless walk: P3, P4, P6, P7 | Opus for the parser, Sonnet for the rest | planned |
 | R4-C1 | Frontend input safety: note dialog focus, viewing dates, unsaved-edit guard, Veikla refresh errors: C1, C3, C4, C5 | Sonnet, each with a browser test | planned, needs power |
 
@@ -1022,6 +1022,17 @@ its own worktree; I read every diff and rerun the suites on `main` before and af
   sessions and their databases.
 - Stopped here at 32% battery. Not started: every "planned" row above. The page fixes are
   the largest block, and they are the half of your request this round did not build.
+- 21:11 You asked whether it was all done. It was not. The laptop was on power by then, so
+  the work went on once the battery read above 40%.
+- 21:16 I checked ten findings of the triage-flow page review in the source (all ten hold)
+  and started the first page builder (Sonnet, with the design skill). One page builder at a
+  time: each needs a private copy of the app, and Docker's disk is still at 1.9 GB.
+- 21:20 I1, I2, P3 and P4 confirmed in the code. Two Opus builders started: scan
+  bookkeeping, and the scrapers' size parser and contact lines.
+- 21:37 R4-I1 back, whole diff read, merged. Two descriptions it made stale are corrected
+  (the catch-up comment in `base.py`, the gotcha in `CLAUDE.md`).
+- 21:45 The findings of the second page review (settings, health pages, the shell) checked
+  in the source: they hold. Its builder starts when the first one is merged and cleaned up.
 
 ### What you need to do after this round
 
