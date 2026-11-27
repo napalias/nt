@@ -14,13 +14,16 @@
 		ActionBar,
 		Button,
 		Chip,
+		ConfirmDialog,
 		ErrorNotice,
 		Field,
 		Icon,
 		NumberInput,
 		Switch,
 		TagInput,
-		TextInput
+		TextInput,
+		UnsavedGuard,
+		unsavedDialog
 	} from '$lib/ui';
 	import RangeField from './RangeField.svelte';
 	import { PROPERTY_TYPES, filterTypes, slotErrors, type SlotErrors } from './summary';
@@ -188,6 +191,7 @@
 		saving = true;
 		try {
 			const saved = initial ? await patchSavedFilter(initial.id, body) : await createSavedFilter(body);
+			done = true;
 			onsaved(saved);
 		} catch (e) {
 			errors =
@@ -200,6 +204,14 @@
 	}
 
 	const selectedCount = $derived(PROPERTY_TYPES.filter((t) => types[t.value]).length);
+
+	// --- Unsaved edits ---
+	// The form as it was handed over: what `payload()` gives before anything is touched.
+	const baseline = untrack(() => JSON.stringify(payload()));
+	// Set once the API accepted it: the page then leaves on its own, without a question.
+	let done = $state(false);
+	const dirty = $derived(!done && JSON.stringify(payload()) !== baseline);
+	const guard = new UnsavedGuard(() => dirty);
 </script>
 
 <form onsubmit={save} novalidate class="flex flex-col">
@@ -394,3 +406,5 @@
 		</div>
 	</ActionBar>
 </form>
+
+<ConfirmDialog bind:open={guard.open} {...unsavedDialog} onconfirm={guard.proceed} />

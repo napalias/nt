@@ -16,15 +16,24 @@
 		initial?: KeywordRule;
 		onsaved: (saved: KeywordRule) => void;
 		oncancel: () => void;
+		/** Bindable, read only: true while the form holds changes that are not saved. */
+		dirty?: boolean;
 	}
 
-	let { initial, onsaved, oncancel }: Props = $props();
+	let { initial, onsaved, oncancel, dirty = $bindable(false) }: Props = $props();
 
 	const start = untrack(() => initial);
 
 	let label = $state(start?.label ?? '');
 	let terms = $state<string[]>([...(start?.terms ?? [])]);
 	let weight = $state(start?.weight ?? 1);
+
+	// The form as it was handed over, to tell whether the owner changed anything.
+	const asText = () => JSON.stringify([label.trim(), terms, weight]);
+	const baseline = untrack(asText);
+	$effect(() => {
+		dirty = asText() !== baseline;
+	});
 
 	type Slot = 'label' | 'terms' | 'weight' | 'general';
 	let errors = $state<Partial<Record<Slot, string>>>({});
