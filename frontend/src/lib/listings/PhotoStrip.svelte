@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Icon, cx } from '$lib/ui';
+	import Photo from './Photo.svelte';
 
 	// The row of thumbnails under the big photo. The selected one is kept in view whenever the
 	// photo changes, and when the row is wider than the screen small arrows at its ends scroll it
@@ -76,7 +77,7 @@
 						i === index ? 'border-brand-600 ring-1 ring-brand-600' : 'border-line hover:border-line-strong'
 					)}
 				>
-					<img src={photo} alt="" loading="lazy" class="size-full object-cover" />
+					<Photo src={photo} compact class="size-full" />
 				</button>
 			</li>
 		{/each}

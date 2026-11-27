@@ -116,9 +116,26 @@ class PhotoBrowsing(PhotoCase):
     def test_no_photos_says_so(self):
         self.photos_of(self.api.listing_id(KURMAICIAI), [])
         self.open_ad()
-        expect(self.page.get_by_text("Nėra nuotraukų", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("Nėra nuotraukos", exact=True)).to_be_visible()
         expect(self.page.get_by_role("button", name="Kita nuotrauka")).to_have_count(0)
         expect(self.page.get_by_text(re.compile(r"^\d+ / \d+$"))).to_have_count(0)
+
+    def test_photos_that_do_not_load_show_one_tile_and_no_broken_image(self):
+        # Hot-linked photos of an older ad are often gone: every photo fails here.
+        self.page.route(f"{PHOTO_HOST}/**", lambda route: route.abort())
+        self.open_ad()
+        expect(self.thumbs()).to_have_count(3)
+        # (The similar-ads cards further down say the same words for their own photos.)
+        expect(self.page.get_by_text("Nėra nuotraukos", exact=True).first).to_be_visible()
+        # No "1 / 3" counter over the empty tile, and no picture left to show a broken icon.
+        expect(self.page.get_by_text(re.compile(r"^\d+ / \d+$"))).to_have_count(0)
+        expect(self.big_photo(1, 3)).to_have_count(0)
+        expect(self.thumbs().locator("img")).to_have_count(0)
+        # Stepping through the other photos finds each dead too: then nothing is left to browse.
+        following = self.page.get_by_role("button", name="Kita nuotrauka")
+        for _ in range(2):
+            following.click()
+        expect(following).to_have_count(0)
 
     def test_a_long_strip_keeps_the_selected_thumbnail_in_view(self):
         total = 24
