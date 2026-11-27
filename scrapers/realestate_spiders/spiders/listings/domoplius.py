@@ -140,7 +140,7 @@ class DomopliusSpider(ListingSpider):
             source=self.name,
             source_id=str(prop.get("id") or ""),
             title=prop.get("title") or "",
-            description=clean_lines((prop.get("description") or "").split("\n")),
+            description=self._description(prop),
             price=price.get("total"),
             property_type=self.target,
             listing_type="sale",
@@ -199,7 +199,7 @@ class DomopliusSpider(ListingSpider):
             source=self.name,
             source_id=str(prop.get("id") or ""),
             title=prop.get("title") or "",
-            description=clean_lines((prop.get("description") or "").split("\n")),
+            description=self._description(prop),
             price=price.get("total"),
             property_type=plots.PROPERTY_TYPE,
             listing_type="sale",
@@ -222,6 +222,16 @@ class DomopliusSpider(ListingSpider):
             match = re.search(r"-(\d+)\.html", response.url)
             item["source_id"] = match.group(1) if match else ""
         yield item
+
+    @staticmethod
+    def _description(prop: dict) -> str:
+        """The seller's text without the agency's "call me" lines (CLAUDE.md rule 6).
+
+        When nothing is cut the text is kept exactly as the portal sent it, so a stored ad's
+        content hash (and its AI-cleaned text) does not change over whitespace alone."""
+        text = (prop.get("description") or "").strip()
+        kept = clean_lines(text.split("\n"))
+        return text if kept.split() == text.split() else kept
 
     @staticmethod
     def _plot_features(details: dict) -> list[str]:

@@ -164,6 +164,23 @@ class OrdinaryDescriptionTest(unittest.TestCase):
         raw = " ".join(clean(p) for p in page.css("#accordion-3 .height-limit p ::text").getall())
         self.assertEqual(make_spider(RealuSpider)._description(page), clean(raw))
 
+    def test_domoplius_plot_keeps_its_own_line_breaks_and_tabs(self) -> None:
+        """Without the call-me line nothing is cut, so the portal's text is kept byte for
+        byte (its tab bullets and trailing spaces too): the stored ad's hash does not move."""
+        sp = make_spider(DomopliusSpider, target="plot")
+        signature = "\\n\\nSusisiekite – padėsime rasti geriausią sprendimą!"
+        markup = read_fixture("domoplius_detail_plot.html")
+        self.assertIn(signature, markup)
+        page = make_response(DOMOPLIUS_PLOT, markup.replace(signature, ""))
+        stored = list(sp.parse_detail(page))[0]["description"]
+        self.assertTrue(stored.startswith("Parduodamas 4,31 aro žemės sklypas"))
+        self.assertIn("Sodžiaus gatvėje. \nSklypas skirtas", stored)  # the trailing space
+        self.assertTrue(
+            stored.endswith(
+                "\t•\tPirkimo atveju taikomas tarpininkavimo mokestis už suteiktas paslaugas."
+            )
+        )
+
     def test_domoplius_house(self) -> None:
         items = list(
             make_spider(DomopliusSpider).parse_detail(
