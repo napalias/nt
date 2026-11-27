@@ -35,7 +35,7 @@ from django.db.models import Exists, FloatField, OuterRef, QuerySet
 from django.db.models.functions import Cast
 
 from apps.listings.models import Listing
-from apps.personal.queries import one_per_property, visible
+from apps.personal.queries import not_dismissed, one_per_property, visible
 
 Status = Literal["ok", "not_enough", "cannot_compare"]
 Verdict = Literal["cheaper", "similar", "dearer"]
@@ -175,8 +175,9 @@ def comparables(subject: Subject, rule: Rule, *, for_list: bool = False) -> Quer
     active, with a price, a size within the tolerance, inside the radius, one row per property,
     never the ad itself nor any listing of its own property (clustered with it).
 
-    `for_list` also leaves out what the owner has hidden: ads in a disliked area and ads
-    excluded with "hide this ad". The statistics use the full set (see the module docstring).
+    `for_list` also leaves out what the owner has hidden: ads in a disliked area, ads
+    excluded with "hide this ad", and properties he set aside ("Slėpti") or rejected, the way
+    the list does. The statistics use the full set (see the module docstring).
     The subject must be comparable (`subject.reason is None`)."""
     listing = subject.listing
     low, high = size_window(subject.size, rule)  # type: ignore[arg-type]
@@ -193,7 +194,9 @@ def comparables(subject: Subject, rule: Rule, *, for_list: bool = False) -> Quer
     own_property = Listing.objects.filter(pk=OuterRef("pk"), clusters__listings=listing.pk)
     qs = one_per_property(qs.filter(~Exists(own_property)))
     if for_list:
-        qs = visible(qs.filter(exclusion__isnull=True))
+        # No home-distance limit: similar ads are picked by distance from the subject ad, and
+        # a test (test_a_home_distance_limit_does_not_hide_similar_ads) pins that.
+        qs = not_dismissed(visible(qs.filter(exclusion__isnull=True)), home_limit=False)
     return qs
 
 

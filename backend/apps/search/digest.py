@@ -10,7 +10,10 @@ looks back `DIGEST_FIRST_RUN_HOURS`):
 - Price drops: active ads whose price went down since then and that match a digest filter or
   are the owner's favourites. A favourite in a disliked area stays out.
 - One entry per property (`one_per_property`), with every source link (`sources_for`). Ads the
-  owner excluded are left out. The owner's private notes are never read.
+  owner excluded are left out, and so is every property he dismissed: set aside with "Slėpti",
+  rejected, or beyond his home-distance limit (`queries.not_dismissed`, the list's rule). The
+  owner's private notes are never read.
+- A favourite for the price-drop line is a favourite on any listing of the property.
 - A new ad that an instant alert already announced (apps/search/alerts.py) stays in the digest,
   marked "jau pranešta iškart": the digest stays a complete summary of the day, and the mark
   tells the owner he has seen it. It counts as new like any other.
@@ -46,7 +49,13 @@ from django.utils import timezone
 
 from apps.listings import channels as channels_module
 from apps.listings.models import Listing
-from apps.personal.queries import one_per_property, sources_for, visible
+from apps.personal.queries import (
+    not_dismissed,
+    one_per_property,
+    property_mark_q,
+    sources_for,
+    visible,
+)
 from apps.search import reminders as reminders_module
 from apps.search.filters import apply_saved_search
 from apps.search.models import DigestItem, DigestLog, InstantAlert, SavedSearch
@@ -314,7 +323,9 @@ def _cut_in_window(listing: Listing, since: datetime) -> bool:
 def _select(channel: str, now: datetime) -> tuple[datetime, list[Entry]]:
     since = _since(channel, now)
     filters = digest_filters()
-    current = Listing.objects.filter(is_active=True, exclusion__isnull=True)
+    # What the owner dismissed (Slėpti, rejected, beyond the home-distance limit) is neither
+    # new nor cheaper news, whatever the filters say: the same rule as the list.
+    current = not_dismissed(Listing.objects.filter(is_active=True, exclusion__isnull=True))
 
     new_matches = _matching(current.filter(first_seen_at__gt=since), filters)
 
@@ -326,7 +337,7 @@ def _select(channel: str, now: datetime) -> tuple[datetime, list[Entry]]:
     )
     drop_matches = _matching(drops, filters) if filters else {}
     favourite_ids = set(
-        one_per_property(visible(drops.filter(mark__is_favourite=True))).values_list(
+        one_per_property(visible(drops.filter(property_mark_q(is_favourite=True)))).values_list(
             "pk", flat=True
         )
     )
