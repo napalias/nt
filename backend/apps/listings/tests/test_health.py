@@ -192,6 +192,110 @@ class TestLazyCatchUp:
         assert states["domoplius"].health == Health.UNKNOWN
 
 
+@pytest.fixture
+def two_targets(settings):
+    """domoplius scans houses and plots; the plot crawl always runs after the house crawl."""
+    settings.SCAN_PROPERTY_TYPES = ["house", "plot"]
+
+
+def _house(status: str, **fields: object) -> ScrapeRun:
+    return _run(status, property_type="house", **fields)
+
+
+def _plot(status: str, **fields: object) -> ScrapeRun:
+    return _run(status, property_type="plot", **fields)
+
+
+class TestPerTarget:
+    def test_a_healthy_plot_run_does_not_hide_a_blocked_house_target(self, two_targets) -> None:
+        _house(OK)
+        _plot(OK)
+        _house(BLOCKED, block_kind="forbidden")
+        _plot(OK)  # newest run of the source
+        state = health.refresh_state("domoplius")
+        assert (state.health, state.consecutive_failures) == (Health.BLOCKED, 1)
+        assert state.last_error.startswith("Namas: Užblokuota, Draudžiama (403)")
+
+    def test_a_healthy_plot_run_does_not_hide_an_empty_house_target(self, two_targets) -> None:
+        _house(OK)
+        _plot(OK)
+        _house(EMPTY)
+        _plot(OK)
+        state = health.refresh_state("domoplius")
+        assert state.health == Health.DEGRADED
+        assert state.last_error.startswith("Namas: Nieko nerasta")
+
+    def test_a_house_target_empty_twice_is_failing(self, two_targets) -> None:
+        for _ in range(2):
+            _house(EMPTY)
+            _plot(OK)
+        state = health.refresh_state("domoplius")
+        assert (state.health, state.consecutive_failures) == (Health.FAILING, 2)
+        assert state.last_error.startswith("Namas: ")
+
+    def test_the_plot_target_is_named_when_it_is_the_problem(self, two_targets) -> None:
+        _house(OK)
+        _plot(FAILED, finish_reason="exit 1")
+        _house(OK)  # newest run of the source
+        state = health.refresh_state("domoplius")
+        assert state.health == Health.DEGRADED
+        assert state.last_error.startswith("Sklypas: Nepavyko, exit 1")
+
+    def test_every_target_fine_is_healthy(self, two_targets) -> None:
+        _house(OK)
+        plot = _plot(OK)
+        state = health.refresh_state("domoplius")
+        assert (state.health, state.last_error) == (Health.HEALTHY, "")
+        assert state.last_run_at == plot.finished_at  # the source's newest finished run
+
+    def test_a_target_that_never_ran_does_not_make_a_working_source_unknown(
+        self, two_targets
+    ) -> None:
+        _house(OK)
+        assert health.refresh_state("domoplius").health == Health.HEALTHY
+
+    def test_last_ok_is_the_problem_target_s(self, two_targets) -> None:
+        house_ok = _house(OK)
+        _plot(OK)
+        _house(FAILED)
+        _plot(OK)
+        assert health.refresh_state("domoplius").last_ok_at == house_ok.finished_at
+
+    def test_a_target_switched_off_no_longer_counts(self) -> None:
+        # conftest scans houses only: an old plot crawl says nothing about today's scans.
+        _house(OK)
+        _plot(BLOCKED, block_kind="forbidden")
+        state = health.refresh_state("domoplius")
+        assert (state.health, state.last_error) == (Health.HEALTHY, "")
+
+    def test_one_target_names_no_target(self) -> None:
+        _house(BLOCKED, block_kind="forbidden")
+        assert health.refresh_state("domoplius").last_error.startswith("Užblokuota")
+
+    def test_hand_started_runs_without_a_target_count_for_every_target(self, two_targets) -> None:
+        _house(OK)
+        _plot(OK)
+        _run(FAILED)  # property_type ""
+        state = health.refresh_state("domoplius")
+        assert (state.health, state.consecutive_failures) == (Health.DEGRADED, 1)
+        assert state.last_error.startswith("Nepavyko")
+
+    def test_up_to_date_states_are_not_rewritten_with_two_targets(self, two_targets) -> None:
+        _house(BLOCKED, block_kind="forbidden")
+        _plot(OK)
+        health.sync_states()
+        before = SourceState.objects.get(spider="domoplius").updated_at
+        health.sync_states()
+        assert SourceState.objects.get(spider="domoplius").updated_at == before
+
+    def test_the_api_names_the_target(self, two_targets) -> None:
+        _house(BLOCKED, block_kind="forbidden")
+        _plot(OK)
+        rows = {r["spider"]: r for r in Client().get("/api/scrapes/health").json()}
+        assert rows["domoplius"]["health"] == "blocked"
+        assert rows["domoplius"]["last_error"].startswith("Namas: ")
+
+
 class TestRetryPolicy:
     @pytest.mark.parametrize(("attempt", "minutes"), [(1, 10), (2, 30), (3, 90)])
     def test_backoff_grows(self, attempt: int, minutes: int) -> None:

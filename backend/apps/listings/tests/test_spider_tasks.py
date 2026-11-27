@@ -565,8 +565,12 @@ def _at(day: int, hour: int, minute: int = 0) -> datetime:
     return datetime(2026, 11, day, hour, minute, tzinfo=VILNIUS)
 
 
-def _run_at(spider: str, when: datetime, status: str = "ok", trigger: str = "beat") -> ScrapeRun:
-    return baker.make(ScrapeRun, spider=spider, status=status, trigger=trigger, started_at=when)
+def _run_at(
+    spider: str, when: datetime, status: str = "ok", trigger: str = "beat", **fields: object
+) -> ScrapeRun:
+    return baker.make(
+        ScrapeRun, spider=spider, status=status, trigger=trigger, started_at=when, **fields
+    )
 
 
 def _queued_spiders(queued) -> list[str]:
@@ -718,6 +722,123 @@ class TestCatchUp:
         run.assert_called_once()
         assert _backoff() is None
         assert ScrapeRun.objects.get().trigger == ScrapeRun.Trigger.BEAT
+
+    # --- A crawl that did not finish is not the day's scan (finding 1) ---
+
+    def test_a_crawl_killed_with_the_worker_does_not_count_and_is_closed(
+        self, queued, monday
+    ) -> None:
+        # Started on time, then the worker died (pnpm stop, the laptop slept): the recorder
+        # never closed the row. domoplius's time limit is an hour; at 09:00 it is long past.
+        assert get_source("domoplius").timeout_s == 3600
+        killed = _run_at("domoplius", _at(23, 6, 1), status="running", property_type="house")
+        result = catch_up_missed_scans()
+        assert "domoplius" in result["queued"]
+        killed.refresh_from_db()
+        assert (killed.status, killed.finish_reason) == ("failed", "interrupted")
+        assert SourceState.objects.get(spider="domoplius").health != SourceState.Health.UNKNOWN
+
+    def test_a_crawl_closed_as_interrupted_earlier_does_not_count_either(
+        self, queued, monday
+    ) -> None:
+        # The recorder's own stale sweep writes the same reason.
+        _run_at("domoplius", _at(23, 6, 1), status="failed", finish_reason="interrupted")
+        catch_up_missed_scans()
+        assert "domoplius" in _queued_spiders(queued)
+
+    def test_a_crawl_inside_its_time_limit_is_left_alone_and_not_doubled(
+        self, queued, monday
+    ) -> None:
+        # Both started at 07:30. skelbiu may crawl for two hours, domoplius for one.
+        assert get_source("skelbiu").timeout_s == 7200
+        live = _run_at("skelbiu", _at(23, 7, 30), status="running", property_type="house")
+        dead = _run_at("domoplius", _at(23, 7, 30), status="running", property_type="house")
+        result = catch_up_missed_scans()
+        assert "skelbiu" not in result["queued"]
+        assert "domoplius" in result["queued"]
+        live.refresh_from_db()
+        dead.refresh_from_db()
+        assert (live.status, live.finish_reason) == ("running", "")
+        assert (dead.status, dead.finish_reason) == ("failed", "interrupted")
+
+    def test_a_queued_catch_up_does_not_start_beside_a_running_crawl(self, monday) -> None:
+        catch_up_missed_scans()
+        SourceState.objects.filter(spider="skelbiu").update(backoff_until=MONDAY_9)
+        _run_at("skelbiu", _at(23, 8, 30), status="running", property_type="house")
+        with patch("subprocess.run") as run:
+            result = run_spider("skelbiu", trigger="beat", catch_up=True)
+        run.assert_not_called()
+        assert result["skipped"] == "scanned since the catch-up was queued"
+
+    def test_a_finished_failed_crawl_counts_its_retries_take_over(self, queued, monday) -> None:
+        # A crash or a timeout is a finished crawl: the retry ladder owns it, not catch-up.
+        _run_at("domoplius", _at(23, 6, 1), status="failed", finish_reason="exit 1")
+        _run_at("alio", _at(23, 6, 21), status="failed", finish_reason="timeout")
+        catch_up_missed_scans()
+        assert not {"domoplius", "alio"} & set(_queued_spiders(queued))
+
+    def test_the_crawl_s_own_outcome_replaces_an_interrupted_mark(self, monday) -> None:
+        # The crawl hit its time limit just as a catch-up check closed it: the worker that ran
+        # it knows better and writes the real reason.
+        row = _run_at("domoplius", _at(23, 7, 59), status="failed", finish_reason="interrupted")
+        tasks._close_run(row.pk, "log", "timeout")
+        row.refresh_from_db()
+        assert (row.status, row.finish_reason) == ("failed", "timeout")
+
+    # --- Catch-up is per target (finding 2) ---
+
+    def test_only_the_target_that_did_not_finish_is_queued(
+        self, queued, monday, two_targets
+    ) -> None:
+        _run_at("domoplius", _at(23, 6, 1), property_type="house")
+        _run_at("domoplius", _at(23, 6, 30), status="running", property_type="plot")  # killed
+        result = catch_up_missed_scans()
+        calls = [c for c in queued.call_args_list if c.kwargs["args"] == ["domoplius"]]
+        assert len(calls) == 1
+        assert calls[0].kwargs["kwargs"] == {
+            "trigger": "beat",
+            "catch_up": True,
+            "property_type": "plot",
+        }
+        assert result["targets"]["domoplius"] == ["plot"]
+        SourceState.objects.filter(spider="domoplius").update(backoff_until=MONDAY_9)
+        with patch("subprocess.run", side_effect=_closes(ScrapeRun.Status.OK)) as run:
+            run_spider("domoplius", **calls[0].kwargs["kwargs"])
+        run.assert_called_once()
+        assert "target=plot" in _a_args(run.call_args.args[0])
+
+    def test_a_source_with_every_target_scanned_is_left_alone(
+        self, queued, monday, two_targets
+    ) -> None:
+        _run_at("domoplius", _at(23, 6, 1), property_type="house")
+        _run_at("domoplius", _at(23, 6, 30), property_type="plot")
+        catch_up_missed_scans()
+        assert "domoplius" not in _queued_spiders(queued)
+
+    def test_a_source_with_no_target_scanned_is_queued_whole_as_before(
+        self, queued, monday, two_targets
+    ) -> None:
+        catch_up_missed_scans()
+        calls = [c for c in queued.call_args_list if c.kwargs["args"] == ["domoplius"]]
+        assert [c.kwargs["kwargs"] for c in calls] == [{"trigger": "beat", "catch_up": True}]
+
+    def test_a_queued_whole_source_catch_up_runs_only_the_targets_still_missing(
+        self, monday, two_targets
+    ) -> None:
+        catch_up_missed_scans()
+        SourceState.objects.filter(spider="domoplius").update(backoff_until=MONDAY_9)
+        _run_at("domoplius", _at(23, 8, 30), property_type="house")  # a scan by hand meanwhile
+        with patch("subprocess.run", side_effect=_closes(ScrapeRun.Status.OK)) as run:
+            run_spider("domoplius", trigger="beat", catch_up=True)
+        run.assert_called_once()
+        assert "target=plot" in _a_args(run.call_args.args[0])
+
+    def test_a_hand_started_crawl_without_a_target_counts_for_every_target(
+        self, queued, monday, two_targets
+    ) -> None:
+        _run_at("domoplius", _at(23, 6, 1), trigger="manual")  # property_type ""
+        catch_up_missed_scans()
+        assert "domoplius" not in _queued_spiders(queued)
 
     def test_runs_every_few_minutes_and_when_a_worker_starts(self) -> None:
         entry = celery_app.conf.beat_schedule["catch-up-missed-scans"]

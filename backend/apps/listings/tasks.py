@@ -17,14 +17,14 @@ from celery.exceptions import SoftTimeLimitExceeded
 from celery.schedules import crontab
 from django.conf import settings
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import F, Q, QuerySet
 from django.utils import timezone
 
 from apps.classifier import ingest, judge
 from apps.listings import channels, health
 from apps.listings.blocks import TITLE_RE, classify_response
 from apps.listings.models import Listing, ScrapeRun, SourceState
-from apps.listings.scrape_runs import RUN_ID_SETTING, clip_start_url
+from apps.listings.scrape_runs import INTERRUPTED_REASON, RUN_ID_SETTING, clip_start_url
 from apps.listings.scrub import scrub_text
 from apps.listings.sources import (
     MIN_DELAY_S,
@@ -72,8 +72,10 @@ def run_spider(
     stops the task. After every crawl the source's health is updated (apps/listings/health.py)
     and a failed run gets its automatic retry queued. `retry_of` makes this call that retry
     (the failed run's id; target and args come from that run). `catch_up` marks a run queued
-    by catch_up_missed_scans. A scheduled run (trigger "beat") is skipped while a retry or
-    catch-up is queued for the source, or when one just started; a manual run never is.
+    by catch_up_missed_scans: it crawls only the targets still due when it starts (no
+    finished crawl since the scan time, none running), and skips when none is. A scheduled
+    run (trigger "beat") is skipped while a retry or catch-up is queued for the source, or
+    when one just started; a manual run never is.
     """
     if trigger not in ScrapeRun.Trigger.values:
         raise ValueError(f"Unknown trigger {trigger!r}; use one of {ScrapeRun.Trigger.values}")
@@ -97,6 +99,16 @@ def run_spider(
         targets = source.active_targets(settings.SCAN_PROPERTY_TYPES)
     else:
         targets = (source.target(property_type),)
+    if catch_up:
+        # Another trigger may have got there while this run waited in the queue.
+        targets = _still_due(source, targets, now)
+        if not targets:
+            logger.info("Not running %s: scanned since the catch-up was queued", name)
+            return {
+                "spider": name,
+                "skipped": "scanned since the catch-up was queued",
+                "crawls": [],
+            }
 
     if not targets:
         logger.warning(
@@ -109,16 +121,11 @@ def run_spider(
 
 
 def _skip_reason(source: Source, trigger: str, catch_up: bool, now: datetime) -> str:
-    """Why this automatic run must not start ("" = start it). Manual runs always start."""
+    """Why this automatic run must not start ("" = start it). Manual runs always start, and a
+    catch-up run decides per target (`_still_due`)."""
+    if catch_up or trigger != ScrapeRun.Trigger.BEAT:
+        return ""
     runs = ScrapeRun.objects.filter(spider=source.spider)
-    if catch_up:
-        # Another trigger got there while this run waited in the queue. A crawl that is still
-        # running started since the scan time too, so it counts.
-        if runs.filter(started_at__gte=missed_since(source, now)).exists():
-            return "scanned since the catch-up was queued"
-        return ""
-    if trigger != ScrapeRun.Trigger.BEAT:
-        return ""
     state = SourceState.objects.filter(spider=source.spider).first()
     if state is not None and state.backoff_until is not None and state.backoff_until > now:
         return f"an automatic retry or catch-up is queued for {state.backoff_until:%Y-%m-%d %H:%M}"
@@ -327,7 +334,8 @@ def last_slot(source: Source, now: datetime) -> datetime:
 
 
 def missed_since(source: Source, now: datetime) -> datetime:
-    """A scheduled source is behind when no run started at or after this moment.
+    """A target of a scheduled source is behind when no crawl of it that started at or after
+    this moment has finished (`_finished_scans`).
 
     It is the source's last scan time that is at least SCAN_CATCH_UP_GRACE_MINUTES old (a
     time that just passed is left to the scheduled run, which may still wait in the queue),
@@ -338,31 +346,126 @@ def missed_since(source: Source, now: datetime) -> datetime:
     return slot - timedelta(hours=settings.SCAN_CATCH_UP_SLACK_HOURS)
 
 
+def _finished_scans(runs: QuerySet[ScrapeRun]) -> QuerySet[ScrapeRun]:
+    """The crawls among `runs` that ran to an end. One that crashed, timed out or was blocked
+    did (its retries are the retry ladder's business); one still running, or killed with its
+    worker (INTERRUPTED_REASON), did not: it is not the day's scan."""
+    return runs.exclude(status=ScrapeRun.Status.RUNNING).exclude(
+        status=ScrapeRun.Status.FAILED, finish_reason=INTERRUPTED_REASON
+    )
+
+
+def _live_runs(source: Source, now: datetime) -> QuerySet[ScrapeRun]:
+    """Running rows of `source` inside its time limit: crawls that may still be going."""
+    return ScrapeRun.objects.filter(
+        spider=source.spider,
+        status=ScrapeRun.Status.RUNNING,
+        started_at__gte=now - timedelta(seconds=source.timeout_s),
+    )
+
+
+def _still_due(source: Source, targets: tuple[Target, ...], now: datetime) -> tuple[Target, ...]:
+    """The targets among `targets` with no finished crawl since the scan time and none
+    running now."""
+    scans = _finished_scans(
+        ScrapeRun.objects.filter(spider=source.spider, started_at__gte=missed_since(source, now))
+    )
+    live = _live_runs(source, now)
+    return tuple(
+        t
+        for t in targets
+        if not health.runs_of_target(scans, t.property_type).exists()
+        and not health.runs_of_target(live, t.property_type).exists()
+    )
+
+
+def close_dead_runs(now: datetime | None = None) -> list[int]:
+    """Close as failed/interrupted every row of a registry source left running past the
+    source's time limit (Source.timeout_s). Returns their ids.
+
+    run_spider kills a crawl at that limit and closes its row itself, so a row still running
+    after it belongs to a crawl whose worker died with it (pnpm stop or restart, Docker
+    quitting, the laptop asleep): its recorder never reached spider_closed. Without this the
+    row stays running until the next crawl of the spider sweeps it after STALE_AFTER_H
+    (scrapers/realestate_spiders/extensions.py). A row inside the limit may be a crawl that is
+    still going and is never touched. finished_at stays empty, as with that sweep: when the
+    crawl died is not known. The health of each source that had one is rebuilt."""
+    now = now or timezone.now()
+    limits = {s.spider: timedelta(seconds=s.timeout_s) for s in SOURCES}
+    running = ScrapeRun.objects.filter(spider__in=limits, status=ScrapeRun.Status.RUNNING).only(
+        "pk", "spider", "started_at"
+    )
+    dead = [run for run in running if run.started_at < now - limits[run.spider]]
+    closed: list[int] = []
+    for run in dead:
+        # Only while still running: a recorder that closed the row meanwhile has the outcome.
+        if ScrapeRun.objects.filter(pk=run.pk, status=ScrapeRun.Status.RUNNING).update(
+            status=ScrapeRun.Status.FAILED, finish_reason=INTERRUPTED_REASON
+        ):
+            logger.warning(
+                "Run %d of %s still running past its %s limit; closed as %s",
+                run.pk,
+                run.spider,
+                limits[run.spider],
+                INTERRUPTED_REASON,
+            )
+            closed.append(run.pk)
+    for spider in sorted({run.spider for run in dead}):
+        try:
+            health.refresh_state(spider)
+        except Exception:
+            logger.exception("Could not refresh the health of %s", spider)
+    return closed
+
+
+def _catch_up_calls(active: tuple[Target, ...], missing: tuple[Target, ...]) -> list[dict]:
+    """The run_spider kwargs that catch a source up: none when no target is missing, one for
+    the whole source when every target is (as for a source with one target), else one per
+    missing target."""
+    base = {"trigger": ScrapeRun.Trigger.BEAT, "catch_up": True}
+    if not missing:
+        return []
+    if len(missing) == len(active):
+        return [base]
+    return [{**base, "property_type": t.property_type} for t in missing]
+
+
 @shared_task
 def catch_up_missed_scans() -> dict:
-    """Queue one run for each scheduled source whose scan time passed without a scan: the
-    laptop slept, the stack was off, or the run was lost. Runs when a worker starts and every
-    SCAN_CATCH_UP_EVERY_MINUTES (config/celery.py), so a missed scan starts within minutes of
-    the machine being back.
+    """Queue a run for each target of a scheduled source whose scan time passed without a
+    finished crawl of it: the laptop slept, the stack was off, the run was lost, or the crawl
+    died with its worker. Runs when a worker starts and every SCAN_CATCH_UP_EVERY_MINUTES
+    (config/celery.py), so a missed scan starts within minutes of the machine being back.
 
-    A source is due when no run started since its last scan time (`missed_since`). Never
-    two: a source with
-    a retry or catch-up already queued (SourceState.backoff_until ahead) is left alone, the
-    row is locked while deciding, and the queued run checks again when it starts. Runs are
-    spaced SCAN_CATCH_UP_SPACING_MINUTES apart, so the one scraper worker takes them in turn.
-    One source's error never stops the others."""
+    First, rows left running by a dead crawl are closed (`close_dead_runs`). Then a target
+    the source scans under SCAN_PROPERTY_TYPES is due when no crawl of it that started since
+    the source's last scan time (`missed_since`) finished; only the due targets are queued
+    (the whole source when every target is due). Never two: a source with a crawl inside its
+    time limit is left alone (it may still be going, and its own task may run the other
+    targets), so is a source with a retry or catch-up already queued
+    (SourceState.backoff_until ahead); the row is locked while deciding, and the queued run
+    checks its targets again when it starts. Runs are spaced SCAN_CATCH_UP_SPACING_MINUTES
+    apart, so the one scraper worker takes them in turn. One source's error never stops the
+    others."""
     now = timezone.now()
     queued: list[str] = []
+    targets: dict[str, list[str]] = {}
     skipped: dict[str, str] = {}
+    slots = 0  # catch-up runs queued so far, for the spacing
+    try:
+        close_dead_runs(now)
+    except Exception:
+        logger.exception("Could not close runs left running by a dead crawl")
     for source in scheduled_sources():
         try:
-            since = missed_since(source, now)
-            if ScrapeRun.objects.filter(spider=source.spider, started_at__gte=since).exists():
-                continue  # scanned since its scan time (a crawl still running counts too)
-            countdown = (
-                settings.SCAN_CATCH_UP_FIRST_DELAY_S
-                + len(queued) * settings.SCAN_CATCH_UP_SPACING_MINUTES * 60
-            )
+            if _live_runs(source, now).exists():
+                skipped[source.spider] = "a crawl of this source is running"
+                continue
+            active = source.active_targets(settings.SCAN_PROPERTY_TYPES)
+            missing = _still_due(source, active, now)
+            calls = _catch_up_calls(active, missing)
+            if not calls:
+                continue  # every target finished a crawl since its scan time
             with transaction.atomic():
                 state, _ = SourceState.objects.select_for_update().get_or_create(
                     spider=source.spider
@@ -370,20 +473,27 @@ def catch_up_missed_scans() -> dict:
                 if state.backoff_until is not None and state.backoff_until > now:
                     skipped[source.spider] = "a retry or catch-up is already queued"
                     continue
-                run_spider.apply_async(
-                    args=[source.spider],
-                    kwargs={"trigger": ScrapeRun.Trigger.BEAT, "catch_up": True},
-                    countdown=countdown,
-                )
+                for kwargs in calls:
+                    countdown = (
+                        settings.SCAN_CATCH_UP_FIRST_DELAY_S
+                        + slots * settings.SCAN_CATCH_UP_SPACING_MINUTES * 60
+                    )
+                    run_spider.apply_async(args=[source.spider], kwargs=kwargs, countdown=countdown)
+                    slots += 1
+                # No automatic run before the last of them has started.
                 state.backoff_until = now + timedelta(seconds=countdown)
                 state.save(update_fields=["backoff_until", "updated_at"])
             queued.append(source.spider)
+            targets[source.spider] = [t.property_type for t in missing]
         except Exception as exc:
             logger.exception("Could not queue a catch-up scan of %s", source.spider)
             skipped[source.spider] = _error_text(exc)
     if queued:
-        logger.warning("Queued catch-up scans for missed schedules: %s", ", ".join(queued))
-    return {"queued": queued, "skipped": skipped}
+        logger.warning(
+            "Queued catch-up scans for missed schedules: %s",
+            ", ".join(f"{spider} {targets[spider]}" for spider in queued),
+        )
+    return {"queued": queued, "targets": targets, "skipped": skipped}
 
 
 def _text(output: str | bytes | None) -> str:
@@ -401,9 +511,15 @@ def log_tail(log: str) -> str:
 
 
 def _close_run(run_id: int, log: str, unclosed_reason: str) -> None:
-    """Keep the log tail; a row the recorder left running is failed with `unclosed_reason`."""
+    """Keep the log tail; a row the recorder left running is failed with `unclosed_reason`.
+
+    So is one a catch-up check marked interrupted as the crawl reached its time limit
+    (close_dead_runs): this worker ran the crawl and knows how it ended."""
     ScrapeRun.objects.filter(pk=run_id).update(log_tail=log_tail(log))
-    closed = ScrapeRun.objects.filter(pk=run_id, status=ScrapeRun.Status.RUNNING).update(
+    unclosed = Q(status=ScrapeRun.Status.RUNNING) | Q(
+        status=ScrapeRun.Status.FAILED, finish_reason=INTERRUPTED_REASON
+    )
+    closed = ScrapeRun.objects.filter(unclosed, pk=run_id).update(
         status=ScrapeRun.Status.FAILED,
         finish_reason=unclosed_reason,
         finished_at=timezone.now(),

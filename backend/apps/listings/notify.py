@@ -1,8 +1,12 @@
 """Open scan problems, and the message that tells the principal about them.
 
-A source has an open problem while its last finished run shows one (a later good run
-closes it). `/api/scrapes/attention` lists them all; the hourly `notify_scrape_problems`
-task messages the ones that need a person:
+A source has an open problem while the last finished run of one of its targets shows one (a
+later good run of that target closes it). Targets are judged apart, as in
+apps/listings/health.py: the plot crawl runs after the house crawl, so a good plot run must not
+hide a house target that is blocked. The source's problem is its worst target's (the order of
+the list below, partial last); the problem's run is that target's, and the message names the
+target when the source scans several. `/api/scrapes/attention` lists them all; the hourly
+`notify_scrape_problems` task messages the ones that need a person:
 
 - needs_human: a captcha, bot check, login wall or robots.txt ban
 - blocked: nothing saved and the site said no (403/429)
@@ -45,6 +49,7 @@ from django.utils import timezone
 from apps.listings import channels
 from apps.listings.blocks import LABELS as BLOCK_KIND_LABELS
 from apps.listings.blocks import BlockKind
+from apps.listings.health import runs_of_target, scanned_targets, target_label
 from apps.listings.models import AttentionItem, ScrapeRun
 from apps.listings.sources import SOURCES, Source
 
@@ -63,6 +68,15 @@ class ProblemKind(StrEnum):
 
 NOTIFY_KINDS = frozenset(
     {ProblemKind.NEEDS_HUMAN, ProblemKind.BLOCKED, ProblemKind.FAILED, ProblemKind.EMPTY_TWICE}
+)
+
+# Which target's problem stands for the source when several targets have one: the first here.
+PROBLEM_ORDER = (
+    ProblemKind.NEEDS_HUMAN,
+    ProblemKind.BLOCKED,
+    ProblemKind.FAILED,
+    ProblemKind.EMPTY_TWICE,
+    ProblemKind.PARTIAL,
 )
 
 # What a person does about each block kind. Spelled for the principal, not for code, in
@@ -108,7 +122,10 @@ PROBLEM_LABELS: dict[ProblemKind, str] = {
 class Problem:
     source: Source
     kind: ProblemKind
-    run: ScrapeRun  # the last finished run, which shows the problem
+    run: ScrapeRun  # the target's last finished run, which shows the problem
+    # The target's name ("Namas") when the source scans several and the run recorded which;
+    # "" otherwise.
+    target_label: str = ""
 
     @property
     def label(self) -> str:
@@ -168,25 +185,42 @@ def _problem_of(latest: ScrapeRun, previous: ScrapeRun | None) -> ProblemKind | 
     return None
 
 
+def _scope_problem(runs) -> tuple[ProblemKind, ScrapeRun] | None:
+    """The problem the last finished run among `runs` shows, with that run."""
+    finished = list(runs.exclude(status=ScrapeRun.Status.RUNNING).order_by("-started_at")[:2])
+    if not finished:
+        return None
+    latest, previous = finished[0], (finished[1] if len(finished) > 1 else None)
+    kind = _problem_of(latest, previous)
+    return (kind, latest) if kind is not None else None
+
+
+def _source_problem(source: Source) -> Problem | None:
+    """The worst problem among the targets the source scans (on a tie the earlier target)."""
+    runs = ScrapeRun.objects.filter(spider=source.spider)
+    targets = scanned_targets(source)
+    scopes = [runs_of_target(runs, t.property_type) for t in targets] or [runs]
+    found = [p for p in (_scope_problem(scope) for scope in scopes) if p is not None]
+    if not found:
+        return None
+    kind, run = min(found, key=lambda p: PROBLEM_ORDER.index(p[0]))
+    named = len(targets) > 1 and run.property_type
+    return Problem(
+        source=source,
+        kind=kind,
+        run=run,
+        target_label=target_label(run.property_type) if named else "",
+    )
+
+
 def open_problems() -> list[Problem]:
-    """One problem per registry source whose last finished run shows one, registry order.
+    """One problem per registry source with a target whose last finished run shows one,
+    registry order.
 
     Running rows are skipped (the run before them still speaks); runs of spiders that are
-    not in the registry are ignored."""
-    problems = []
-    for source in SOURCES:
-        finished = list(
-            ScrapeRun.objects.filter(spider=source.spider)
-            .exclude(status=ScrapeRun.Status.RUNNING)
-            .order_by("-started_at")[:2]
-        )
-        if not finished:
-            continue
-        latest, previous = finished[0], (finished[1] if len(finished) > 1 else None)
-        kind = _problem_of(latest, previous)
-        if kind is not None:
-            problems.append(Problem(source=source, kind=kind, run=latest))
-    return problems
+    not in the registry are ignored, and so are runs of targets the source no longer scans
+    (SCAN_PROPERTY_TYPES)."""
+    return [p for p in (_source_problem(source) for source in SOURCES) if p is not None]
 
 
 def _recently_notified(spider: str, now: datetime) -> bool:
@@ -200,8 +234,9 @@ def _body(problems: list[Problem]) -> str:
         detail = run.get_status_display()
         if run.block_kind:
             detail += f", {BLOCK_KIND_LABELS[BlockKind(run.block_kind)]}"
+        target = f", {p.target_label}" if p.target_label else ""
         lines += [
-            f"{p.label} ({p.source.spider}): {PROBLEM_LABELS[p.kind]} [{detail}]",
+            f"{p.label} ({p.source.spider}){target}: {PROBLEM_LABELS[p.kind]} [{detail}]",
             f"  Paskutinis paleidimas: {timezone.localtime(run.started_at):%Y-%m-%d %H:%M} "
             f"({run.get_trigger_display().lower()})",
         ]

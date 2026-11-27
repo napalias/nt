@@ -172,6 +172,66 @@ class TestOpenProblems:
         assert phrase in _by_spider()["domoplius"].what_to_do.lower()
 
 
+@pytest.fixture
+def two_targets(settings):
+    """domoplius scans houses and plots; the plot crawl runs after the house crawl."""
+    settings.SCAN_PROPERTY_TYPES = ["house", "plot"]
+
+
+class TestPerTargetProblems:
+    def test_a_good_plot_run_does_not_hide_a_blocked_house_target(self, two_targets):
+        house = _run(
+            "domoplius", 3, S.BLOCKED, property_type="house", block_kind=BlockKind.FORBIDDEN
+        )
+        _run("domoplius", 2, S.OK, property_type="plot")
+        problem = _by_spider()["domoplius"]
+        assert (problem.kind, problem.run, problem.target_label) == (
+            ProblemKind.BLOCKED,
+            house,
+            "Namas",
+        )
+
+    def test_house_empty_twice_under_good_plot_runs(self, two_targets):
+        for hours in (30, 3):
+            _run("domoplius", hours, S.EMPTY, property_type="house")
+            _run("domoplius", hours - 1, S.OK, property_type="plot")
+        problem = _by_spider()["domoplius"]
+        assert problem.kind == ProblemKind.EMPTY_TWICE
+        assert problem.run.property_type == "house"
+
+    def test_a_single_empty_house_run_is_still_not_a_problem(self, two_targets):
+        _run("domoplius", 30, S.OK, property_type="house")
+        _run("domoplius", 3, S.EMPTY, property_type="house")
+        _run("domoplius", 2, S.OK, property_type="plot")
+        assert open_problems() == []
+
+    def test_the_worst_target_speaks(self, two_targets):
+        _run("domoplius", 3, S.PARTIAL, property_type="house", errors=2)
+        plot = _run("domoplius", 2, S.FAILED, property_type="plot", finish_reason="exit 1")
+        problem = _by_spider()["domoplius"]
+        assert (problem.kind, problem.run, problem.target_label) == (
+            ProblemKind.FAILED,
+            plot,
+            "Sklypas",
+        )
+
+    def test_one_target_names_no_target(self):
+        _run("domoplius", 1, S.FAILED, property_type="house")
+        assert _by_spider()["domoplius"].target_label == ""
+
+    def test_a_switched_off_target_is_not_a_problem(self):
+        _run("domoplius", 3, S.OK, property_type="house")
+        _run("domoplius", 2, S.FAILED, property_type="plot")
+        assert open_problems() == []
+
+    def test_the_message_names_the_target(self, mailoutbox, two_targets):
+        _run("domoplius", 3, S.BLOCKED, property_type="house", block_kind=BlockKind.FORBIDDEN)
+        _run("domoplius", 2, S.OK, property_type="plot")
+        result = send_problem_notifications()
+        assert result["notified"] == ["domoplius"]
+        assert "Domoplius.lt (domoplius), Namas: užblokuota" in mailoutbox[0].body
+
+
 class TestNotifications:
     def test_mails_the_principal_once(self, mailoutbox, settings):
         _run("aruodas", 1, S.BLOCKED, block_kind=BlockKind.CAPTCHA, needs_human=True)
