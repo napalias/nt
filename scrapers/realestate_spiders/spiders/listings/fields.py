@@ -36,7 +36,7 @@ DecimalMark = Literal[".", ","]
 PlotUnit = Literal["a", "ha", "m2"]
 
 # One space a site puts between thousands: plain, no-break, figure, thin or narrow no-break.
-GROUP_SPACE = "[     ]"
+GROUP_SPACE = "[ \u00a0\u2007\u2009\u202f]"
 # A number as written: digits, thousands groups after a space, then dot or comma groups.
 _NUMBER = re.compile(rf"\d+(?:{GROUP_SPACE}\d{{3}}(?!\d))*(?:[.,]\d+)*")
 _GROUPS_OF_THREE = re.compile(r"\d{1,3}(?:,\d{3})*|\d{1,3}(?:\.\d{3})*")

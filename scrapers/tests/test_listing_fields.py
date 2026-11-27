@@ -10,7 +10,7 @@ from realestate_spiders.spiders.listings.fields import (
     year,
 )
 
-NBSP, THIN, NARROW = " ", " ", " "
+NBSP, THIN, NARROW = "\u00a0", "\u2009", "\u202f"
 
 
 class NumberTest(unittest.TestCase):
