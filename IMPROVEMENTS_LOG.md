@@ -742,3 +742,171 @@ overlap. No task had to be redone with a stronger model.
   new rule has not yet met a real sleep and wake.
 
 Scans still run once a day per source. More scan times per day is a separate, small change.
+
+---
+
+## 12. Fourth round (27 Nov, evening): review of code and UI, then fixes
+
+You asked for a review of the code and the UI, improvements, and each task on the right
+model. Orchestrator: Claude Fable 5.2. I am writing this section while the run is going, so
+it survives if the laptop battery runs out: it fell from 97% to 54% in the first half hour,
+and your 40% rule stops new agents. Parts marked "pending" are filled in as they land.
+
+### How the review was run
+
+Nine reviewers, all read-only, one lens each. A reviewer's word alone built nothing: every
+finding I acted on I first confirmed in the code, or it is being proven by a failing test.
+
+| Lens | Model | Result |
+|---|---|---|
+| Ingest, lifecycle and scan health (`apps/listings`, the write pipeline) | Opus, xhigh | pending |
+| Your layer: feed, marks, search, digest and alerts, dedup, geocoder | Opus, xhigh | 12 findings: 1 lost data, 2 wrong behaviour |
+| Scrapers | Opus, xhigh | pending |
+| Frontend code | Opus, xhigh | pending |
+| Security and operations boundary | Opus, xhigh | pending |
+| Pages of the triage flow at 1440, 820 and 390 px | Opus, xhigh | 15 findings |
+| Settings and health pages and the shell, same widths | Opus, xhigh | 15 findings |
+| Tests and tooling | Sonnet | coverage map of your rules, 10 gaps ranked, 14 tooling defects |
+| Docs against code | Haiku | 7 mismatches |
+
+The two page reviews worked from 51 screenshots of a private copy of the app on the e2e seed
+data, not from your live app, which holds your home point and notes. No reviewer from another
+vendor was used: `.env` sits in the repo and a codex sandbox could read it.
+
+Baseline on `main` before any change (2530197): backend 3082 passed, 2 skipped; ruff clean;
+no migration drift; frontend check 0 errors (5 warnings, all in the old `/search` page).
+
+### What the review found
+
+"Checked" means I confirmed it in the code myself. State: **building** (an agent is on it),
+**merged**, **planned** (next wave; the page fixes need power for the browser checks),
+**yours** (your decision, listed below).
+
+**Your data and the guard rails around it**
+
+| # | Finding | Checked | State |
+|---|---|---|---|
+| A1 | A note can be lost when two cards merge. Each card had its own note; after the merge only the newer one shows, and the next edit overwrites the other on every listing. Notes have no history. (`personal/marks.py` `fold_marks`, `personal/services.py` `apply_mark`) | yes | building (Opus) |
+| A2 | After a merge the card and the filters disagree. Filters mean "any listing has this stage", the card shows the latest stage. A property with a planned viewing on one copy and "rejected" on the other shows on `/progress` and vanishes from the list, favourites, map and export. | yes | building (Opus) |
+| A3 | The digest and the instant alerts still announce ads you rejected or set aside with Slėpti, announce price cuts on them, and ignore the distance limit from your settings. Similar ads has the same gap. | yes | building (Sonnet); the default is yours, see D11 |
+| A4 | The Django admin can delete a listing, and the delete takes its price history, change log, photo hashes and dedup pairs with it. Only an ad with a mark is protected. Saved filters, digest logs and dedup verdicts are deletable there too. | yes | building (Sonnet) |
+| A5 | The e2e seed can wipe a live database. Its guard accepts any name starting with `realestate_`, and the restore steps in `pnpm restore-check` tell you to restore into `realestate_restored_<date>` and use it. After a restore your live database passes the guard. | yes | building (Sonnet) |
+| A6 | Tests could reach Anthropic: `conftest.py` blanks the TypeSafe, Telegram and Brave keys but not that one. Only `scripts/wt.sh` blanks it. | yes | building (Sonnet) |
+| A7 | A private copy started by `wt.sh` (and the scraper tests) carries your real Telegram and e-mail settings, so a click there could message you. | yes | building (Sonnet) |
+| A8 | No test fails when someone adds a delete path, a DELETE route, a model change without a migration, a pipeline order that stores before scrubbing, an impolite scraper default, or a spider without `async def start()`. | yes | building (Sonnet ×2) |
+| A9 | A re-post makes an old property "new": the card's "Naujas", the newest sort and "first seen" come from the copy with the most photos, not from the first sighting. | from the report | building (Opus), proven by its failing test first |
+| A10 | A Telegram digest goes out in parts. If a later part fails, the whole digest counts as failed and the hourly catch-up sends the first parts again. | from the report | planned |
+| A11 | A failed instant alert is only a line in the worker log. After the 6 hour window those ads are never announced and nothing tells you. | from the report | planned; the visible record needs one new column |
+| A12 | A geocode fallback query drops the municipality, is not bounded, and a hit is kept for good, so a village name that exists twice can pin an ad in another district. | plausible, not reproduced | planned, test first |
+| A13 | Smaller: no timeout or retry limit on Claude calls; a photo that timed out once is never fetched again; the first mark on an ad can collide with the "seen" batch (a 500); a few endpoints run one query per row. | from the report | planned |
+| A14 | Making history undeletable in the database too (`PROTECT` on the foreign keys from price history and the change log). | yes | yours, D13 |
+
+**Tests and tooling**
+
+| # | Finding | Checked | State |
+|---|---|---|---|
+| B1 | Four tests can never fail in the normal run: they skip when a path or a package is missing (`classifier/tests/test_criteria.py:267`, `listings/tests/test_sites_file.py:100`, `listings/tests/test_live_browser.py:729`, `classifier/tests/test_judge_sdk.py:12`). The baseline's "2 skipped" is part of this. | from the report | planned |
+| B2 | Both project hooks have never fired. `scripts/hooks/*.sh` read `$TOOL_INPUT` and `$TOOL_OUTPUT`, which nothing sets; the hook input arrives on stdin. | yes | planned |
+| B3 | `/project:scrape` and `/project:update` pass `-a property_type=` and `-a region=`, which the spider ignores, so they run the same house crawl three times against the portal. | from the report | planned |
+| B4 | `.claude/settings.local.json` is committed, and it pre-approves `docker compose *` (so `down -v` too), `docker volume *`, `git *` and a byte dump of `.env`. | yes | yours, D12 |
+| B5 | `BUILD_PLAN.md` has 0 of 98 boxes ticked, so `/project:next` and `/project:build` always pick Phase 0; `build.md` says stop at phase boundaries, `CLAUDE.md` says never wait. | from the report | yours, D15 |
+| B6 | `wt.sh`: two checkouts whose folder names differ only in punctuation share one database and containers; nothing ever drops a checkout's database or volume; `--create-db` after a new migration is not documented. | from the report | planned |
+| B7 | The e2e suite never tests a failed request on any page, and the instant-alert switch on `/filters` is untested. | from the report | planned |
+| B8 | Small: `frontend/package.json` has a `lint` script with no eslint; `scripts/wt_shot.py` returns 0 after a console error or an HTTP 500. | from the report | planned |
+
+**Docs against code** (all merged, cdbb57f)
+
+`CLAUDE.md` and `scrapers/recon/SITES.md` gave `house` as the default of
+`SCAN_PROPERTY_TYPES` (it is `house,plot`); README and `.env.example` said the scan-problem
+e-mail takes one address (it takes several); the list of typed clients in `CLAUDE.md` lacked
+`lan.ts`, `sites.ts`, `system.ts`; `.env.example` shipped a placeholder Anthropic key that the
+dedup code treats as a real one; the e2e README listed 10 of 19 test modules; three commands
+(`build`, `tdd`, `review-improve`) told agents to run tests in the shared containers. Left
+for you: `PUBLIC_API_URL` is set in `docker-compose.yml` and `prod.yml` and read by nothing.
+
+**Pages of the triage flow** (list, ad page, triage, progress, compare, map)
+
+| # | Page | Finding | Kind | State |
+|---|---|---|---|---|
+| U1 | triage | A plot's land purpose and utilities are never shown, so farm land looks like a building plot (`lib/triage/AdView.svelte`). | defect | planned |
+| U2 | list | Eight buttons and a stage select on every card. At 1440 px "Nepatinka ši vieta" sits alone on a second row; on a phone the actions take four rows. | rule breach | the layout: planned; which buttons stay: yours, D14 |
+| U3 | list | About 405 px of header and filters before the first ad on a laptop: one and a half ads per screen. | taste | yours, D14 |
+| U4 | map | Opens on the home point at a fixed zoom. A phone shows 1 of 10 ads while the bar says "10 skelbimų". | defect | planned |
+| U5 | map | Builds its own query instead of `toFeedQuery`, so most list filters do not exist there, and it names the shared ones differently. | rule breach | planned |
+| U6 | map, list (phone) | Controls sit off-screen in a sideways scroller with no cue; the view tabs are 32 px tall (your rule is 40). | defect | planned |
+| U7 | compare, ad page | A photo that fails to load is drawn three different ways. | defect | planned |
+| U8 | ad page | No Slėpti or Atmesti, though the card has both; the note is a section and also a button. | rule breach | planned |
+| U9 | ad page (phone) | The description starts about 1,750 px down; "not enough similar ads" fills a whole card. | taste | yours, D14 |
+| U10 | map | In the legend the home swatch is the same blue dot as "Naujas", and "Namas" and "Skelbimas" look identical. | defect | planned |
+| U11 | list | Two blue "new" markers (the badge, and a dot with a bold title) that disappear at different moments. | taste | yours, D14 |
+| U12 | list, triage, compare, print | Days on market is worded four ways; triage says it twice on one line. | defect | planned |
+| U13 | list, triage | Plots read "Sklypas · 25 a sklypas". | defect | planned |
+| U14 | compare (phone) | Only 1.3 ads fit; "Pašalinti" jumps between two places. | taste | yours, D14 |
+| U15 | progress, menu | A decorative icon on the empty board; a "Pradžia" menu entry that is just Skelbimai; `DESIGN.md` describes a nav that no longer exists. | rule breach | planned |
+
+**Settings and health pages, and the shell**
+
+| # | Page | Finding | Kind | State |
+|---|---|---|---|---|
+| V1 | scans, activity | A source with an open "its scan is broken" item still shows green "Veikia", and its run green "Sėkminga". | defect | planned, after I check `listings/health.py` |
+| V2 | scans | The steps of a needs-attention item are loose paragraphs; the command wraps mid-flag, cannot be copied, and the address is not a link. | defect | planned |
+| V3 | activity, scans | The same item has two sets of buttons with different words; on Veikla "Išspręsta" closes it with no steps and no confirm. | rule breach | planned |
+| V4 | shell (phone) | Touch targets under 40 px: a nav item about 33, the menu button 36, the attention pill 32. | rule breach | planned |
+| V5 | activity, sites (phone) | The pinned page header takes 244 of 844 px. | rule breach | planned |
+| V6 | settings | A disabled number field looks enabled. | defect | planned |
+| V7 | settings | Two identical switches: one waits for Išsaugoti, the Wi-Fi one applies at once. Nothing warns about unsaved changes. | defect | planned |
+| V8 | activity | "The workers do not answer" is a grey 12 px footnote, with no error notice and no retry. | rule breach | planned |
+| V9 | sites | English notes from `sites.yml` show in the Lithuanian page ("Off. Ads need a login."). | defect | yours: it is your file, I do not rewrite your text. Say the word and I translate the seven notes |
+| V10 | sites | The config-error card uses the price-drop green; the page has its own copy of `plural`. | rule breach | planned |
+| V11 | locations | "Keisti / Atšaukti / Grąžinti" here, "Redaguoti / Išjungti / Įjungti" on filters and keywords; "Atšaukti" means both cancel and undo. | rule breach | planned |
+| V12 | duplicates (phone, tablet) | The two ads stack about 550 px apart, and their differences are not highlighted. | taste | yours, D14 |
+| V13 | scans, sites | "Atnaujinti" and "Atmesti" each mean two things on one page; "Sustabdyta" and "Išjungta" for the same state. | rule breach | planned |
+| V14 | settings, duplicates, activity | Copy slips: "Kanalai: Nenustatyta", a stale page description, "(live_browser)" shown to you. | defect | planned |
+| V15 | menu | Five of the thirteen menu entries are the old pages; "Paieška" is both a heading and a link. | defect | yours (section 8, item 10 is still open) |
+
+The four pending reviews (ingest, scrapers, frontend code, security) are added below when
+they land.
+
+### Tasks and models
+
+| Task | What | Model | State |
+|---|---|---|---|
+| R4-D1 | Eight doc fixes | Haiku | merged (cdbb57f); I read the diff |
+| R4-B1 | Backend guard rails: A4, A6, half of A8 | Sonnet | building |
+| R4-B2 | Tooling guard rails: A5, A7, the scraper half of A8 | Sonnet | building |
+| R4-M1 | Marks and notes on merge: A1, A2, A9 | Opus | building |
+| R4-M2 | Digest, alerts and similar ads leave out what the list leaves out: A3 | Sonnet | building |
+| R4-U1, R4-U2 | The page defects and rule breaches above, split by page group, with the design skill, then looked at by a model that did not build them | Sonnet, checked by Opus | planned, needs power |
+
+Model rule, the same as in round 1: Opus where owner data is written or where judgment is
+still open, Sonnet once the approach is set, Haiku for exact mechanical edits. Each task has
+its own worktree; I read every diff and rerun the suites on `main` before and after a merge.
+
+### Decisions that are yours
+
+- **D11. What the messages leave out.** I am building the list's rule into the digest and the
+  alerts: a property you rejected or set aside is not announced, also not when its price
+  drops, and the distance limit from your settings applies. If you do want price cuts on
+  set-aside (Slėpti) houses, say so: the rule lives in one helper.
+- **D12. `.claude/settings.local.json`.** It is in git and pre-approves broad commands,
+  among them a byte dump of `.env`. I would untrack it, add it to `.gitignore`, and drop the
+  `.env` and `docker volume` lines. It is a permission file, so I did not touch it.
+- **D13. `PROTECT` on history.** With A4 the admin can no longer delete. Making the database
+  refuse too is two small migrations that change no data. I would do it.
+- **D14. The taste calls on the pages** (U2, U3, U9, U11, U14, V12). The biggest is the card:
+  the reviewer counts eight actions and would fold some away. You asked for Atmesti and
+  Plačiau yourself on 21 Nov, so nothing is removed without you. My pick: keep them, put the
+  rarely used three (Lyginti, Pastaba, Nepatinka ši vieta) behind one "Daugiau" button.
+- **D15. `BUILD_PLAN.md` and the build commands.** The plan has never been ticked, so
+  `/project:next` always answers Phase 0. Either tick what is built or retire the plan.
+
+### Execution log
+
+- 19:42 Start. `main` clean at 2530197, stack up, battery 97%.
+- 19:50 Seven code reviewers started. A private copy of the app on seed data, 51 screenshots.
+- 19:56 Two page reviewers started on the screenshots. Baseline taken (numbers above).
+- 19:58 Docs review back (Haiku). 20:04 tests and tooling review back (Sonnet).
+- 20:07 Both page reviews and the review of your layer back (Opus).
+- 20:08 Build wave 1 at 62% battery, only from findings already checked: R4-B1, R4-B2, R4-D1.
+- 20:11 Build wave 2 at 56%: R4-M1, R4-M2. Page fixes held back: they need the browser checks.
+- 20:13 R4-D1 merged after I read its diff.
