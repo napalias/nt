@@ -44,7 +44,7 @@ from realestate_spiders.availability import mark_texts
 from realestate_spiders.items import ListingItem
 from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider, WalkEnd
-from realestate_spiders.spiders.listings.fields import number, plot_ares
+from realestate_spiders.spiders.listings.fields import number, plot_ares, price_reading
 from realestate_spiders.spiders.listings.text import clean_lines
 
 # "Kaina: 83000€ (1693.88 €/m²)" on a saved page: the dot is this site's decimal mark.
@@ -163,8 +163,7 @@ class PamarioNtSpider(ListingSpider):
             source_id=(response.css("span.obj_name_other_color::text").get() or "").strip(),
             title=f"{kind}, {place}" if place else kind,
             description=clean_lines(lines),
-            price=number(response.css("span.obj_price b::text").get(), decimal_mark=DECIMAL_MARK)
-            or None,
+            price=self._price(response),
             property_type=self.target,
             listing_type="sale",
             area_sqm=number(facts.get("Plotas"), decimal_mark=DECIMAL_MARK),
@@ -216,8 +215,7 @@ class PamarioNtSpider(ListingSpider):
             source_id=(response.css("span.obj_name_other_color::text").get() or "").strip(),
             title=f"{kind}, {place}" if place else kind,
             description=clean_lines(lines),
-            price=number(response.css("span.obj_price b::text").get(), decimal_mark=DECIMAL_MARK)
-            or None,
+            price=self._price(response),
             property_type=plots.PROPERTY_TYPE,
             listing_type="sale",
             plot_area_ares=plot_ares(facts.get("Sklypo plotas"), decimal_mark=DECIMAL_MARK),
@@ -236,6 +234,13 @@ class PamarioNtSpider(ListingSpider):
             match = re.search(r"/nta/(\d+)", response.url)
             item["source_id"] = match.group(1) if match else ""
         yield item
+
+    @staticmethod
+    def _price(response: Response) -> float | str | None:
+        """ "Kaina: 83000€ (1693.88 €/m²)": the first number is the price; words with no number
+        in that place are handed on as they stand (`fields.price_reading`)."""
+        text = " ".join(response.css("span.obj_price ::text").getall())
+        return price_reading(text, decimal_mark=DECIMAL_MARK)
 
     @staticmethod
     def _facts(response: Response) -> dict[str, str]:

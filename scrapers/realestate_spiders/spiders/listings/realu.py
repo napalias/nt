@@ -60,7 +60,13 @@ from realestate_spiders.spiders.listings.base import (
     WalkEnd,
     numbered_page_is_last,
 )
-from realestate_spiders.spiders.listings.fields import lt_point, number, plot_ares, whole_number
+from realestate_spiders.spiders.listings.fields import (
+    lt_point,
+    number,
+    plot_ares,
+    price_reading,
+    whole_number,
+)
 from realestate_spiders.spiders.listings.text import clean_lines
 
 ENDPOINT_PATH = "/index.php?route=product/category/getEstates"
@@ -120,12 +126,6 @@ ENERGY_CLASS = re.compile(r"^[A-G]\+{0,2}$")
 # "12.00 a", "66.00 m²", "1 007.48 €/m²", "1 250.00 €/a" on the saved pages: a space between
 # thousands and a dot before the decimals, so ten hectares is "1 000.00 a".
 DECIMAL_MARK = "."
-
-
-def digits(text: str | None) -> str | None:
-    """Only the digits of a whole-euro price ("75 000 €" -> "75000"), else None."""
-    found = re.sub(r"\D", "", text or "")
-    return found or None
 
 
 def clean(text: str | None) -> str:
@@ -273,7 +273,9 @@ class RealuSpider(ListingSpider):
             source_id=id_match.group(1),
             title=title,
             description=self._description(response),
-            price=digits(response.css("h1.title .price::text").get()),
+            price=price_reading(
+                response.css("h1.title .price::text").get(), decimal_mark=DECIMAL_MARK
+            ),
             property_type=self.target,
             listing_type="sale",
             area_sqm=number(meta.get("Plotas"), decimal_mark=DECIMAL_MARK),
@@ -319,7 +321,9 @@ class RealuSpider(ListingSpider):
             source_id=estate_id,
             title=title,
             description=self._description(response),
-            price=digits(response.css("h1.title .price::text").get()),
+            price=price_reading(
+                response.css("h1.title .price::text").get(), decimal_mark=DECIMAL_MARK
+            ),
             property_type=plots.PROPERTY_TYPE,
             listing_type="sale",
             plot_area_ares=plot_ares(

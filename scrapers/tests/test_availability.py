@@ -514,7 +514,7 @@ class RealuTest(SpiderMarksMixin, unittest.TestCase):
     def test_a_reserved_house_makes_a_reserved_item(self) -> None:
         item = self.one(REALU_RESERVED, read_fixture("realu_detail_house_reserved.html"))
         self.assertEqual(item["source_id"], "158249")
-        self.assertEqual(item["price"], "210000")
+        self.assertEqual(item["price"], 210000)
         self.assertEqual(item["raw_data"]["info"]["Statusas"], "Aktyvus")
         # The badge says reserved; the page's own "Statusas" row is passed on too (F13), and
         # "Aktyvus" means nothing to the pipeline.

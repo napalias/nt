@@ -50,7 +50,13 @@ from realestate_spiders.items import ListingItem
 from realestate_spiders.lt_address import STREET_SUFFIXES
 from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
-from realestate_spiders.spiders.listings.fields import lt_point, number, plot_ares, whole_number
+from realestate_spiders.spiders.listings.fields import (
+    lt_point,
+    number,
+    plot_ares,
+    price_reading,
+    whole_number,
+)
 from realestate_spiders.spiders.listings.text import clean_lines
 
 # Substring of the building-type text -> Listing building type.
@@ -79,13 +85,6 @@ PLOT_KIND = "sklyp"
 CARD_STATUS = ".realty-label.active"
 # The page's map script: `var point = {lat: 55.8885, lng: 21.2405};`.
 MAP_POINT = re.compile(r"\bvar\s+point\s*=\s*\{\s*lat:\s*(?P<lat>[\d.]+),\s*lng:\s*(?P<lng>[\d.]+)")
-
-
-def digits(text: str | None) -> str | None:
-    """Whole-euro price ("Kaina: 299,900 €" -> "299900"). Commas here are thousands
-    separators, so they must not reach the normalizer, which reads a comma as a decimal point."""
-    found = re.sub(r"\D", "", text or "")
-    return found or None
 
 
 def clean(text: str | None) -> str:
@@ -166,7 +165,9 @@ class CapitalSpider(ListingSpider):
             source_id=id_match.group(1),
             title=title,
             description=self._description(response),
-            price=digits(response.css(".realty-price-info strong::text").get()),
+            price=price_reading(
+                response.css(".realty-price-info strong::text").get(), decimal_mark=DECIMAL_MARK
+            ),
             property_type=self.target,
             listing_type="sale",
             area_sqm=number(summary.get("Plotas"), decimal_mark=DECIMAL_MARK),
@@ -211,7 +212,9 @@ class CapitalSpider(ListingSpider):
             source_id=source_id,
             title=title,
             description=self._description(response),
-            price=digits(response.css(".realty-price-info strong::text").get()),
+            price=price_reading(
+                response.css(".realty-price-info strong::text").get(), decimal_mark=DECIMAL_MARK
+            ),
             property_type=plots.PROPERTY_TYPE,
             listing_type="sale",
             plot_area_ares=plot_ares(

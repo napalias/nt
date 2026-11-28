@@ -176,7 +176,7 @@ class DetailTest(unittest.TestCase):
         self.assertEqual(item["source_id"], "69851715")
         self.assertEqual(item["url"], HOUSE_URL)
         self.assertEqual(item["title"], "Sodo namas Kretingos r. sav., Daubėnai")
-        self.assertEqual(item["price"], "34500.00")
+        self.assertEqual(item["price"], 34500)
         self.assertEqual(item["area_sqm"], 66.39)
         self.assertEqual(item["plot_area_ares"], 9.0)
         self.assertEqual(item["rooms"], 3)

@@ -206,9 +206,12 @@ class DetailTest(unittest.TestCase):
         self.assertTrue(item["photo_urls"][0].startswith("https://meguvosbustas.lt/images/"))
 
     def test_town_house_with_price_zero_has_no_price(self) -> None:
+        # The page shows "0 €"; the item hands that on and the pipeline rejects it, so the
+        # store keeps what it has (tests/test_price_reading.py).
         item = detail_item("meguvosbustas_detail_house_town.html", TOWN_URL)
         self.assertEqual(item["source_id"], "624")
-        self.assertIsNone(item["price"])
+        self.assertEqual(item["price"], 0)
+        self.assertNotIn("price", run_pipelines(spider(), item))
         self.assertEqual(item["address"], "Šiaulių g. 50, Kretinga")
         self.assertEqual(item["city"], "Kretinga")
         self.assertEqual(item["area_sqm"], 73)

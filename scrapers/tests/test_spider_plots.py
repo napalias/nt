@@ -109,7 +109,7 @@ class DomopliusPlotTest(PlotItemChecks):
         self.assert_plot_item(item)
         self.assertEqual(item["source_id"], "8813536")
         self.assertEqual(item["title"], "Sklypas Kretingos r. sav., Kretingoje, Sodžiaus g.")
-        self.assertEqual(item["price"], "7000.00")
+        self.assertEqual(item["price"], 7000)
         self.assertEqual(item["plot_area_ares"], 4.31)
         self.assertEqual(item["address"], "Kretingos r. sav., Kretingoje, Sodžiaus g.")
         self.assertEqual(item["city"], "Kretinga")
@@ -220,7 +220,7 @@ class RealuPlotTest(PlotItemChecks):
         item = one_item(sp, REALU_VYDMANTAI, read_fixture("realu_detail_site_vydmantai.html"))
         self.assert_plot_item(item)
         self.assertEqual(item["source_id"], "227384")
-        self.assertEqual(item["price"], "27500")
+        self.assertEqual(item["price"], 27500)
         self.assertEqual(item["plot_area_ares"], 12.01)
         # The heading names only the village: the searched district is added for the geocoder.
         self.assertEqual(item["address"], "Šilo g., Vydmantų k., Kretingos r. sav.")
@@ -241,7 +241,7 @@ class RealuPlotTest(PlotItemChecks):
         )
         self.assertEqual(item["address"], "Jokūbavo k., Kretingos r. sav.")
         self.assertEqual(item["plot_area_ares"], 17.0)
-        self.assertEqual(item["price"], "13600")
+        self.assertEqual(item["price"], 13600)
         self.assertEqual(item["location_precision"], "city")  # no street: the village's pin
         self.assertNotIn("land_purpose", item["raw_data"])  # neither the page nor the title says
         self.assertEqual(item["raw_data"]["price_per_are"], "800.00 €/a")
@@ -297,7 +297,7 @@ class CapitalPlotTest(PlotItemChecks):
         self.assertEqual(
             item["title"], "Parduodamas 12,23 arų sklypas Kluonalių k., Kretingos raj."
         )
-        self.assertEqual(item["price"], "39900")
+        self.assertEqual(item["price"], 39900)
         self.assertEqual(item["plot_area_ares"], 12.23)
         self.assertEqual(item["address"], "Gudobelių g., Kretingos r. sav., Kretingos m.")
         self.assertEqual((item["latitude"], item["longitude"]), (55.8885, 21.2405))

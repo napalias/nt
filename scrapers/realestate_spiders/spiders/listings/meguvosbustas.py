@@ -37,7 +37,7 @@ from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 from realestate_spiders.items import ListingItem
 from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
-from realestate_spiders.spiders.listings.fields import number, plot_ares
+from realestate_spiders.spiders.listings.fields import number, plot_ares, price_reading
 from realestate_spiders.spiders.listings.text import clean_lines, with_sav
 
 # "8,19 a", "21,68 a" on the saved pages: the comma is this site's decimal mark.
@@ -124,7 +124,7 @@ class MeguvosbustasSpider(ListingSpider):
         street = " ".join(
             response.css("div.specsBorder div.location div.street::text").getall()
         ).strip()
-        price = number(
+        price = price_reading(
             response.css("div.specsBorder div.price::text").get(), decimal_mark=DECIMAL_MARK
         )
         title = TITLE_SUFFIX.sub("", (response.css("title::text").get() or "").strip())
@@ -149,7 +149,7 @@ class MeguvosbustasSpider(ListingSpider):
             source_id=self._source_id(response.url),
             title=title,
             description=clean_lines(lines),
-            price=price if price else None,
+            price=price,
             property_type=self.target,
             listing_type="sale",
             area_sqm=number(facts.get("Pastato plotas"), decimal_mark=DECIMAL_MARK),
@@ -191,7 +191,7 @@ class MeguvosbustasSpider(ListingSpider):
             source_id=self._source_id(response.url),
             title=title,
             description=description,
-            price=price if price else None,
+            price=price,
             property_type=plots.PROPERTY_TYPE,
             listing_type="sale",
             plot_area_ares=plot_ares(facts.get("Sklypo plotas"), decimal_mark=DECIMAL_MARK),

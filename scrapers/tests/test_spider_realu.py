@@ -273,7 +273,7 @@ class DetailTest(unittest.TestCase):
             item["title"],
             "Parduodamas namas Jokūbavo k., Kretingos r. sav., 66 m2 ploto, 2 aukštai",
         )
-        self.assertEqual(item["price"], "75000")
+        self.assertEqual(item["price"], 75000)
         self.assertEqual(item["area_sqm"], 66.0)
         self.assertEqual(item["rooms"], 2)
         self.assertEqual(item["total_floors"], 2)
@@ -295,7 +295,7 @@ class DetailTest(unittest.TestCase):
     def test_plot_building_type_and_rooms(self) -> None:
         item = detail_item("realu_detail_plot.html", PLOT_URL)
         self.assertEqual(item["source_id"], "160471")
-        self.assertEqual(item["price"], "330000")
+        self.assertEqual(item["price"], 330000)
         self.assertEqual(item["area_sqm"], 277.0)
         self.assertEqual(item["plot_area_ares"], 15.0)
         self.assertEqual(item["rooms"], 7)

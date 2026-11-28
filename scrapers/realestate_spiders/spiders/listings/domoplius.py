@@ -47,7 +47,7 @@ from realestate_spiders.spiders.listings.base import (
     ListingSpider,
     numbered_page_is_last,
 )
-from realestate_spiders.spiders.listings.fields import plot_ares
+from realestate_spiders.spiders.listings.fields import plot_ares, price_reading
 from realestate_spiders.spiders.listings.text import clean_lines
 
 BUILDING_TYPE_MAP = {
@@ -147,7 +147,9 @@ class DomopliusSpider(ListingSpider):
         overview = prop.get("overview") or {}
         details = prop.get("details") or {}
         location = prop.get("location") or {}
-        price = prop.get("price") or {}
+        price = prop.get("price")
+        total = price.get("total") if isinstance(price, dict) else price
+        price = price if isinstance(price, dict) else {}  # perSqM, perAra below
         stats = prop.get("stats") or {}
 
         address = self._address(prop.get("title") or "", location)
@@ -157,7 +159,7 @@ class DomopliusSpider(ListingSpider):
             source_id=str(prop.get("id") or ""),
             title=prop.get("title") or "",
             description=self._description(prop),
-            price=price.get("total"),
+            price=price_reading(total),
             property_type=self.target,
             listing_type="sale",
             area_sqm=overview.get("size"),
@@ -202,7 +204,9 @@ class DomopliusSpider(ListingSpider):
             return
         details = prop.get("details") or {}
         location = prop.get("location") or {}
-        price = prop.get("price") or {}
+        price = prop.get("price")
+        total = price.get("total") if isinstance(price, dict) else price
+        price = price if isinstance(price, dict) else {}  # perSqM, perAra below
         stats = prop.get("stats") or {}
         # landSizeHa is rounded to two places (4.31 a is "0.04"): only a fallback.
         size = plot_ares(details.get("landSizeA"))
@@ -216,7 +220,7 @@ class DomopliusSpider(ListingSpider):
             source_id=str(prop.get("id") or ""),
             title=prop.get("title") or "",
             description=self._description(prop),
-            price=price.get("total"),
+            price=price_reading(total),
             property_type=plots.PROPERTY_TYPE,
             listing_type="sale",
             plot_area_ares=size,

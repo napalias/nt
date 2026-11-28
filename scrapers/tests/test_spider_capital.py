@@ -184,7 +184,7 @@ class DetailTest(unittest.TestCase):
             item["title"],
             "Parduodamas namas Teresiečių g. 21, Kretingoje, 127.22 kv.m ploto, 2 aukštai",
         )
-        self.assertEqual(item["price"], "299900")  # the comma is a thousands separator
+        self.assertEqual(item["price"], 299900)  # the comma is a thousands separator
         self.assertEqual(item["area_sqm"], 127.22)
         self.assertEqual(item["rooms"], 4)
         self.assertEqual(item["total_floors"], 2)
@@ -198,7 +198,7 @@ class DetailTest(unittest.TestCase):
     def test_log_house_with_comma_decimals_in_the_title(self) -> None:
         item = detail_item("capital_detail_darbenai.html", LOG_HOUSE_URL)
         self.assertEqual(item["source_id"], "284390")
-        self.assertEqual(item["price"], "129000")
+        self.assertEqual(item["price"], 129000)
         self.assertEqual(item["area_sqm"], 121.56)
         self.assertEqual(item["rooms"], 5)
         self.assertEqual(item["building_type"], "log")

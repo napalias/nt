@@ -59,6 +59,7 @@ from realestate_spiders.spiders.listings.fields import (
     lt_point,
     number,
     plot_ares,
+    price_reading,
     whole_number,
     year,
 )
@@ -200,8 +201,9 @@ class SkelbiuSpider(ListingSpider):
             source_id=source_id["id"],
             title=title,
             description=self._description(response),
-            price=number(
-                response.css(".price-container p.price ::text").get(), decimal_mark=DECIMAL_MARK
+            price=price_reading(
+                response.css(".price-container p.price ::text").get(),
+                decimal_mark=DECIMAL_MARK,
             ),
             property_type=self.target,
             listing_type="sale",

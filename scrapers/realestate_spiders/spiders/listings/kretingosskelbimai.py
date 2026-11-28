@@ -37,7 +37,12 @@ from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 from realestate_spiders.items import ListingItem
 from realestate_spiders.lt_address import nominative_variants
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
-from realestate_spiders.spiders.listings.fields import GROUP_SPACE, number, plot_ares
+from realestate_spiders.spiders.listings.fields import (
+    GROUP_SPACE,
+    number,
+    plot_ares,
+    price_reading,
+)
 from realestate_spiders.spiders.listings.text import clean_lines
 
 CAP = "A-ZĄČĘĖĮŠŲŪŽ"
@@ -144,7 +149,8 @@ class KretingosskelbimaiSpider(ListingSpider):
             return
 
         raw = response.css("div.sk_l div.info").get() or ""
-        price_text = response.css("div.sk_l div.info span.price span::text").get()
+        # "Kaina: <span>365000 EUR</span>": the whole price box, so words there are kept too.
+        price_text = " ".join(response.css("div.sk_l div.info span.price ::text").getall())
         # the price span sits inside the description box: cut it before taking the text
         raw = re.sub(r'<span class="price">.*?</span></span>', "", raw, flags=re.DOTALL)
         lines = [re.sub(r"<[^>]+>", "", part) for part in re.split(r"<br\s*/?>", raw)]
@@ -168,7 +174,7 @@ class KretingosskelbimaiSpider(ListingSpider):
             source_id=self._source_id(response.url),
             title=title,
             description=description,
-            price=number(price_text) or None,
+            price=price_reading(price_text),
             property_type=self.target,
             listing_type="sale",
             area_sqm=self._first_number(text, AREA, AREA_ANY),

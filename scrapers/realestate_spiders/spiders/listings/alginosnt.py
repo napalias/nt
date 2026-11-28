@@ -33,7 +33,7 @@ from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 from realestate_spiders.items import ListingItem
 from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
-from realestate_spiders.spiders.listings.fields import number, plot_ares
+from realestate_spiders.spiders.listings.fields import number, plot_ares, price_reading
 from realestate_spiders.spiders.listings.text import clean_lines, with_sav
 
 BUILDING_TYPE_MAP = {
@@ -108,7 +108,7 @@ class AlginosntSpider(ListingSpider):
             source_id=facts["Skelbimo ID"],
             title=", ".join(part for part in (kind, street, city) if part) or "Namas",
             description=clean_lines(description.split("\n")),
-            price=number(facts.get("Kaina"), decimal_mark=DECIMAL_MARK) or None,
+            price=price_reading(facts.get("Kaina"), decimal_mark=DECIMAL_MARK),
             property_type=self.target,
             listing_type="sale",
             area_sqm=number(facts.get("Plotas"), decimal_mark=DECIMAL_MARK),
@@ -147,7 +147,7 @@ class AlginosntSpider(ListingSpider):
             source_id=facts["Skelbimo ID"],
             title=", ".join(part for part in ("Sklypas", street, city) if part),
             description=description,
-            price=number(facts.get("Kaina"), decimal_mark=DECIMAL_MARK) or None,
+            price=price_reading(facts.get("Kaina"), decimal_mark=DECIMAL_MARK),
             property_type=plots.PROPERTY_TYPE,
             listing_type="sale",
             plot_area_ares=plot_ares(facts.get("Sklypo plotas"), decimal_mark=DECIMAL_MARK),
