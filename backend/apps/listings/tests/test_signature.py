@@ -3,6 +3,7 @@
 
 import time
 
+from apps.listings.scrub import scrub_text
 from apps.listings.signature import (
     clean_lines,
     only_short_cuts,
@@ -328,8 +329,6 @@ class TestCallMeSentencesStillGo:
             "DĖL IŠSAMESNĖS INFORMACIJOS AR APŽIŪROS KREIPTIS Į NT BROKERĘ VARDENĘ PAVARDENĘ.",
             "Todėl kviečiame kreiptis tiesiai į „Pavyzdžio būstą“, nes išsamesnę ir dar "
             "detalesnę informaciją Jūs sužinosite pokalbio ar susitikimo metu.",
-            "Darbo dienomis geriau skambinti nuo 15:00 iki 20:00 val. Jei neatsiliepiu, "
-            "parašykite žinutę – perskambinsiu.",
             "DĖL SMULKESNĖS informacijos paskambinkite man žemiau nurodytu telefonu, mielai "
             "atsakysiu į visus Jūsų klausimus, turiu planus, ir kitą informaciją apie šį objektą.",
             "Dėl 12 a sklypo apžiūros kreipkitės į Vardenę Pavardenę.",
@@ -339,7 +338,6 @@ class TestCallMeSentencesStillGo:
             "Sudomino šis objektas? Drąsiai kreipkitės skambučiu ar žinute, suteiksime visą jums "
             "reikalingą informaciją.",
             "DĖL IŠSAMESNĖS INFORMACIJOS AR APŽIŪROS KREIPTIS Tel. 060000000",
-            "Sklypas 12 a, skambinkite tel. +370 600 00000",
         ):
             self.assert_cut(line)
 
@@ -396,6 +394,159 @@ class TestCallMeSentencesStillGo:
         every such ad differ from its stored text."""
         lines = ["Namas su sodu.", "Norite parduoti?", "Skambinkite mums."]
         assert clean_lines(lines) == "Namas su sodu.\nNorite parduoti?"
+
+
+# --- Second pass: the contact rule is judged by the sentence too (28 Nov) ---------------------
+
+
+def page_and_stored(line: str) -> tuple[str, str]:
+    """(the spiders' filter over a page line with its number, the stored-side reading of what
+    the scrub made of that line earlier)."""
+    return clean_lines([line]), strip_signature(scrub_text(line))
+
+
+class TestAContactSentenceTakesOnlyItself:
+    """Item 1: a call-me usually carries its number, so a line with a cue and a number in it
+    loses only the sentence that is the contact."""
+
+    def test_the_contact_sentence_at_the_end_of_a_paragraph(self):
+        for line, kept in (
+            (
+                "Namas mūrinis, 120 kv.m., šildomas dujomis. Sklypas 12 arų. "
+                "Daugiau informacijos tel. +370 600 00000.",
+                "Namas mūrinis, 120 kv.m., šildomas dujomis. Sklypas 12 arų.",
+            ),
+            (
+                "Parduodamas mūrinis namas su 10 arų sklypu. Skambinkite +370 600 00000.",
+                "Parduodamas mūrinis namas su 10 arų sklypu.",
+            ),
+            (
+                "SKAMBINKIT, DERĖKIMĖS, TEGUL SVAJONĖS PILDOSI. Sodyboje gausu vaismedžių ir "
+                "vaiskrūmių. Kieme yra šulinys. Tel. +370 600 00000",
+                "Sodyboje gausu vaismedžių ir vaiskrūmių. Kieme yra šulinys.",
+            ),
+        ):
+            page, stored = page_and_stored(line)
+            assert page == kept, line
+            # The scrub took "tel." with the number: the stored side keeps the facts and may
+            # keep "Daugiau informacijos." (the leftover the rollout rule is for).
+            assert stored.startswith(kept), line
+
+    def test_the_stored_remnant_of_a_contact_sentence(self):
+        text = "Namas mūrinis, 120 kv.m.\nSklypas 12 arų. Daugiau informacijos tel."
+        assert strip_signature(text) == "Namas mūrinis, 120 kv.m.\nSklypas 12 arų."
+
+    def test_one_sentence_with_a_fact_and_a_contact_keeps_the_fact(self):
+        line = "Yra elektra ir vanduo, tel. +370 600 00000, sklypas aptvertas, 8 arai."
+        kept = "Yra elektra ir vanduo, sklypas aptvertas, 8 arai."
+        assert page_and_stored(line) == (kept, kept)
+
+    def test_a_capitalised_word_beside_the_contact_takes_the_sentence(self):
+        """It may be a name: the sentence goes whole, fact and all."""
+        for line in (
+            "Yra elektra, tel. +370 600 00000 Vardenė, 8 arai.",
+            "Yra elektra, Vardenė tel. +370 600 00000, 8 arai.",
+        ):
+            assert clean_lines([line]) == "", line
+
+    def test_a_name_sentence_beside_a_contact_sentence_goes_with_it(self):
+        assert clean_lines(["Namas su sodu. Vardenė Pavardenė. Tel. +370 600 00000"]) == (
+            "Namas su sodu."
+        )
+        assert clean_lines(["Tel. +370 600 00000. Vardenė Pavardenė"]) == ""
+
+    def test_a_job_title_line_is_measured_without_its_contact(self):
+        """The page line has the number and is long; what the scrub stored is short. Both
+        readings must take it for the job-title line it is (a saved skelbiu page)."""
+        line = "NT agentams – kviečiame bendradarbiauti! Tel. +370 600 00000."
+        assert page_and_stored(line) == ("", "")
+
+    def test_one_sentence_of_contact_only_still_goes_whole(self):
+        """On the page. The scrub took "tel." with the number, so the stored side keeps
+        "Daugiau informacijos": the leftover the rollout rule is for (unchanged)."""
+        for line in ("Daugiau informacijos tel. +370 600 00000", "Skambinkite +370 600 00000"):
+            assert clean_lines([line]) == "", line
+
+    def test_a_fact_with_a_unit_beside_a_call_me_and_its_number(self):
+        """First pass: cut whole (the number made it a contact). Now the number and its cue
+        go; the fact and the call-me after it stay (item 2)."""
+        line = "Sklypas 12 a, skambinkite tel. +370 600 00000"
+        assert page_and_stored(line) == ("Sklypas 12 a, skambinkite", "Sklypas 12 a, skambinkite")
+
+
+class TestACallMeAfterContentStays:
+    """Item 2: a fact without a unit shares its sentence with the call-me."""
+
+    def test_content_before_the_call_me_keeps_the_sentence(self):
+        for line in (
+            "Kaina derinama, skambinkite.",
+            "Namas šildomas dujomis, dėl apžiūros skambinkite.",
+        ):
+            assert clean_lines([line]) == line
+            assert strip_signature(line) == line
+
+    def test_these_may_stay_now_they_name_no_one(self):
+        for line in (
+            "Esame pasiruošę bendradarbiauti, todėl dėl nepriekaištingo būsto fotografavimo, "
+            "publikavimo ir atstovavimo kviečiame susisiekti.",
+            "Darbo dienomis geriau skambinti nuo 15:00 iki 20:00 val.",
+        ):
+            assert clean_lines([line]) == line
+
+    def test_a_call_me_opening_its_sentence_or_after_a_lead_in_still_goes(self):
+        """Shapes from the 112 runs the first pass still cut (names made up)."""
+        facts = "Namas su sodu."
+        for line, kept in (
+            ("Jei norite parduoti, pirkti ar nuomoti savo turtą, skambinkite, visada padėsiu.", ""),
+            ("Jeigu Jūs parduodate ar ieškote panašaus objekto – kreipkitės, mielai padėsiu.", ""),
+            ("Susisiekite dėl išsamesnės informacijos, namo projekto ir apžiūros.", ""),
+            ("Skambinkite ir suteiksiu daugiau informacijos, susitarsime dėl apžiūros.", ""),
+            ("Kviečiame susisiekti dėl papildomos informacijos ir apžiūros.", ""),
+            ("Dėl kainos, papildomos informacijos ir apžiūros kviečiame susisiekti.", ""),
+            ("Susidomėjote? Kviečiame susisiekti ir atvykti apžiūrėti namo gyvai!", ""),
+            (
+                "Puiki vieta mieste! Turite klausimų? Nedvejokite ir susisiekite!",
+                "Puiki vieta mieste!",
+            ),
+            ("Visais rūpimais klausimais galite kreiptis telefono numeriu ar el. paštu.", ""),
+            ("Daugiau informacijos gausite paskambinę vadybininkei Vardenei.", ""),
+            ("(Prašome rašyti asmeniškai arba skambinti – komentarų neseku)", ""),
+            ("Norite parduoti? Kreipkitės - pasirūpinsime sklandžiu pardavimo procesu.", ""),
+            ("Susisiekite su „Pavyzdžio grupė“ – suderinsime Jums patogų laiką.", ""),
+            ("Drąsiai kreipkitės skambučiu ar žinute, suteiksime visą informaciją.", ""),
+            ("Todėl kviečiame kreiptis tiesiai į Pavyzdžio būstą.", ""),
+            ("Dėl išsamesnės informacijos ir namo apžiūros susisiekite telefonu.", ""),
+            (
+                "Tai objektas pajamoms. Paskambinkite ir įvertinkite tai gyvai.",
+                "Tai objektas pajamoms.",
+            ),
+            (
+                "Sudomino objektas? Skambinkite. Dirbame ir savaitgaliais.",
+                "Dirbame ir savaitgaliais.",
+            ),
+        ):
+            expected = "\n".join(part for part in (facts, kept) if part)
+            assert clean_lines([facts, line]) == expected, line
+            assert strip_signature(f"{facts}\n{line}") == expected, line
+
+
+class TestTheGapAContactLeaves:
+    """Item 4: what is left where a number went reads as plain punctuation."""
+
+    def test_a_comma_before_a_full_stop(self):
+        line = "Namas 100 kv.m. Parduoda savininkas, tel. +370 600 00000. Kaina derinama."
+        kept = "Namas 100 kv.m. Parduoda savininkas. Kaina derinama."
+        assert page_and_stored(line) == (kept, kept)
+
+    def test_a_mark_before_a_separator_of_dots_is_not_a_gap(self):
+        text = "Įrengimo lygis: įrengtas;............................ KOMUNIKACIJOS: vietinės."
+        assert strip_signature(text) is text
+
+
+def test_a_call_me_after_an_information_lead_in_goes():
+    """What the scrub left of "Papildomos informacijos kreiptis šiais numeriais: <numbers>"."""
+    text = "Namas su sodu.\nPapildomos informacijos kreiptis šiais numeriais:;;"
+    assert strip_signature(text) == "Namas su sodu."
 
 
 # One long line must not stall the filter (the precedent and its bound: test_scrub.py). The

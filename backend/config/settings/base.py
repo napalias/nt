@@ -226,6 +226,14 @@ LISTING_CHANGE_TEXT_CONTEXT = 40
 SIGNATURE_ROLLOUT_QUIET_UNTIL = env("SIGNATURE_ROLLOUT_QUIET_UNTIL", default="2026-12-05")
 SIGNATURE_ROLLOUT_MAX_CUT_WORDS = env.int("SIGNATURE_ROLLOUT_MAX_CUT_WORDS", default=25)
 SIGNATURE_ROLLOUT_MAX_CUT_SHARE = env.float("SIGNATURE_ROLLOUT_MAX_CUT_SHARE", default=0.5)
+# Until this ISO date (inclusive) whole lines that come back in a description with line breaks,
+# nothing else changed, are the parser's change: lines the retired whole-line call-me rule cut
+# on 28 Nov, back less the call-me sentence (signature.back_from_retired_rule). A line the
+# seller adds looks the same, so the date is short: every over-cut ad is active in a source
+# scanned each morning. Empty switches it off.
+SIGNATURE_RETIRED_LINES_QUIET_UNTIL = env(
+    "SIGNATURE_RETIRED_LINES_QUIET_UNTIL", default="2026-11-30"
+)
 
 # --- Geocoding (apps/geo/geocoder.py) ---
 # A "not found" answer is trusted this long, then the geocoder is asked again.

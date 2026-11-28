@@ -358,13 +358,40 @@ OVER_CUT = f"{HEAD}\n{TAIL}"
 
 
 class TestFactsComeBack:
-    """K3 (b) and K4: until SIGNATURE_ROLLOUT_QUIET_UNTIL, a sighting that brings back what the
-    retired whole-line rule cut is the parser's change: no row, the AI-cleaned text is kept.
-    A real edit beside it is still logged, and after the window it is logged too."""
+    """K3 (b) and K4: until SIGNATURE_ROLLOUT_QUIET_UNTIL (a call-me sentence kept as a fact)
+    and SIGNATURE_RETIRED_LINES_QUIET_UNTIL (whole lines), a sighting that brings back what
+    the retired whole-line rule cut is the parser's change: no row, the AI-cleaned text is
+    kept. A real edit beside it is still logged, and after the window it is logged too."""
 
     def window_ends(self, settings, days_from_today: int) -> None:
-        end = timezone.localdate() + timedelta(days=days_from_today)
-        settings.SIGNATURE_ROLLOUT_QUIET_UNTIL = end.isoformat()
+        """Both windows end on the same day."""
+        end = (timezone.localdate() + timedelta(days=days_from_today)).isoformat()
+        settings.SIGNATURE_ROLLOUT_QUIET_UNTIL = end
+        settings.SIGNATURE_RETIRED_LINES_QUIET_UNTIL = end
+
+    def windows(self, settings, *, rollout: int, lines: int) -> None:
+        today = timezone.localdate()
+        settings.SIGNATURE_ROLLOUT_QUIET_UNTIL = (today + timedelta(days=rollout)).isoformat()
+        settings.SIGNATURE_RETIRED_LINES_QUIET_UNTIL = (today + timedelta(days=lines)).isoformat()
+
+    def test_whole_lines_come_back_quietly_on_their_own_last_day(self, settings):
+        self.windows(settings, rollout=5, lines=0)
+        listing = held(OVER_CUT)
+        rescan(clean_lines([HEAD, HOMESTEAD, TAIL]))
+        assert rows(listing) == []
+
+    def test_whole_lines_are_logged_the_day_after_their_date(self, settings):
+        """Inside the rollout window, but past the shorter date of whole lines."""
+        self.windows(settings, rollout=5, lines=-1)
+        listing = held(OVER_CUT)
+        rescan(clean_lines([HEAD, HOMESTEAD, TAIL]))
+        assert [field for field, _, _ in rows(listing)] == ["description"]
+
+    def test_a_returning_call_me_sentence_keeps_the_longer_date(self, settings):
+        self.windows(settings, rollout=5, lines=-1)
+        listing = held(OVER_CUT)
+        rescan(clean_lines([HEAD, NEIGHBOUR_PLOTS, TAIL]))
+        assert rows(listing) == []
 
     @pytest.mark.parametrize(
         "line",

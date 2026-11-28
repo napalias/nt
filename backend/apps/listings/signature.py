@@ -121,11 +121,80 @@ def _says_who_sells(line: str) -> bool:
     return bool(OWNER_WORD.search(line) and SELLING_VERB.search(line))
 
 
+# The cue words right before a phone number or e-mail ("tel.", "telefonu", "mob.:", "el. p.:",
+# "e-mail", "nr."): they go with it. PHONE_RE takes "tel", "mob", "telefonas", "kontaktai" and
+# "kreiptis" itself, as the scrub does.
+_CUE_BEFORE = re.compile(
+    r"(?:\b(?:telefon\w*|tel|mob\w*|el\.?\s*p(?:aštu|aštas)?|e-?mail\w*|nr|numeri\w*)\b"
+    r"\.?[\s:]*)+$",
+    re.IGNORECASE,
+)
+# What may stand between two contacts that go together ("tel. ... arba el. p. ...", " / ").
+_BETWEEN_CONTACTS = re.compile(r"[\s,;/]*(?:(?:arba|ir)\b[\s,;/]*)?", re.IGNORECASE)
+
+
+def _contact_spans(text: str) -> list[tuple[int, int]]:
+    """The (start, end) of each phone number or e-mail in `text`, with the cue words just
+    before it; two contacts with only "arba" or a separator between them are one span."""
+    found: list[tuple[int, int]] = []
+    for pattern in (PHONE_RE, EMAIL_RE):
+        for match in pattern.finditer(text):
+            start = match.start()
+            cue = _CUE_BEFORE.search(text, max(0, start - 30), start)
+            found.append((cue.start() if cue else start, match.end()))
+    spans: list[tuple[int, int]] = []
+    for start, end in sorted(found):
+        if spans and (
+            start <= spans[-1][1] or _BETWEEN_CONTACTS.fullmatch(text, spans[-1][1], start)
+        ):
+            spans[-1] = (spans[-1][0], max(end, spans[-1][1]))
+        else:
+            spans.append((start, end))
+    return spans
+
+
+def _name_beside_contact(sentence: str) -> bool:
+    """Whether a capitalised word stands right after a contact, or right before it and not at
+    the head of the sentence: it may be a person's name, which cannot be told from a place."""
+    for start, end in _contact_spans(sentence):
+        after = re.match(r"[\s,;:–-]*(\w+)", sentence[end : end + 60])
+        if after and after.group(1)[0].isupper():
+            return True
+        words = re.findall(r"\w+", sentence[:start])
+        if len(words) > 1 and words[-1][0].isupper():
+            return True
+    return False
+
+
+def _tidy_gaps(text: str) -> str:
+    """What a removed contact leaves, read as plain punctuation: no blank before a mark, no
+    comma before a full stop, one comma for two (the scrub stops at ",." and ",,"; the
+    stored side cuts the same marks, `_inline_pieces`)."""
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    text = re.sub(r"[ \t]+([,.;:!?])", r"\1", text)
+    text = re.sub(r"[,;:]+(?=[.!?](?!\.))", "", text)
+    text = re.sub(r"([,;:])[,;:]+", r"\1", text)
+    return re.sub(r"^[\s,;:]+|[\s,;:–-]+$", "", text)
+
+
+def _without_contacts(text: str) -> str:
+    """`text` without its contacts (`_contact_spans`), the gaps tidied; unchanged without."""
+    spans = _contact_spans(text)
+    if not spans:
+        return text
+    pieces, position = [], 0
+    for start, end in spans:
+        pieces.append(text[position:start])
+        position = end
+    pieces.append(text[position:])
+    return _tidy_gaps("".join(pieces))
+
+
 def _without_inline_contacts(line: str) -> str:
-    """A kept line or sentence without the phone numbers, e-mails, web addresses and names with
-    a job title (NAME_WITH_ROLE) in it and, when it says who sells, without the contact's
-    leftover at its end (CONTACT_TAIL)."""
-    line = EMAIL_RE.sub("", PHONE_RE.sub("", line)).strip()
+    """A kept line or sentence without the phone numbers and e-mails in it (with the cue word
+    before each), web addresses and names with a job title (NAME_WITH_ROLE) and, when it says
+    who sells, without the contact's leftover at its end (CONTACT_TAIL)."""
+    line = _without_contacts(line).strip()
     without_name = NAME_WITH_ROLE.sub("", line)
     if without_name != line:
         line = re.sub(r"\s{2,}", " ", without_name).strip()
@@ -256,12 +325,38 @@ def _names_someone(sentence: str) -> bool:
     return any(m.start() > opening for m in PERSON_NAME.finditer(sentence))
 
 
+# How an agency's call-me sentence opens: with the call-me itself, or with its lead-in ("Dėl
+# išsamesnės informacijos ...", "Daugiau informacijos ...", "Jei norite ...", "Kviečiame ...",
+# "Drąsiai ...", "Nedvejokite ..."). A call-me after anything else follows real content
+# ("Kaina derinama, skambinkite."), and the sentence stays when it names no one.
+CALL_ME_OPENING = re.compile(
+    r"^\W*(?:dėl|daugiau|papildom\w*|išsamesn\w*|detalesn\w*|smulkesn\w*|informacij\w*"
+    r"|jei|jeigu|norite|norint\w*|norėdami|kviečiame|kviečiu|kviečiam\w*"
+    r"|todėl|drąsiai|turite|kyla|iškilus|sudomino|susidomėj\w*|nedvejok\w*|prašome|prašau"
+    r"|maloniai|mielai|visais|visai|esant|papildomai|plačiau|išsamiau|galite|rašykite"
+    r"|laukiame|laukiu)\b",
+    re.IGNORECASE,
+)
+
+
+def _content_before_call_me(sentence: str) -> bool:
+    call = CALL_ME.search(sentence)
+    if not call or CALL_ME_OPENING.match(sentence):
+        return False
+    word = _WORD_BEFORE.search(sentence, 0, call.start())  # the call-me word's own start
+    head = sentence[: word.start() if word else call.start()]
+    return any(char.isalpha() for char in head)
+
+
 def _call_me_is_a_fact(sentence: str) -> bool:
     """Whether a sentence with a call-me word in it states a fact about the offer: an
-    authority to apply to, a measure, or who sells; and names no one and no contact."""
+    authority to apply to, a measure, who sells, or content before the call-me; and names no
+    one and no contact."""
     if _names_someone(sentence):
         return False
-    return bool(AUTHORITY.search(sentence) or MEASURE.search(sentence)) or _says_who_sells(sentence)
+    if AUTHORITY.search(sentence) or MEASURE.search(sentence) or _says_who_sells(sentence):
+        return True
+    return _content_before_call_me(sentence)
 
 
 def _contact_lead_end(sentence: str) -> int | None:
@@ -276,9 +371,38 @@ def _contact_lead_end(sentence: str) -> int | None:
     return lead.end()
 
 
-def _cuts_contact(sentence: str, scrubbed: bool) -> bool:
-    contact = is_contact_line(sentence) or (scrubbed and _is_scrubbed_contact(sentence))
-    return contact and not _says_who_sells(sentence)
+def _is_contact(sentence: str, scrubbed: bool) -> bool:
+    """A cue with a phone number or e-mail; in a stored text also what the scrub left of one
+    (it ends in the cue, SCRUBBED_CONTACT_END)."""
+    return is_contact_line(sentence) or (scrubbed and _is_scrubbed_contact(sentence))
+
+
+def _without_contact(sentence: str, scrubbed: bool) -> str:
+    """A contact sentence less its contact: the number or e-mail with its cue word, and in a
+    stored text the cue the scrub left at its end."""
+    sentence = _without_contacts(sentence)
+    if scrubbed:
+        end = SCRUBBED_CONTACT_END.search(sentence)
+        if end:
+            sentence = _tidy_gaps(sentence[: end.start()])
+    return sentence
+
+
+def _cuts_sentence(sentence: str, scrubbed: bool) -> bool:
+    """Whether the filter cuts this sentence of a kept line.
+
+    A contact sentence goes, unless it says who sells or holds a measure and no capitalised
+    word beside the contact (`_name_beside_contact`): then only the contact goes, and what is
+    left is judged like any sentence. A call-me sentence goes unless it is a fact
+    (`_call_me_is_a_fact`); so does a signature sentence."""
+    if _is_contact(sentence, scrubbed) and not _says_who_sells(sentence):
+        rest = _without_contact(sentence, scrubbed)
+        if not MEASURE.search(rest) or _name_beside_contact(sentence):
+            return True
+        sentence = rest
+    elif _says_who_sells(sentence):
+        sentence = _without_contact(sentence, scrubbed)
+    return _cuts_call_me(sentence) or _cuts_signature(sentence)
 
 
 def _cuts_call_me(sentence: str) -> bool:
@@ -317,11 +441,7 @@ def _sentence_cuts(line: str, scrubbed: bool) -> list[tuple[int, int, bool]]:
             parts.append((start, start + lead, True))
             start += lead
             sentence = line[start:end]
-        cut = (
-            _cuts_contact(sentence, scrubbed)
-            or _cuts_call_me(sentence)
-            or _cuts_signature(sentence)
-        )
+        cut = _cuts_sentence(sentence, scrubbed)
         if cut and CALL_ME.search(sentence):
             # the pitch's questions before a call-me go with it
             index = len(parts)
@@ -333,6 +453,13 @@ def _sentence_cuts(line: str, scrubbed: bool) -> list[tuple[int, int, bool]]:
                 index -= 1
                 parts[index] = (*parts[index][:2], True)
         parts.append((start, end, cut))
+    # a bare name beside a contact that goes, goes with it ("Vardenė Pavardenė. Tel. ...")
+    for index, (start, end, cut) in enumerate(parts):
+        if cut or not NAME_LINE.match(line[start:end].strip(" .,;:")):
+            continue
+        beside = [parts[i] for i in (index - 1, index + 1) if 0 <= i < len(parts)]
+        if any(gone and _is_contact(line[a:b], scrubbed) for a, b, gone in beside):
+            parts[index] = (start, end, True)
     return parts
 
 
@@ -357,17 +484,29 @@ _CUT = _Verdict(None)
 
 def _line_verdict(line: str, scrubbed: bool) -> _Verdict:
     """A stripped, non-blank line that no whole-line rule cut: its call-me, contact and
-    signature sentences go, the rest stays (`_without_inline_contacts` on each, or on the whole
-    line when nothing is cut, as the filter always did)."""
+    signature sentences go, the rest stays, each kept sentence through
+    `_without_inline_contacts`. A line where nothing changes is kept byte for byte."""
     parts = _sentence_cuts(line, scrubbed)
     cut = tuple((a, b) for a, b, gone in parts if gone)
-    if not cut:
-        text = _without_inline_contacts(line)
-        return _Verdict(text, (), ((0, len(line)),)) if text else _CUT
-    opens = parts[0][2] and any(gone and CALL_ME.search(line[a:b]) for a, b, gone in parts)
     kept = tuple((a, b) for a, b, gone in parts if not gone)
-    texts = [_without_inline_contacts(line[a:b]) for a, b in kept]
-    text = re.sub(r"\s{2,}", " ", " ".join(t for t in texts if t)).strip()
+    opens = (
+        bool(cut)
+        and parts[0][2]
+        and any(gone and CALL_ME.search(line[a:b]) for a, b, gone in parts)
+    )
+    pieces: list[str] = []
+    position = 0
+    changed = False
+    for start, end, gone in parts:
+        pieces.append(line[position:start])
+        text = "" if gone else _without_inline_contacts(line[start:end])
+        changed = changed or text != line[start:end]
+        pieces.append(text)
+        position = end
+    pieces.append(line[position:])
+    text = "".join(pieces)
+    if changed:
+        text = re.sub(r"\s{2,}", " ", text).strip()
     if not text:
         return _Verdict(None, opens_with_call_me=opens)
     return _Verdict(text, cut, kept, opens_with_call_me=opens)
@@ -379,12 +518,14 @@ def _verdicts(
     """What the filter makes of each line, and the indexes of the lines kept, in order (a blank
     line only when it follows a kept line with text: one blank line between paragraphs).
 
-    Whole lines go when they are a contact label or a web link, a separator, a contact with a
-    phone number or e-mail on it, or a short job title (with the name above it). Any other line
-    is judged by its sentences: a call-me sentence goes unless it states a fact and names no
-    one (`_call_me_is_a_fact`), with the questions that lead into it; so do a contact sentence
-    and a signature sentence (`_cuts_signature`). The line keeps the rest, less any name with
-    its job title (NAME_WITH_ROLE).
+    Whole lines go when they are a contact label or a web link, a separator, or a short job
+    title (with the name above it). Any other line is judged by its sentences
+    (`_cuts_sentence`): a contact sentence goes (a lone name beside it too), unless it holds a
+    measure and no capitalised word beside the contact, when only the contact goes; a call-me
+    sentence goes unless it states a fact and names no one (`_call_me_is_a_fact`), with the
+    questions that lead into it; so does a signature sentence (`_cuts_signature`). The line
+    keeps the rest, less any contact and name with its job title left in it. A line that is
+    one contact sentence goes whole, as it always did.
 
     `scrubbed`: the lines come from a stored text, so a contact line or sentence may have lost
     its number to the scrub (SCRUBBED_CONTACT_END); it is cut like any contact.
@@ -406,17 +547,13 @@ def _verdicts(
             if kept and verdicts[kept[-1]].text:
                 kept.append(index)
             continue
-        contact = is_contact_line(line) or (scrubbed and _is_scrubbed_contact(line))
-        if (
-            LABEL_LINE.search(line)
-            or SEPARATOR_LINE.match(line)
-            or (contact and not _says_who_sells(line))
-        ):
+        if LABEL_LINE.search(line) or SEPARATOR_LINE.match(line):
             verdicts.append(_CUT)
             continue
         if (
             ROLE_LINE.search(line)
-            and len(line) < ROLE_LINE_MAX_CHARS
+            # measured without its contact: the page has the number, the stored text not
+            and len(_without_contacts(line)) < ROLE_LINE_MAX_CHARS
             and not WHO_SELLS.search(line)
         ):
             # the line above a job title is the person's name
@@ -506,7 +643,8 @@ def _tokens(text: str) -> list[_Token]:
                 start, end = offset + word_start, offset + word_end
                 marks = _TRAILING_MARKS.search(text[start:end])
                 cut = end - len(marks.group()) if marks and marks.start() > 0 else end
-                for a, b in ((start, cut), (cut, end)):
+                # each trailing mark a token of its own: ",." where a number went loses only ","
+                for a, b in ((start, cut), *((i, i + 1) for i in range(cut, end))):
                     if a < b:
                         key = unicodedata.normalize("NFKC", text[a:b]).casefold()
                         tokens.append(_Token(a, b, key, number))
@@ -548,19 +686,40 @@ def _context_piece(unit: Sequence[_Token], first: int, last: int) -> _Piece:
 
 
 def _inline_pieces(text: str, unit: Sequence[_Token]) -> list[_Piece]:
-    """The runs of tokens of a kept line (or sentence) that are a web address, phone number,
-    e-mail or a name with its job title, or, on one that says who sells, the contact's leftover
-    at its end (CONTACT_TAIL)."""
+    """The runs of tokens of a kept sentence that are a web address, a phone number or e-mail
+    with its cue (`_contact_spans`), a name with its job title, the cue the scrub left at the
+    end of a contact sentence kept for its fact, or, on one that says who sells, the contact's
+    leftover at its end (CONTACT_TAIL); and the marks a removed number left (",," and ",."),
+    as `_tidy_gaps` reads them on the page."""
     start, end = unit[0].start, unit[-1].end
     piece = text[start:end]
     covered: set[int] = set()
-    for pattern in (WEB_ADDRESS, PHONE_RE, EMAIL_RE, NAME_WITH_ROLE):
-        for match in pattern.finditer(piece):
-            covered.update(range(start + match.start(), start + match.end()))
-    if _says_who_sells(piece):
-        tail = CONTACT_TAIL.search(piece)
+    spans = [m.span() for pattern in (WEB_ADDRESS, NAME_WITH_ROLE) for m in pattern.finditer(piece)]
+    spans.extend(_contact_spans(piece))
+    for tail_pattern, applies in (
+        (SCRUBBED_CONTACT_END, True),
+        (CONTACT_TAIL, _says_who_sells(piece)),
+    ):
+        tail = tail_pattern.search(piece) if applies else None
         if tail:
-            covered.update(range(start + tail.start(), start + tail.end()))
+            a, b = tail.span()
+            if re.fullmatch(r"[\s,;:/–-]*[.!]", piece[a:b]):
+                b -= 1  # only marks: ",." is a full stop, as the page reads it (`_tidy_gaps`)
+            spans.append((a, b))
+    for a, b in spans:
+        covered.update(range(start + a, start + b))
+    for index, token in enumerate(unit):
+        if token.key not in ",;:":
+            continue
+        after = unit[index + 1] if index + 1 < len(unit) else None
+        then = unit[index + 2] if index + 2 < len(unit) else None
+        before = unit[index - 1] if index else None
+        # a single closing mark ("savininkas,."), not a separator of dots ("įrengtas;......")
+        closes = after and after.start == token.end and after.key in ".!?"
+        if closes and then and then.start == after.end and then.key == ".":
+            closes = False
+        if closes or (before and before.end == token.start and before.key in ",;:"):
+            covered.update(range(token.start, token.end))
     runs: list[list[int]] = []
     for index, token in enumerate(unit):
         chars = range(token.start, token.end)
@@ -594,9 +753,6 @@ def _cut_pieces(text: str) -> list[_Piece]:
             continue
         if verdict.text is None:
             pieces.append(_Piece(tuple(unit)))
-            continue
-        if not verdict.cut:
-            pieces.extend(_inline_pieces(text, unit))
             continue
         origin = unit[0].start
         for span in verdict.cut:
@@ -794,26 +950,36 @@ def _unit_texts(text: str) -> list[str]:
 
 
 def back_from_retired_rule(
-    old: str, incoming: str, *, stored: str, max_run_words: int, max_share: float
+    old: str,
+    incoming: str,
+    *,
+    stored: str,
+    max_run_words: int,
+    max_share: float,
+    call_me_sentences: bool = True,
+    whole_lines: bool = True,
 ) -> bool:
     """Whether `incoming` is `old` (the stored text, or it less what today's filter cuts) with
-    what the retired rule cut put back, words only. Every run of words `incoming` adds must be:
+    what the retired rule cut put back, words only. Every run of words `incoming` adds must be
+    (each kind only when its flag is on; the store gives each its own date):
 
-    - inside a unit of `incoming` the retired rule cuts whole, holding the call-me word it cut
-      that unit for: a call-me sentence today's filter keeps as a fact ("..., susisiekite,
-      aptarsime galimybes!" after the plots on offer). Words added elsewhere in such a unit,
-      without one, are the seller's. The stored text is then what that rule made of the
-      sighting; beside it `old` may
-      lack a few short runs (at most `max_run_words` each, `max_share` of its words together),
-      what the stored reading of a text joined with spaces keeps of a signature; or
-    - whole lines of a text with line breaks, when `stored` holds no line with a call-me word
-      left in it (the retired rule cut every one, so it could have written this text), and
-      then nothing may be missing: a line the retired rule cut whole that comes back less the
-      call-me sentence today's filter cuts (the paragraph after "SKAMBINKIT, DERĖKIMĖS, ...").
+    - `call_me_sentences`: inside a unit of `incoming` the retired rule cuts whole, holding
+      the call-me word it cut that unit for: a call-me sentence today's filter keeps as a fact
+      ("..., susisiekite, aptarsime galimybes!" after the plots on offer). Words added
+      elsewhere in such a unit, without one, are the seller's. The stored text is then what
+      that rule made of the sighting; beside it `old` may lack a few short runs (at most
+      `max_run_words` each, `max_share` of its words together), what the stored reading of a
+      text joined with spaces keeps of a signature; or
+    - `whole_lines`: whole lines of a text with line breaks, when `stored` holds no line with a
+      call-me word left in it (the retired rule cut every one, so it could have written this
+      text), and then nothing may be missing: a line the retired rule cut whole that comes
+      back less the call-me sentence today's filter cuts (the paragraph after "SKAMBINKIT,
+      DERĖKIMĖS, ...").
 
     A line the seller added has the second shape too: the two texts cannot tell them apart. So
-    the store asks this only inside the rollout window (store._retired_rule_quiet). A sentence
-    added to a text with no line breaks is never taken for it."""
+    the store asks for it only until SIGNATURE_RETIRED_LINES_QUIET_UNTIL, a short date
+    (store._retired_rule_quiet). A sentence added to a text with no line breaks is never
+    taken for it."""
     old_words = _word_keys(old or "")
     incoming = incoming or ""
     units = _unit_texts(incoming)
@@ -846,9 +1012,13 @@ def back_from_retired_rule(
     by_whole_line = False
     for run in runs:
         # the call-me sentence the retired rule cut its unit for, and today's filter keeps
-        if all(retired[unit_of[j]] for j in run) and any(CALL_ME.search(new_words[j]) for j in run):
+        if (
+            call_me_sentences
+            and all(retired[unit_of[j]] for j in run)
+            and any(CALL_ME.search(new_words[j]) for j in run)
+        ):
             continue
-        if not (has_lines and written and all(unit_of[j] in whole for j in run)):
+        if not (whole_lines and has_lines and written and all(unit_of[j] in whole for j in run)):
             return False
         by_whole_line = True
     if by_whole_line and deleted:

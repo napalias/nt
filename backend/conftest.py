@@ -47,8 +47,10 @@ def houses_only_scans(settings):
 def signature_rollout_window_closed(settings):
     """The change log's tests describe the rule outside the signature rollout window (a seller
     who deletes a line is logged), whatever today's date. A test of the window opens it with
-    SIGNATURE_ROLLOUT_QUIET_UNTIL itself (apps/listings/tests/test_store_signature.py)."""
+    SIGNATURE_ROLLOUT_QUIET_UNTIL (and SIGNATURE_RETIRED_LINES_QUIET_UNTIL, the return of whole
+    lines) itself (apps/listings/tests/test_store_signature.py)."""
     settings.SIGNATURE_ROLLOUT_QUIET_UNTIL = ""
+    settings.SIGNATURE_RETIRED_LINES_QUIET_UNTIL = ""
 
 
 @pytest.fixture(autouse=True)

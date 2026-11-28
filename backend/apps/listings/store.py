@@ -398,19 +398,22 @@ def _old_values(row: Listing) -> dict[str, Any]:
     return old
 
 
-def _rollout_window_open() -> bool:
-    """Whether today is inside the signature rollout window. Closed when
-    SIGNATURE_ROLLOUT_QUIET_UNTIL is empty, after that date, or when it is not an ISO date
-    (logged): then the rules of _changes outside the window alone decide."""
-    until = str(settings.SIGNATURE_ROLLOUT_QUIET_UNTIL or "").strip()
+def _window_open(name: str) -> bool:
+    """Whether today is on or before the date in setting `name`. Closed when it is empty, past,
+    or not an ISO date (logged): then the rules of _changes outside the window alone decide."""
+    until = str(getattr(settings, name, "") or "").strip()
     if not until:
         return False
     try:
         last_day = date.fromisoformat(until)
     except ValueError:
-        logger.warning("SIGNATURE_ROLLOUT_QUIET_UNTIL is not an ISO date: %r; rule off", until)
+        logger.warning("%s is not an ISO date: %r; rule off", name, until)
         return False
     return timezone.localdate() <= last_day
+
+
+def _rollout_window_open() -> bool:
+    return _window_open("SIGNATURE_ROLLOUT_QUIET_UNTIL")
 
 
 def _short_cuts(before: object, after: object) -> bool:
@@ -435,8 +438,12 @@ def _retired_rule_quiet(stored: str, before: str, after: str) -> bool:
     whole-line call-me rule cut (signature.back_from_retired_rule; the rule is kept, retired,
     in signature.py until SIGNATURE_ROLLOUT_QUIET_UNTIL): the parser's change, not the
     seller's. Against the stored text, or the stored text less what today's filter cuts from
-    it (`before`)."""
-    if not _rollout_window_open():
+    it (`before`). A call-me sentence coming back is quiet until SIGNATURE_ROLLOUT_QUIET_UNTIL;
+    whole lines coming back, which a seller's added line looks like, only until the shorter
+    SIGNATURE_RETIRED_LINES_QUIET_UNTIL."""
+    call_me_sentences = _rollout_window_open()
+    whole_lines = _window_open("SIGNATURE_RETIRED_LINES_QUIET_UNTIL")
+    if not (call_me_sentences or whole_lines):
         return False
     return any(
         back_from_retired_rule(
@@ -445,6 +452,8 @@ def _retired_rule_quiet(stored: str, before: str, after: str) -> bool:
             stored=stored,
             max_run_words=int(settings.SIGNATURE_ROLLOUT_MAX_CUT_WORDS),
             max_share=float(settings.SIGNATURE_ROLLOUT_MAX_CUT_SHARE),
+            call_me_sentences=call_me_sentences,
+            whole_lines=whole_lines,
         )
         for old in (stored, before)
     )
