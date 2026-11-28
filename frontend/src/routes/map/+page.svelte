@@ -6,11 +6,20 @@
 	 *   view=new|favourites   (absent = Visi)      saved=<saved filter id>     type=<property type>
 	 *   hidden=1 (show hidden ads)                 inactive=1 (show inactive ads)
 	 *   at=lat,lng,zoom       the camera
+	 *   and every filter of the list under the list's own name (`q`, `min_price`, `max_price`,
+	 *   `min_area`, `min_plot`, `max_plot`, `max_km`, `hide_reserved`, `land`, `utilities`, `stage`;
+	 *   `parseFilters` in `lib/listings/query.ts` reads them): the map has no control for these, so
+	 *   the bar says how many are on and "Valyti" removes just those.
+	 * The list's names `types` and `show_hidden` are accepted for `type` and `hidden` and rewritten
+	 * to them before the page opens (`+page.ts`); when both names arrive the list's name wins.
+	 * Several types in `types` (`house,plot`) are a filter, not a type: they stay under that name
+	 * (the switch shows "Visi", the bar counts them, "Valyti" removes them); next to one known
+	 * `type` they give way to it. `type` narrows only when it is exactly `house` or `plot`.
 	 *
 	 * Loading: the points endpoint is light and capped (settings.FEED_MAP_MAX_POINTS), so every
 	 * matching ad is loaded once per filter change; the map is not re-queried while panning.
 	 */
-	import { onDestroy, untrack } from 'svelte';
+	import { onDestroy, tick, untrack } from 'svelte';
 	import { goto, replaceState } from '$app/navigation';
 	import { page } from '$app/stores';
 	import {
@@ -46,7 +55,14 @@
 	import ListingSheet from '$lib/map/ListingSheet.svelte';
 	import PinLegend from '$lib/map/PinLegend.svelte';
 	import { formatView, parseView, type ViewState } from '$lib/map/geo';
-	import { PROPERTY_TYPES } from '$lib/listings/query';
+	import {
+		LIST_ONLY_PARAMS,
+		PROPERTY_TYPES,
+		activeFilterCount,
+		listOnlyFilters,
+		toMapQuery
+	} from '$lib/listings/query';
+	import { mapFilters } from '$lib/map/params';
 
 	const VIEW_OPTIONS = [
 		{ value: 'all', label: 'Visi' },
@@ -67,31 +83,19 @@
 			? (params.get('view') as FeedView)
 			: 'all'
 	);
-	const hiddenOn = $derived(params.get('hidden') === '1');
 	const inactiveOn = $derived(params.get('inactive') === '1');
-	const savedParam = $derived(params.get('saved') ?? '');
-	// Only a type the switch offers narrows the map; anything else (a stale link) shows both.
-	const typeParam = $derived.by(() => {
-		const raw = params.get('type') ?? '';
-		return PROPERTY_TYPES.some((t) => t.value === raw) ? raw : '';
-	});
+	// Every filter of the list's vocabulary, the map's own controls (type, hidden, saved) among
+	// them. A type the switch does not offer (a stale link) narrows nothing, as in the list.
+	const filters = $derived(mapFilters(params));
+	const hiddenOn = $derived(filters.showHidden);
+	const savedParam = $derived(filters.saved);
 
-	const query = $derived.by<FeedQuery>(() => {
-		const saved = Number(savedParam);
-		return {
-			view,
-			show_hidden: hiddenOn,
-			// Like the list: a property the owner rejected is off the map for good; the list's
-			// "Atmesta" tab is the one place it shows.
-			hide_rejected: true,
-			include_inactive: inactiveOn,
-			saved_search: savedParam && Number.isFinite(saved) ? saved : null,
-			property_types: typeParam || null
-		};
-	});
-	const narrowed = $derived(
-		view !== 'all' || hiddenOn || inactiveOn || savedParam !== '' || typeParam !== ''
-	);
+	// The list's mapping, so a filter works here as it does there. Like the list, a property the
+	// owner rejected is off the map unless the stage filter asks for rejected ones.
+	const query = $derived(toMapQuery(view, inactiveOn, filters));
+	// The filters in force that the map has no control for, counted the way the list counts them.
+	const listOnlyCount = $derived(activeFilterCount(listOnlyFilters(filters)));
+	const narrowed = $derived(view !== 'all' || inactiveOn || activeFilterCount(filters) > 0);
 
 	// The controls hold their own state (they are bound) and follow the URL when it changes.
 	let hiddenChip = $state(false);
@@ -110,6 +114,19 @@
 		if (value) url.searchParams.set(key, value);
 		else url.searchParams.delete(key);
 		void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+	}
+
+	/** Removes the list-only filters and nothing else: view, type, chips, saved filter and camera stay. */
+	let controlsRow = $state<HTMLElement>();
+	async function clearListFilters(): Promise<void> {
+		const url = new URL(window.location.href);
+		for (const key of LIST_ONLY_PARAMS) url.searchParams.delete(key);
+		await goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+		// The button removes itself with the note; keyboard focus would fall to the page. Put it
+		// on the control just above, the last one of the bar.
+		await tick();
+		const controls = controlsRow?.querySelectorAll<HTMLElement>('button, a[href], select');
+		controls?.[controls.length - 1]?.focus();
 	}
 
 	// --- Data -------------------------------------------------------------------------------
@@ -146,11 +163,14 @@
 	}
 
 	// Reload whenever a filter changes (panning and zooming do not change `query`).
+	// It follows the query's content, not its identity: a click on the option that is already
+	// selected builds an equal query again and must not close the open card or reload the pins.
+	const queryKey = $derived(JSON.stringify(query));
 	$effect(() => {
-		const q = query;
+		queryKey;
 		untrack(() => {
 			clearSelection();
-			void loadPoints(q);
+			void loadPoints(query);
 		});
 	});
 
@@ -329,6 +349,7 @@
 			{/if}
 		</p>
 		<div
+			bind:this={controlsRow}
 			class="order-3 flex min-w-0 basis-full flex-wrap items-center gap-2 sm:order-2 sm:basis-auto"
 		>
 			<Select
@@ -357,6 +378,20 @@
 				Rodyti neaktualius
 			</Chip>
 		</div>
+		{#if listOnlyCount > 0}
+			<!-- Filters carried by the list's address that the map has no control for: one row of
+			     their own under the controls, so the row above stays as it is. -->
+			<div class="order-4 flex basis-full items-center gap-1">
+				<span class="text-sm text-ink-muted">Sąrašo filtrai: {listOnlyCount}</span>
+				<Button
+					variant="quiet"
+					size="sm"
+					class="max-sm:h-10"
+					aria-label="Valyti sąrašo filtrus, kurių žemėlapis neturi"
+					onclick={clearListFilters}>Valyti</Button
+				>
+			</div>
+		{/if}
 	</ActionBar>
 
 	<div class="relative min-h-0 flex-1 bg-gray-100">
