@@ -608,6 +608,16 @@ def canonical_url(url: str) -> str:
     return urlunsplit(parts._replace(query="&".join(kept), fragment=""))
 
 
+# The length of Listing.source_url (apps/listings/models.py; a test holds the two equal).
+SOURCE_URL_MAX = 500
+
+
+def stored_source_url(url: str) -> str:
+    """The form an ad's address is stored in as Listing.source_url: canonical_url, cut to the
+    column. A link found on a page is compared with stored ones in this form."""
+    return canonical_url(url)[:SOURCE_URL_MAX]
+
+
 def _path_digest(url: str) -> str:
     return hashlib.md5(urlsplit(canonical_url(url)).path.encode()).hexdigest()[:16]
 

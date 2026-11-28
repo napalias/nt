@@ -18,6 +18,7 @@ from model_bakery import baker
 from apps.listings import tasks
 from apps.listings.lifecycle import apply_scan_result
 from apps.listings.models import Listing, ScrapeRun
+from apps.listings.normalize import SOURCE_URL_MAX, stored_source_url
 from apps.personal.models import ListingMark
 
 _ids = itertools.count(1)
@@ -198,6 +199,44 @@ class TestCountingMisses:
         assert (_fresh(dropped).missed_scans, _fresh(listed).missed_scans) == (0, 0)
         assert _fresh(gone).missed_scans == 1
         assert result["unseen"] == 1
+
+    def test_a_present_link_in_another_form_than_the_stored_url_is_no_miss(self):
+        """Index links and dropped items reach the step as found on the page; the stored
+        source_url is canonical (no tracking parameters, no fragment, at most 500 characters).
+        Both sides are compared in the stored form (ingest review F8)."""
+        tracked = _ad()
+        long_url = "https://domoplius.lt/skelbimai/" + "a" * 600 + ".html"
+        clipped = _ad(source_url=long_url[:500])  # what the write pipeline stores
+        gone = _ad()
+        run = _run()
+        _seen_by(run, 7)
+
+        result = apply_scan_result(
+            run,
+            present_urls=[
+                f"{tracked.source_url}?utm_source=fb&fbclid=x1#photos",
+                long_url,
+            ],
+        )
+
+        assert (_fresh(tracked).missed_scans, _fresh(clipped).missed_scans) == (0, 0)
+        assert _fresh(gone).missed_scans == 1
+        assert result["unseen"] == 1
+
+    def test_the_stored_form_is_canonical_and_fits_the_column(self):
+        assert SOURCE_URL_MAX == Listing._meta.get_field("source_url").max_length
+        long_url = "https://domoplius.lt/" + "b" * 700
+        assert stored_source_url(f"{long_url}?utm_medium=x#top") == long_url[:SOURCE_URL_MAX]
+        assert stored_source_url("https://x.lt/a?id=7&utm_source=fb#y") == "https://x.lt/a?id=7"
+
+    def test_a_row_stored_before_urls_were_canonical_still_matches_its_raw_link(self):
+        legacy = _ad(source_url="https://domoplius.lt/skelbimai/lc-legacy.html?utm_source=x")
+        run = _run()
+        _seen_by(run, 3)
+
+        apply_scan_result(run, present_urls=[legacy.source_url])
+
+        assert _fresh(legacy).missed_scans == 0
 
     def test_a_sibling_targets_run_sighting_counts_as_seen(self):
         # Yesterday's house scan, then today a flat scan of the same source sighted a
