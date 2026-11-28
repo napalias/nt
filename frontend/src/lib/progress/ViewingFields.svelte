@@ -79,19 +79,20 @@
 	}
 
 	// Follow the saved values (they change after a save, an undo or a reload of the page's data),
-	// unless the owner is typing in the field.
+	// unless the owner is typing in the field or a newer value of it is still waiting for its
+	// answer (an older answer must not repaint the field in between).
 	$effect.pre(() => {
 		const next = toDateTimeInput(viewingAt);
 		known.viewing_at = next;
 		untrack(() => {
-			if (!typing('viewing_at', next)) viewing = next;
+			if (requested.viewing_at === undefined && !typing('viewing_at', next)) viewing = next;
 		});
 	});
 	$effect.pre(() => {
 		const next = remindAt ?? '';
 		known.remind_at = next;
 		untrack(() => {
-			if (!typing('remind_at', next)) remind = next;
+			if (requested.remind_at === undefined && !typing('remind_at', next)) remind = next;
 		});
 	});
 

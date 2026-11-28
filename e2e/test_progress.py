@@ -358,15 +358,24 @@ class _ViewingDateTiming:
     def test_going_away_with_an_edit_waiting_saves_it(self):
         self.freeze_the_page_clock()
         before = self.stored()
-        self.viewing.focus()
-        self.page.keyboard.press("ArrowUp")
+        # An edit that is waiting on its timer, with the field never focused (so nothing can blur
+        # it): the input event is sent by script. Removing a focused input makes Chromium fire a
+        # blur, which would save the edit by itself and hide whether the page's own teardown does.
+        self.viewing.evaluate(
+            """el => { el.value = el.value.slice(0, 14) + (el.value.endsWith(':45') ? '15' : '45');
+                el.dispatchEvent(new Event('input', { bubbles: true })); }"""
+        )
         self.page.wait_for_timeout(300)
         self.assertEqual([], self.writes)
         self.page.evaluate(
             """() => { const a = document.createElement('a'); a.href = '/triage';
                 a.id = 'go-away'; a.textContent = 'x'; document.body.append(a); }"""
         )
-        self.page.locator("#go-away").click()
+        # The held clock stops the router's own short waits: let them run (150 ms is under the
+        # 800 ms settle timer, so the timer cannot be what saves it).
+        self.page.evaluate("() => document.querySelector('#go-away').click()")
+        self.page.clock.run_for(150)
+        expect(self.page).to_have_url(re.compile(r"/triage$"))
         self.wait_for_writes(1)
         self.retry(
             lambda: self.assertNotEqual(before["viewing_at"], self.stored()["viewing_at"]),
@@ -440,6 +449,30 @@ class _ViewingDateSaves:
             "the second edit stored",
         )
         expect(self.viewing).to_have_value(typed)
+
+    def test_an_older_answer_does_not_repaint_the_field_while_a_newer_value_waits(self):
+        held = self.hold_writes()
+        self.viewing.focus()
+        self.page.keyboard.press("ArrowUp")
+        self.page.keyboard.press("Enter")  # value A: its save starts and is held
+        self.retry(lambda: self.assertEqual(1, len(held)), "the first save reaching the page")
+        self.page.keyboard.press("ArrowUp")
+        self.page.keyboard.press("Enter")  # value B: waits behind A
+        newer = self.viewing.input_value()
+        self.assertNotEqual(self.writes[0]["viewing_at"], newer)
+        self.viewing.blur()  # he has left the field: nothing protects it but the waiting save
+        self.assertEqual(newer, self.viewing.input_value())
+        held[0].continue_()  # A is answered; B is on its way
+        expect(self.toast("Apžiūra:")).to_be_visible()
+        self.retry(lambda: self.assertEqual(2, len(held)), "the newer value being sent")
+        # While B is unanswered the field shows B, not the saved A the answer brought back.
+        self.assertEqual(newer, self.viewing.input_value())
+        held[1].continue_()
+        self.retry(
+            lambda: self.assertTrue(self.stored()["viewing_at"].startswith(newer[:4])),
+            "the newer value stored",
+        )
+        expect(self.viewing).to_have_value(newer)
 
     def focus_year_part(self) -> None:
         """Put the cursor in the year part of the viewing field (the parts come in the browser's

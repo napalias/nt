@@ -28,6 +28,9 @@ export const unsavedDialog = {
 	tone: 'danger'
 } as const;
 
+/** How long a "he agreed" stays good when no navigation uses it. */
+const AGREED_LAPSES_MS = 5000;
+
 interface Pending {
 	run: () => void | Promise<void>;
 	/** True when running it starts a navigation that will come back through the hook. */
@@ -42,14 +45,31 @@ export class UnsavedGuard {
 	#pending: Pending | null = null;
 	// The owner agreed to lose the edits: the next navigation that reaches the hook passes once.
 	#agreed = false;
+	#agreedTimer: ReturnType<typeof setTimeout> | undefined;
+
+	/**
+	 * Let the next navigation through, once. A confirmed step whose navigation never reaches the
+	 * hook (a `history.go` with nowhere to go, a `goto` that fails before SvelteKit looks at it)
+	 * would leave this set and wave through a later navigation unasked: so it also lapses on its
+	 * own after a few seconds, long after any real navigation has come through.
+	 */
+	#agree(): void {
+		this.#agreed = true;
+		clearTimeout(this.#agreedTimer);
+		this.#agreedTimer = setTimeout(() => (this.#agreed = false), AGREED_LAPSES_MS);
+	}
+
+	#consumeAgreed(): boolean {
+		if (!this.#agreed) return false;
+		this.#agreed = false;
+		clearTimeout(this.#agreedTimer);
+		return true;
+	}
 
 	constructor(dirty: () => boolean) {
 		this.#dirty = dirty;
 		beforeNavigate((navigation) => {
-			if (this.#agreed) {
-				this.#agreed = false;
-				return;
-			}
+			if (this.#consumeAgreed()) return;
 			if (!this.#dirty()) return;
 			const { type, to, from } = navigation;
 			// A link to the page he is on goes nowhere: nothing to lose, nothing to ask.
@@ -88,11 +108,11 @@ export class UnsavedGuard {
 
 	/** Run `action`, a navigation the owner chose to discard with, without asking. */
 	bypass = async (action: () => void | Promise<void>): Promise<void> => {
-		this.#agreed = true;
+		this.#agree();
 		try {
 			await action();
 		} finally {
-			this.#agreed = false;
+			this.#consumeAgreed();
 		}
 	};
 
@@ -101,7 +121,7 @@ export class UnsavedGuard {
 		const pending = this.#pending;
 		this.#pending = null;
 		if (!pending) return;
-		if (pending.navigates) this.#agreed = true;
+		if (pending.navigates) this.#agree();
 		await pending.run();
 	};
 }

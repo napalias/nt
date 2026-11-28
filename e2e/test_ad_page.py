@@ -299,6 +299,39 @@ class AdPageActions(AdPageCase):
         expect(self.card().get_by_role("button", name="Slėpti", exact=True)).to_be_visible()
         self.assertIsNone(self.api.get(f"/listings/{listing}")["hidden_at"])
 
+    def test_a_refused_stage_rolls_the_select_back_and_says_so(self):
+        listing = self.api.listing_id(FARM)
+        self.put_back(listing)
+        self.open_ad(FARM)
+        select = self.page.get_by_label("Eigos etapas")
+        self.expect_api_error(500, f"/api/me/listings/{listing}/mark")
+        self.page.route(
+            f"**/api/me/listings/{listing}/mark",
+            lambda route: route.fulfill(status=500, json={"detail": "boom"}),
+        )
+        select.select_option(label="Derybos")
+        expect(self.toast("Nepavyko pakeisti eigos")).to_be_visible()
+        expect(select).to_have_value("")
+        self.assertEqual("", self.api.get(f"/listings/{listing}")["stage"])
+
+    def test_a_refused_favourite_rolls_the_star_back_and_says_so(self):
+        listing = self.api.listing_id(FARM)
+        self.addCleanup(self.api.mark, listing, is_favourite=False)
+        self.open_ad(FARM)
+        star = self.card().get_by_role("button", name="Pamėgti")
+        expect(star).to_have_attribute("aria-pressed", "false")
+        self.expect_api_error(500, f"/api/me/listings/{listing}/mark")
+        self.page.route(
+            f"**/api/me/listings/{listing}/mark",
+            lambda route: route.fulfill(status=500, json={"detail": "boom"}),
+        )
+        star.click()
+        expect(self.toast("Nepavyko pakeisti mėgstamo")).to_be_visible()
+        expect(self.card().get_by_role("button", name="Pamėgti")).to_have_attribute(
+            "aria-pressed", "false"
+        )
+        self.assertFalse(self.api.get(f"/listings/{listing}")["is_favourite"])
+
     def test_the_note_has_one_way_in(self):
         self.open_ad(FARM)
         card = self.card()
