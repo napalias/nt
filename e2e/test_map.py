@@ -194,6 +194,7 @@ class MapCameraInTheUrl(E2ETestCase):
                 };
                 window.clearTimeout = (id) => { window.__live.delete(id); return clear(id); }; }"""
         )
+
         # Freeze the page's clock, turn the wheel, and let time pass in small steps until the
         # camera has moved and its write is waiting: it is due 300 ms after the last move.
         # The instant comes from the page's own clock, a little ahead, and is tried again when
