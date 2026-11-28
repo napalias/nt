@@ -1,0 +1,14 @@
+# Left out of every image built from this folder (Dockerfile, Dockerfile.live and
+# Dockerfile.session share it). The containers mount the folder at run time, so nothing listed
+# here is needed inside an image.
+
+# What `pnpm inspect` saved from real sites: pages, screenshots and reports.
+recon/out/
+
+# Scrapy's own cache (the HTTP cache lives here when SCRAPY_HTTPCACHE=1)
+.scrapy/
+
+# Caches
+**/__pycache__/
+**/*.pyc
+.ruff_cache/

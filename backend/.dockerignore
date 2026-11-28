@@ -1,0 +1,12 @@
+# Left out of every image built from this folder. The containers mount the folder at run time,
+# so nothing listed here is needed inside an image.
+
+# Database dumps (nightly and `pnpm backup`): the owner's notes, his home point and every ad.
+# Without this line `COPY . .` writes them into an image layer on every build.
+backups/
+
+# Caches
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+.ruff_cache/
