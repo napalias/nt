@@ -1,6 +1,7 @@
 """/map: the canvas renders, and its count is the list's count for the same filters."""
 
 import re
+from urllib.parse import parse_qs, urlsplit
 
 from support import PHONE, E2ETestCase, expect, number_in
 
@@ -260,20 +261,57 @@ class MapListFilters(E2ETestCase):
 
     # -- O1: the same filters as the list, the same answer as the API
 
+    # (the list's address, what the API is asked for it). Each leaves some but not all ads.
+    CASES = [
+        ("?min_price=60000&max_price=100000", "min_price=60000&max_price=100000"),
+        ("?types=plot&min_plot=12", "property_types=plot&min_plot_ares=12"),
+        (
+            "?land=house_plot&utilities=electricity",
+            "land_purpose=house_plot&utilities=electricity",
+        ),
+        ("?min_area=90&types=house", "min_area_sqm=90&property_types=house"),
+        ("?max_km=15", "max_home_distance_m=15000"),
+        ("?hide_reserved=1", "hide_reserved=true"),
+        ("?q=sodyba", "q=sodyba"),
+    ]
+    # The same filters, compared as requests: counts depend on the seed, requests do not.
+    ASKED = [
+        *(on_map for on_map, _ in CASES),
+        "?types=house,plot",
+        "?types=house,plot&min_price=1000&q=namas",
+        "?stage=rejected",
+        "?stage=any&max_plot=30&min_plot=5&land=forest,other",
+        "?show_hidden=1&types=plot",
+    ]
+    NOT_FILTERS = {"view", "sort", "page", "page_size", "include_inactive"}
+
+    def watch_api(self) -> list[str]:
+        """Every /api/listings request the page makes from now on (the list is returned live)."""
+        seen: list[str] = []
+        self.page.on("request", lambda r: seen.append(r.url) if "/api/listings" in r.url else None)
+        return seen
+
+    @staticmethod
+    def requests_to(seen: list[str], path: str) -> list[str]:
+        return [u for u in seen if urlsplit(u).path == path]
+
+    def filter_params(self, url: str) -> dict[str, list[str]]:
+        found = parse_qs(urlsplit(url).query)
+        return {k: v for k, v in found.items() if k not in self.NOT_FILTERS}
+
+    def test_the_maps_request_carries_the_filters_of_the_lists_request(self):
+        for address in self.ASKED:
+            with self.subTest(address=address):
+                seen = self.watch_api()
+                self.open_map(address)
+                self.open(f"/listings{address}")  # waits for the network to go quiet
+                on_map = self.requests_to(seen, "/api/listings/map")
+                on_list = self.requests_to(seen, "/api/listings/")
+                self.assertTrue(on_map and on_list, f"no request seen for {address}: {seen}")
+                self.assertEqual(self.filter_params(on_list[-1]), self.filter_params(on_map[-1]))
+
     def test_a_map_address_with_the_lists_filters_shows_what_the_api_returns(self):
-        cases = [
-            ("?min_price=60000&max_price=100000", "min_price=60000&max_price=100000"),
-            ("?types=plot&min_plot=12", "property_types=plot&min_plot_ares=12"),
-            (
-                "?land=house_plot&utilities=electricity",
-                "land_purpose=house_plot&utilities=electricity",
-            ),
-            ("?min_area=90&types=house", "min_area_sqm=90&property_types=house"),
-            ("?max_km=15", "max_home_distance_m=15000"),
-            ("?hide_reserved=1", "hide_reserved=true"),
-            ("?q=sodyba", "q=sodyba"),
-        ]
-        for on_map, on_api in cases:
+        for on_map, on_api in self.CASES:
             with self.subTest(address=on_map):
                 expected = self.api_points(on_api)
                 self.assertTrue(0 < expected < 10, f"{on_api} must leave some but not all ads")
@@ -336,8 +374,47 @@ class MapListFilters(E2ETestCase):
         self.assertEqual(10, self.map_count())
         self.assertNotIn("hidden", self.query_of_url())
 
-    def test_both_types_in_the_lists_name_are_the_same_as_no_type(self):
+    def test_both_types_in_the_lists_name_stay_a_filter(self):
+        # `property_types=house,plot` is not "no filter": the API then leaves out the property
+        # types that are neither (flat, cottage, ...), so the map must send it as the list does.
+        # The seed has no such ad, so the request is what is checked, not the count.
+        seen = self.watch_api()
         self.open_map("?types=house,plot")
+        sent = self.requests_to(seen, "/api/listings/map")
+        self.assertEqual(["house,plot"], parse_qs(urlsplit(sent[-1]).query)["property_types"])
+        expect(self.bar_note()).to_have_text("Sąrašo filtrai: 1")
+        expect(self.switch().get_by_role("link", name="Visi")).to_have_attribute(
+            "aria-current", "true"
+        )
+        self.assertEqual({"types": ["house,plot"]}, self.query_of_url())
+        # The type switch still works: one type replaces the pair under the map's own name.
+        self.switch().get_by_role("link", name="Namai").click()
+        expect(self.page).to_have_url(re.compile(r"[?&]type=house"))
+        self.assertEqual({"type": ["house"]}, self.query_of_url())
+        expect(self.bar_note()).to_have_count(0)
+        # And "Valyti" removes the pair.
+        self.open_map("?types=house,plot&min_price=60000")
+        expect(self.bar_note()).to_have_text("Sąrašo filtrai: 2")
+        self.clear_button().click()
+        expect(self.bar_note()).to_have_count(0)
+        self.assertEqual({}, self.query_of_url())
+
+    def test_a_single_type_beats_both_types_in_the_lists_name(self):
+        # What a click on the type switch leaves behind when the address had the pair.
+        self.open_map("?type=plot&types=house,plot")
+        expect(self.switch().get_by_role("link", name="Sklypai")).to_have_attribute(
+            "aria-current", "true"
+        )
+        self.assertEqual({"type": ["plot"]}, self.query_of_url())
+        # `types` naming exactly one type beats `type` (the list's name wins), as before.
+        self.open_map("?type=house&types=plot")
+        self.assertEqual({"type": ["plot"]}, self.query_of_url())
+
+    def test_a_type_that_is_not_one_the_switch_offers_narrows_nothing(self):
+        seen = self.watch_api()
+        self.open_map("?type=house,xyz")
+        sent = self.requests_to(seen, "/api/listings/map")
+        self.assertNotIn("property_types", parse_qs(urlsplit(sent[-1]).query))
         expect(self.switch().get_by_role("link", name="Visi")).to_have_attribute(
             "aria-current", "true"
         )
@@ -420,6 +497,64 @@ class MapListFilters(E2ETestCase):
         expect(self.bar_note()).to_have_count(0)
         self.assertEqual(10, self.map_count())
         self.assertNotIn("min_price", self.query_of_url())
+
+    def bar(self):
+        return self.page.get_by_role("group", name="Skelbimų rodinys").locator(
+            "xpath=ancestor::div[contains(@class,'sticky')][1]"
+        )
+
+    def test_focus_stays_in_the_bar_after_the_clear_action_removes_itself(self):
+        self.open_map("?min_price=60000")
+        self.clear_button().focus()
+        self.page.keyboard.press("Enter")
+        expect(self.bar_note()).to_have_count(0)
+        expect(self.bar().locator(":focus")).to_have_count(1)
+
+    def test_the_lists_names_are_translated_when_the_map_is_reached_inside_the_app(self):
+        # The router takes the link (no full page load): `load` runs in the browser then.
+        self.open("/listings")
+        expect(self.page.get_by_role("article").first).to_be_visible()
+        self.page.evaluate(
+            """() => { window.__same_document = true;
+                const a = document.createElement('a'); a.href = '/map?types=plot';
+                a.id = 'to-map'; a.textContent = 'x'; document.body.append(a); }"""
+        )
+        self.page.locator("#to-map").click()
+        expect(self.page.get_by_role("heading", name="Žemėlapis", level=1)).to_be_attached()
+        expect(self.switch().get_by_role("link", name="Sklypai")).to_have_attribute(
+            "aria-current", "true"
+        )
+        expect(self.page).to_have_url(re.compile(r"[?&]type=plot"))
+        self.assertNotIn("types", self.query_of_url())
+        self.assertTrue(
+            self.page.evaluate("window.__same_document === true"), "the page was loaded afresh"
+        )
+
+    # -- a selected option clicked again is no change
+
+    def test_a_click_on_the_option_already_selected_reloads_nothing(self):
+        points = self.api.get("/listings/map?view=all&hide_rejected=true")["points"]
+        pin = next(p for p in points if "Kartenoje" in p["title"])
+        # Centre the camera on one pin and click the middle of the canvas to open its card.
+        self.open_map(f"?at={pin['lat']},{pin['lng']},15")
+        canvas = self.page.locator("canvas").first.bounding_box()
+        sheet = self.page.get_by_label("Skelbimo kortelė")
+
+        def open_the_card() -> None:
+            self.page.mouse.click(
+                canvas["x"] + canvas["width"] / 2, canvas["y"] + canvas["height"] / 2
+            )
+            self.assertTrue(sheet.is_visible(), "no card yet")
+
+        self.retry(open_the_card, "the pin's card")
+        seen = self.watch_api()
+        views = self.page.get_by_role("group", name="Skelbimų rodinys")
+        views.get_by_role("link", name="Visi").click()
+        self.switch().get_by_role("link", name="Visi").click()
+        self.page.wait_for_load_state("networkidle")
+        self.page.wait_for_timeout(600)  # time is the thing tested: nothing may follow
+        self.assertEqual([], self.requests_to(seen, "/api/listings/map"))
+        expect(sheet).to_be_visible()
 
     # -- O5: the empty state knows the list's filters too
 
