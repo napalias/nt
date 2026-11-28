@@ -447,7 +447,8 @@ class ListingChange(models.Model):
 class ListingPhotoHash(models.Model):
     """A perceptual hash of one listing photo, for cross-source matching. The image itself is
     fetched once, hashed and thrown away (CLAUDE.md: link photos, never re-host). A row with
-    `error` set records a photo that could not be hashed, so it is not fetched again."""
+    `error` set records a photo that could not be hashed: for good, or, when the text starts
+    with "transient", until a later run tries it again (apps/classifier/photo_hash.py)."""
 
     listing = models.ForeignKey(
         Listing, on_delete=models.CASCADE, related_name="photo_hashes", verbose_name="Skelbimas"

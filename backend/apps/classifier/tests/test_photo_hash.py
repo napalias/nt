@@ -403,6 +403,7 @@ REFUSED_ADDRESSES = [
     ("fd12:3456::1", "private"),
     ("169.254.169.254", "link-local"),
     ("fe80::1", "link-local"),
+    ("fec0::1", "site-local"),  # the old IPv6 site-local range, which ipaddress calls global
     ("100.64.0.1", "not public"),  # carrier-grade NAT
     ("0.0.0.0", "unspecified"),
     ("::", "unspecified"),

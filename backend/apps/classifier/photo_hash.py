@@ -115,6 +115,8 @@ def refusal_reason(address: str) -> str | None:
         return "loopback"
     if ip.is_link_local:
         return "link-local"
+    if getattr(ip, "is_site_local", False):  # fec0::/10: deprecated, yet "global" to ipaddress
+        return "site-local"
     if ip.is_multicast:  # 224.0.1.0/24 and ff0e::/16 count as "global" in ipaddress
         return "multicast"
     if ip.is_reserved:
