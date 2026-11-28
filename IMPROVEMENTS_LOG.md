@@ -832,7 +832,7 @@ for you: `PUBLIC_API_URL` is set in `docker-compose.yml` and `prod.yml` and read
 | U2 | list | Eight buttons and a stage select on every card. At 1440 px "Nepatinka ši vieta" sits alone on a second row; on a phone the actions take four rows. | rule breach | the layout: planned; which buttons stay: yours, D14 |
 | U3 | list | About 405 px of header and filters before the first ad on a laptop: one and a half ads per screen. | taste | yours, D14 |
 | U4 | map | Opens on the home point at a fixed zoom. A phone shows 1 of 10 ads while the bar says "10 skelbimų". | defect | merged 27 Nov (b8733a9) |
-| U5 | map | Builds its own query instead of `toFeedQuery`, so most list filters do not exist there, and it names the shared ones differently. | rule breach | not built, yours: it changes which filters the map has |
+| U5 | map | Builds its own query instead of `toFeedQuery`, so most list filters do not exist there, and it names the shared ones differently. | rule breach | not built, yours: D31 |
 | U6 | map, list (phone) | Controls sit off-screen in a sideways scroller with no cue; the view tabs are 32 px tall (your rule is 40). | defect | merged 27 Nov (b8733a9) |
 | U7 | compare, ad page | A photo that fails to load is drawn three different ways. | defect | merged 27 Nov (b8733a9) |
 | U8 | ad page | No Slėpti or Atmesti, though the card has both; the note is a section and also a button. | rule breach | merged 27 Nov (b8733a9) |
@@ -1532,12 +1532,32 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   made-up contact lines at three places, stored both old ways, against today's reading:
   396 cases, no row. Listings tests 1,666 pass, scrapers 822, lint clean. CLAUDE.md has
   the rule as a known gotcha.
+- 14:38 **The suites on the final code** (f0fa43d; later commits are documents only):
+  whole backend **3,591 pass**, none skipped; scrapers **822 pass** (the one allowed skip);
+  the whole browser suite **300 pass** in 498 s, run on main after the last merge; type
+  check 0 errors and build done (at 444f701, no frontend change since); lint clean; the
+  migrations are in step with the models.
+- 14:39 **One restart** with `pnpm restart`, 29 seconds, with nothing else running. After
+  it: all eleven containers up; the phone-sharing address reached the backend; the list,
+  the settings and the pages answer 200 at `127.0.0.1`; a write from another site's page
+  gets 403 and an unknown Host 400; the geocoder answers; the scan worker reports the new
+  rule ("quiet until 2026-12-05"). The hold timer ended without stopping anything.
+- 14:40 **Backup and drill:** `backups/realestate_20261128_164023.dump` (1.31 MB) restored
+  into a scratch database: counts match in all 52 tables; only the scratch copy was
+  dropped. Docker's disk: 7.2 GB free of 46.9.
+- 14:41 **Cleanup.** Eight worktree folders of this round removed, each after the
+  project's own `wt.sh clean` dropped its test databases and volume; the branches stay.
+  Three folders of this round remain, with nothing of theirs left in Postgres or Docker:
+  `agent-a1b406b7f4c6e87e7` (this session runs inside it), `agent-ab0dfb9d0820fd63b` and
+  `agent-afd10706c6b81aa16` (locked by the agent tool while this session lives). The five
+  older folders (26 Nov) and their databases are yours and untouched.
 
 ### What you need to do after this round
 
 *(Rewritten on 28 Nov. The list of 27 Nov is done except its last line: Docker's disk has
-6.9 GB free, the workers and the scheduler run the merged code, a backup was taken and
-restored in the drill, and the catch-up of marks has its dry-run numbers below.)*
+7.2 GB free, every worker and the scheduler run the final code since the restart at 16:39
+your time, a backup taken after it restored in the drill, and the catch-up of marks has
+its dry-run numbers below.)*
 
 1. **Three catch-ups of your stored data. Each is a write to your database, so each waits
    for your word; say "run them" and I do, or run them yourself.** All three were dry-run
@@ -1580,6 +1600,10 @@ restored in the drill, and the catch-up of marks has its dry-run numbers below.)
    (`PROTECT` on history), D14 (the taste calls), D15 (the build plan), D16 (the two
    government spiders), D18 (the older session browser), D19 (what a visit is), and the
    new ones listed under "Decisions from 28 Nov" below.
+9. **Three empty worktree folders of this round** are left under `.claude/worktrees/`
+   (`agent-a1b406b7f4c6e87e7`, `agent-ab0dfb9d0820fd63b`, `agent-afd10706c6b81aa16`): the
+   agent tool held them while the session ran. `git worktree remove <folder>` for each once
+   it has ended; their work is on `main` and their branches stay.
 
 ### What is not proven
 
@@ -1589,9 +1613,9 @@ restored in the drill, and the catch-up of marks has its dry-run numbers below.)
   "SKUBŪS PRANEŠIMAI" section, the e-mail timeout) is proven by tests with mocked channels.
   No real message was sent or looked at by me; the first real digest is the test.
 - **Backups.** The fail-closed nightly task has not yet run at 03:00 on the merged code
-  (the workers took it on 28 Nov at 12:51 your time), and its failure notice has never
-  been sent for real. What is proven: last night's nightly file and a fresh `pnpm backup`
-  both restore in the drill.
+  (tonight's is the first), and its failure notice has never been sent for real. What is
+  proven: last night's nightly file and two fresh `pnpm backup` files, the second taken
+  after the last restart, all restore in the drill.
 - **Phones.** The origin check and the phone gateway were tested against the private
   gateway in the browser suite and probed on your live app at `127.0.0.1`. No real phone
   on your Wi-Fi was used.
@@ -1606,7 +1630,10 @@ restored in the drill, and the catch-up of marks has its dry-run numbers below.)
   the real geocoder.
 - **Pages.** Every page that changed was compared before and after at three widths by a
   model that did not build it, on seed data; photos and map tiles do not load there, by
-  design of the seed. Not checked on a real phone: the date pickers of iOS Safari.
+  design of the seed. Not checked on a real phone: the date pickers of iOS Safari. The five
+  fixes the last audit asked for were read by me and pass the browser suite; the auditor
+  did not look at them again. One of them the builder did not see fail first: Alt+Z
+  staying out of a text field (its test passes; it was never run against the old code).
 - **The lock on a browser profile** was tested between processes in one container, not
   across the real containers that share the profile volume.
 - **The review itself.** Of the 90-odd findings of 27 Nov I checked about 25 in the code
@@ -1656,6 +1683,14 @@ restored in the drill, and the catch-up of marks has its dry-run numbers below.)
   because the count never confirmed the list on the real site (D22). If you would rather
   have a capital scan read "not complete" until a saved page explains the count, set
   `infers_last_page = False` in `capital.py`; its removed ads then stop being detected.
+- **D31. The map keeps its own query (review row U5), the one page row not built.** The
+  map knows five filters under its own names (`view`, `saved`, `type`, `hidden`,
+  `inactive`); the list knows fourteen (`types`, price, living area, plot size, distance,
+  land purpose, utilities, stage, text, ...), so a filtered list opened on the map shows
+  more ads than the list did. Making the map read the list's address parameters through
+  `toFeedQuery` is small and I would do it, keeping the old names working. Whether the map
+  then also shows the list's filter controls is a page decision, which is why I left the
+  row for you: say "map like the list" and I build the first step.
 
 ### The rows that were "planned" on 27 Nov, one by one
 
