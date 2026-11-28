@@ -2,7 +2,8 @@
  * "Seen" tracking: a card counts as seen once it has been on screen for a moment, not when it
  * flashes past. Ids are batched into one `markSeen` call.
  *
- *   const tracker = createSeenTracker((ids) => markSeen(ids));
+ *   const tracker = createSeenTracker((ids, { leaving }) =>
+ *     markSeen(ids, leaving ? { keepalive: true } : undefined));
  *   <article use:trackSeen={{ tracker, id, active: !item.seen_at }}>
  */
 
@@ -15,22 +16,33 @@ export interface SeenTracker {
 	destroy(): void;
 }
 
-export function createSeenTracker(flush: (ids: number[]) => void | Promise<void>): SeenTracker {
+/** `leaving`: the page is going away, so the request must be one that survives it (keepalive). */
+export type SeenFlush = (ids: number[], options: { leaving: boolean }) => void | Promise<void>;
+
+export function createSeenTracker(flush: SeenFlush): SeenTracker {
 	const idOf = new WeakMap<Element, number>();
 	const dwell = new Map<Element, ReturnType<typeof setTimeout>>();
 	const sent = new Set<number>(); // never ask twice for the same id in one page view
 	let batch = new Set<number>();
 	let batchTimer: ReturnType<typeof setTimeout> | undefined;
 
+	/** Send what is waiting. `leaving`: the page is going away, so the request must outlive it. */
+	function sendNow(leaving = false) {
+		if (batchTimer) clearTimeout(batchTimer);
+		batchTimer = undefined;
+		const ids = [...batch];
+		batch = new Set();
+		if (ids.length) void flush(ids, { leaving });
+	}
+
 	function schedule() {
 		if (batchTimer) return;
-		batchTimer = setTimeout(() => {
-			batchTimer = undefined;
-			const ids = [...batch];
-			batch = new Set();
-			if (ids.length) void flush(ids);
-		}, BATCH_MS);
+		batchTimer = setTimeout(() => sendNow(), BATCH_MS);
 	}
+
+	// Closing the tab or reloading does not destroy the page's components: send the batch then too.
+	const onPageHide = () => sendNow(true);
+	if (typeof window !== 'undefined') window.addEventListener('pagehide', onPageHide);
 
 	function onIntersect(entries: IntersectionObserverEntry[]) {
 		for (const entry of entries) {
@@ -82,7 +94,11 @@ export function createSeenTracker(flush: (ids: number[]) => void | Promise<void>
 			observer?.disconnect();
 			for (const t of dwell.values()) clearTimeout(t);
 			dwell.clear();
-			if (batchTimer) clearTimeout(batchTimer);
+			// Cards that had their moment on screen but whose batch was still waiting: send it now.
+			sendNow(true);
+			if (typeof window !== 'undefined') {
+				window.removeEventListener('pagehide', onPageHide);
+			}
 		}
 	};
 }

@@ -299,6 +299,39 @@ class AdPageActions(AdPageCase):
         expect(self.card().get_by_role("button", name="Slėpti", exact=True)).to_be_visible()
         self.assertIsNone(self.api.get(f"/listings/{listing}")["hidden_at"])
 
+    def test_a_refused_stage_rolls_the_select_back_and_says_so(self):
+        listing = self.api.listing_id(FARM)
+        self.put_back(listing)
+        self.open_ad(FARM)
+        select = self.page.get_by_label("Eigos etapas")
+        self.expect_api_error(500, f"/api/me/listings/{listing}/mark")
+        self.page.route(
+            f"**/api/me/listings/{listing}/mark",
+            lambda route: route.fulfill(status=500, json={"detail": "boom"}),
+        )
+        select.select_option(label="Derybos")
+        expect(self.toast("Nepavyko pakeisti eigos")).to_be_visible()
+        expect(select).to_have_value("")
+        self.assertEqual("", self.api.get(f"/listings/{listing}")["stage"])
+
+    def test_a_refused_favourite_rolls_the_star_back_and_says_so(self):
+        listing = self.api.listing_id(FARM)
+        self.addCleanup(self.api.mark, listing, is_favourite=False)
+        self.open_ad(FARM)
+        star = self.card().get_by_role("button", name="Pamėgti")
+        expect(star).to_have_attribute("aria-pressed", "false")
+        self.expect_api_error(500, f"/api/me/listings/{listing}/mark")
+        self.page.route(
+            f"**/api/me/listings/{listing}/mark",
+            lambda route: route.fulfill(status=500, json={"detail": "boom"}),
+        )
+        star.click()
+        expect(self.toast("Nepavyko pakeisti mėgstamo")).to_be_visible()
+        expect(self.card().get_by_role("button", name="Pamėgti")).to_have_attribute(
+            "aria-pressed", "false"
+        )
+        self.assertFalse(self.api.get(f"/listings/{listing}")["is_favourite"])
+
     def test_the_note_has_one_way_in(self):
         self.open_ad(FARM)
         card = self.card()
@@ -383,3 +416,92 @@ class AdPageOnAPhone(AdPageCase):
         box = self.page.get_by_role("button", name="Išvalyti", exact=True).bounding_box()
         self.assertGreater(box["y"] + box["height"], PHONE["height"] - 80)
         self.page.get_by_role("button", name="Išvalyti", exact=True).click()
+
+
+class AdPageLateAnswers(AdPageCase):
+    """The page component is reused when another ad opens (a similar ad's link does this). An
+    answer for the ad he has left must not be painted on the one he is on."""
+
+    def follow(self, href: str) -> None:
+        """Click a link the router follows, so the page component is reused (not reloaded)."""
+        self.page.evaluate(
+            """href => { document.querySelectorAll('#follow-me').forEach(e => e.remove());
+                const a = document.createElement('a'); a.href = href; a.id = 'follow-me';
+                a.textContent = 'x'; document.body.append(a); }""",
+            href,
+        )
+        self.page.locator("#follow-me").click()
+
+    def hold(self, listing: int, method: str) -> list:
+        """Hold every `method` request of this ad's mark (PUT) or detail (GET) until released."""
+        held: list = []
+        path = f"**/api/me/listings/{listing}/mark" if method == "PUT" else f"**/api/listings/{listing}"
+
+        def handler(route) -> None:
+            if route.request.method == method:
+                held.append(route)
+            else:
+                route.fallback()
+
+        self.page.route(path, handler)
+        return held
+
+    def test_a_stage_answered_after_another_ad_opened_is_not_painted_on_it(self):
+        farm = self.api.listing_id(FARM)
+        plot = self.api.listing_id(PLOT)
+        self.stage_cleanup(farm)
+        self.stage_cleanup(plot)
+        self.open_ad(FARM)
+        held = self.hold(farm, "PUT")
+        self.page.get_by_label("Eigos etapas").select_option(label="Derybos")
+        self.retry(lambda: self.assertEqual(1, len(held)), "the stage save reaching the page")
+        self.follow(f"/listings/{plot}")
+        expect(self.page.get_by_role("heading", level=1)).to_contain_text(PLOT)
+        expect(self.page.get_by_label("Eigos etapas")).to_have_value("")
+        held[0].continue_()  # now the farm's stage is answered
+        expect(self.toast("Įtraukta į eigą: „Derybos“")).to_be_visible()
+        self.page.wait_for_timeout(300)
+        # The plot shows none of the farm's stage; the server holds it on the farm only.
+        expect(self.page.get_by_label("Eigos etapas")).to_have_value("")
+        self.assertEqual("negotiating", self.stored(farm)["stage"])
+        self.assertEqual("", self.stored(plot)["stage"])
+
+    def test_undo_of_a_stage_after_another_ad_opened_goes_to_the_ad_that_was_saved(self):
+        farm = self.api.listing_id(FARM)
+        plot = self.api.listing_id(PLOT)
+        self.stage_cleanup(farm)
+        self.stage_cleanup(plot)
+        self.open_ad(FARM)
+        self.page.get_by_label("Eigos etapas").select_option(label="Skambinti")
+        expect(self.toast("Įtraukta į eigą: „Skambinti“")).to_be_visible()
+        self.follow(f"/listings/{plot}")
+        expect(self.page.get_by_role("heading", level=1)).to_contain_text(PLOT)
+        self.page.get_by_role("button", name="Atšaukti").click()
+        expect(self.toast("Grąžinta, kaip buvo")).to_be_visible()
+        self.page.wait_for_timeout(300)
+        # The undo reached the farm (stage back to none) and left the plot alone.
+        self.assertEqual("", self.stored(farm)["stage"])
+        self.assertEqual("", self.stored(plot)["stage"])
+        expect(self.page.get_by_label("Eigos etapas")).to_have_value("")
+        expect(self.page.get_by_role("heading", level=1)).to_contain_text(PLOT)
+
+    def test_a_slow_load_of_an_ad_he_left_is_dropped(self):
+        plot = self.api.listing_id(PLOT)
+        kurmaiciai = self.api.listing_id(KURMAICIAI)
+        self.open_ad(FARM)
+        held = self.hold(plot, "GET")
+        self.follow(f"/listings/{plot}")  # its load is held
+        self.retry(lambda: self.assertEqual(1, len(held)), "the load of the plot reaching the page")
+        self.follow(f"/listings/{kurmaiciai}")  # the next ad answers at once
+        expect(self.page.get_by_role("heading", level=1)).to_contain_text("Kurmaičiuose")
+        # The late answer arrives; wait until the page has dealt with it (the response is done,
+        # the network quiet, two frames drawn) before judging that nothing changed.
+        with self.page.expect_response(lambda r: r.url.endswith(f"/api/listings/{plot}")):
+            held[0].continue_()
+        self.page.wait_for_load_state("networkidle")
+        self.page.evaluate(
+            "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+        )
+        expect(self.page.get_by_role("heading", level=1)).to_contain_text("Kurmaičiuose")
+        self.assertIn(str(kurmaiciai), self.page.url)
+        self.assertNotIn("Jakubavų", self.page.get_by_role("heading", level=1).inner_text())

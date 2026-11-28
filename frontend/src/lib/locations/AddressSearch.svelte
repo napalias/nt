@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { geocode, type GeocodeResult } from '$lib/api/client';
-	import { errorMessage } from '$lib/api/http';
+	import { geocode, type GeocodeResult } from '$lib/api/app';
 	import { Button, TextInput } from '$lib/ui';
+	import { geocodeFailure } from './geo';
 
 	interface Props {
 		/** Called with the chosen match. The list closes after it. */
@@ -27,7 +27,7 @@
 			results = await geocode(q);
 		} catch (e) {
 			results = null;
-			failure = errorMessage(e, 'Paieška nepavyko');
+			failure = geocodeFailure(e);
 		} finally {
 			searching = false;
 		}

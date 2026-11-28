@@ -94,3 +94,46 @@ class Locations(E2ETestCase):
             self.page.get_by_role("region", name="Aktyvios vietos").get_by_role("listitem")
         ).to_have_count(1)
         self.assertEqual(1, sum(1 for r in self.api.disliked() if r["is_active"]))
+
+
+class AddressSearch(E2ETestCase):
+    """The geocoder being down is not "nothing found": the page says which it is."""
+
+    def route_geocode(self, status: int, body) -> None:
+        self.page.route("**/api/geocode*", lambda route: route.fulfill(status=status, json=body))
+
+    def open_the_form(self) -> None:
+        self.open("/locations")
+        self.page.get_by_role("button", name="Pridėti vietą").first.click()
+
+    def search(self, text: str) -> None:
+        self.page.get_by_role("searchbox", name="Ieškoti adreso").fill(text)
+        self.page.get_by_role("button", name="Ieškoti", exact=True).click()
+
+    def test_a_geocoder_that_does_not_answer_is_told_apart_from_nothing_found(self):
+        self.open_the_form()
+        self.expect_api_error(503, "/api/geocode")
+        self.route_geocode(503, {"detail": "Adresų paieška dabar neveikia: geokoderis neatsako."})
+        self.search("Vilniaus g. 12, Kretinga")
+        alert = self.page.get_by_role("alert").filter(has_text="Paieška nepavyko")
+        expect(alert).to_contain_text("adresų paieška dabar neveikia")
+        expect(alert).to_contain_text("spustelėti žemėlapyje")
+        # Not the sentence for an empty answer, and no English from the old client.
+        expect(self.page.get_by_text("Nieko nerasta")).to_have_count(0)
+        expect(self.page.get_by_text("API error")).to_have_count(0)
+
+    def test_an_empty_answer_still_says_nothing_found(self):
+        self.open_the_form()
+        self.route_geocode(200, [])
+        self.search("zzzzqqqq")
+        expect(self.page.get_by_text("Nieko nerasta. Pabandykite tikslesnį adresą")).to_be_visible()
+        expect(self.page.get_by_text("Paieška nepavyko")).to_have_count(0)
+
+    def test_too_many_searches_is_said_in_lithuanian(self):
+        self.open_the_form()
+        self.expect_api_error(429, "/api/geocode")
+        self.route_geocode(429, {"detail": "Rate limit exceeded. Try again later."})
+        self.search("Kretinga")
+        alert = self.page.get_by_role("alert").filter(has_text="Paieška nepavyko")
+        expect(alert).to_contain_text("per daug paieškų")
+        expect(self.page.get_by_text("Rate limit")).to_have_count(0)

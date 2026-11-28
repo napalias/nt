@@ -94,8 +94,8 @@ export const patchDislikedLocation = (id: number, patch: DislikedLocationPatch) 
 export const setMark = (listingId: number, mark: MarkInput) =>
 	sendJson<Mark>(`/api/me/listings/${listingId}/mark`, mark, 'PUT');
 
-export const markSeen = (ids: number[]) =>
-	sendJson<SeenResult>('/api/me/listings/seen', { ids });
+export const markSeen = (ids: number[], init?: RequestInit) =>
+	sendJson<SeenResult>('/api/me/listings/seen', { ids }, 'POST', init);
 
 // --- Saved filters (DELETE switches a filter off; it is never removed) ---
 
@@ -110,3 +110,15 @@ export const patchSavedFilter = (id: number, patch: SavedFilterPatch) =>
 
 export const switchOffSavedFilter = (id: number) =>
 	sendJson<SavedFilter>(`/api/searches/${id}`, undefined, 'DELETE');
+
+// --- Address search (Nominatim behind the backend) ---
+
+export type GeocodeResult = S['GeocodeResult'];
+
+/**
+ * The best matches for an address, city or district. An empty list means nothing was found; a
+ * geocoder that does not answer is an `ApiError` (503), so a page can tell the two apart (say
+ * it with `geocodeFailure` in `$lib/locations/geo`).
+ */
+export const geocode = (q: string, init?: RequestInit) =>
+	getJson<GeocodeResult[]>('/api/geocode', { q }, init);

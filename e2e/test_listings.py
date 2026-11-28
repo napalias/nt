@@ -91,6 +91,44 @@ class ListPage(E2ETestCase):
         self.card("Sodyba prie miško").get_by_role("button", name="Mėgstamas").click()
         expect(self.tab("Mėgstami", 0)).to_be_visible()
 
+    def refuse_marks(self, listing: int) -> None:
+        """Answer every mark write of this ad with 500 (and say the test expects it)."""
+        self.expect_api_error(500, f"/api/me/listings/{listing}/mark")
+        self.page.route(
+            f"**/api/me/listings/{listing}/mark",
+            lambda route: route.fulfill(status=500, json={"detail": "boom"}),
+        )
+
+    def test_a_refused_favourite_rolls_the_star_back_and_says_so(self):
+        listing = self.api.listing_id("Sodyba prie miško Kartenoje")
+        self.addCleanup(self.api.mark, listing, is_favourite=False)
+        self.open("/listings")
+        card = self.card("Sodyba prie miško")
+        expect(card.get_by_role("button", name="Pamėgti")).to_have_attribute(
+            "aria-pressed", "false"
+        )
+        self.refuse_marks(listing)
+        card.get_by_role("button", name="Pamėgti").click()
+        expect(self.toast("Nepavyko pakeisti mėgstamo")).to_be_visible()
+        # The star is back where it was, and so is the count in the tab and on the server.
+        expect(card.get_by_role("button", name="Pamėgti")).to_have_attribute(
+            "aria-pressed", "false"
+        )
+        expect(self.tab("Mėgstami", 0)).to_be_visible()
+        self.assertFalse(self.api.get(f"/listings/{listing}")["is_favourite"])
+
+    def test_a_refused_stage_rolls_the_select_back_and_says_so(self):
+        listing = self.api.listing_id("Sodyba prie miško Kartenoje")
+        self.addCleanup(self.api.mark, listing, stage=None)
+        self.open("/listings")
+        select = self.card("Sodyba prie miško").get_by_label("Eigos etapas")
+        expect(select).to_have_value("")
+        self.refuse_marks(listing)
+        select.select_option(label="Derybos")
+        expect(self.toast("Nepavyko pakeisti eigos")).to_be_visible()
+        expect(select).to_have_value("")
+        self.assertEqual("", self.api.get(f"/listings/{listing}")["stage"])
+
     def test_a_note_saves_and_shows_on_the_card(self):
         listing = self.api.listing_id("Namas Kalnalio kaime")
         self.addCleanup(self.api.mark, listing, note="")

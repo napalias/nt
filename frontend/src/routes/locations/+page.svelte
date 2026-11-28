@@ -8,7 +8,7 @@
 		type DislikedLocation,
 		type DislikedLocationPatch
 	} from '$lib/api/app';
-	import type { GeocodeResult } from '$lib/api/client';
+	import type { GeocodeResult } from '$lib/api/app';
 	import { errorMessage } from '$lib/api/http';
 	import {
 		Button,

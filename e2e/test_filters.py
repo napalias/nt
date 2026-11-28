@@ -3,6 +3,7 @@
 the test asserts on the parameter the list page reads and on the result count."""
 
 import re
+import time
 
 from support import E2ETestCase, expect, number_in
 
@@ -53,3 +54,71 @@ class SavedFilters(E2ETestCase):
         expect(self.page.get_by_label("Išsaugotas filtras")).to_have_value(str(filter_id))
         # The same count the API gives for that filter: the page and the server agree.
         self.assertEqual(3, self.api.get(f"/listings/?saved_search={filter_id}")["count"])
+
+    def test_the_instant_alert_switch_is_stored_survives_a_reload_and_goes_off_again(self):
+        name = f"E2E pranešimas {int(time.time())}"  # filters are never deleted: a fresh name
+        made = self.api.call("POST", "/searches", {"name": name})
+        self.addCleanup(self.api.call, "PATCH", f"/searches/{made['id']}", {"is_active": False})
+        self.assertFalse(made["instant_alert"])
+
+        def switch():
+            return self.page.get_by_role("switch", name="Pranešti iškart")
+
+        def save() -> None:
+            self.page.get_by_role("button", name="Išsaugoti pakeitimus").click()
+            expect(self.toast("Filtras atnaujintas")).to_be_visible()
+            expect(self.page).to_have_url(re.compile(r"/filters$"))
+
+        def stored() -> bool:
+            return next(f for f in self.api.get("/searches") if f["id"] == made["id"])[
+                "instant_alert"
+            ]
+
+        row = self.page.get_by_role("listitem").filter(
+            has=self.page.get_by_role("heading", name=name)
+        )
+
+        # On.
+        self.open(f"/filters?edit={made['id']}")
+        expect(switch()).not_to_be_checked()
+        switch().click()
+        expect(switch()).to_be_checked()
+        save()
+        self.assertTrue(stored())
+        expect(row.get_by_text("Pranešimas iškart", exact=True)).to_be_visible()
+
+        # A reload: still on, on the list and in the form.
+        self.page.reload(wait_until="networkidle")
+        expect(row.get_by_text("Pranešimas iškart", exact=True)).to_be_visible()
+        self.open(f"/filters?edit={made['id']}")
+        expect(switch()).to_be_checked()
+
+        # Off again.
+        switch().click()
+        expect(switch()).not_to_be_checked()
+        save()
+        self.assertFalse(stored())
+        expect(row).to_have_count(1)
+        expect(row.get_by_text("Pranešimas iškart", exact=True)).to_have_count(0)
+        self.open(f"/filters?edit={made['id']}")
+        expect(switch()).not_to_be_checked()
+
+    def test_the_place_search_of_a_filter_tells_a_dead_geocoder_from_no_match(self):
+        self.open("/filters?new")
+        self.expect_api_error(503, "/api/geocode")
+        self.page.route(
+            "**/api/geocode*",
+            lambda route: route.fulfill(
+                status=503, json={"detail": "Adresų paieška dabar neveikia: geokoderis neatsako."}
+            ),
+        )
+        self.page.get_by_placeholder("Pvz. Kretinga, Vilniaus g.").fill("Vilniaus g. 12")
+        self.page.get_by_role("button", name="Ieškoti", exact=True).click()
+        alert = self.page.get_by_role("alert").filter(has_text="Nepavyko ieškoti vietos")
+        expect(alert).to_contain_text("adresų paieška dabar neveikia")
+        expect(self.page.get_by_text("Tokios vietos nerasta")).to_have_count(0)
+        # An empty answer is the other sentence.
+        self.page.unroute("**/api/geocode*")
+        self.page.route("**/api/geocode*", lambda route: route.fulfill(status=200, json=[]))
+        self.page.get_by_role("button", name="Ieškoti", exact=True).click()
+        expect(self.page.get_by_text("Tokios vietos nerasta")).to_be_visible()

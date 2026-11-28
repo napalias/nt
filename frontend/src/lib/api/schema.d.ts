@@ -54,8 +54,9 @@ export interface paths {
         /**
          * Geocode
          * @description Geocode an address via Nominatim. Returns the top matches, remembered for a day per
-         *     folded query so typing the same place again does not reach Nominatim. A failure answers
-         *     [] and is not remembered.
+         *     folded query so typing the same place again does not reach Nominatim. [] means "nothing
+         *     found"; a geocoder that does not answer (or answers with junk) is 503 with a Lithuanian
+         *     `detail`, so the page can tell the two apart, and is not remembered.
          */
         get: operations["apps_search_api_geocode"];
         put?: never;

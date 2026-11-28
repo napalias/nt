@@ -403,6 +403,11 @@
 			<Button onclick={() => toast.show('Vieta paslėpta', { actionLabel: 'Atšaukti', onaction: () => toast.success('Atšaukta') })}>Toast su atšaukimu</Button>
 			<Button onclick={() => (attention.count = attention.count ? 0 : 3)}>Antraštės indikatorius</Button>
 		</div>
+		<p class="max-w-prose text-sm text-ink-muted">
+			Toastas su veiksmu laukia, kol ant jo žymeklis ar fokusas, ir nelieka po prisegta apatine juosta
+			(čia: „ActionBar“ puslapio apačioje). Alt+Z perkelia fokusą į naujausio toasto veiksmą, Esc jį
+			uždaro.
+		</p>
 		<Card padding="none">
 			<EmptyState title="Nieko nerasta" description="Pakeiskite filtrus arba rodykite paslėptus skelbimus.">
 				{#snippet actions()}<Button>Išvalyti filtrus</Button>{/snippet}

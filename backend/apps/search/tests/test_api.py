@@ -214,15 +214,33 @@ class TestGeocodeEndpoint:
     def test_geocode_nominatim_error(self, mock_get, api_client):
         mock_get.side_effect = req_lib.ConnectionError("Connection refused")
         resp = api_client.get("/api/geocode?q=test")
+        # A geocoder that does not answer is not "nothing found": 503 with a readable reason.
+        assert resp.status_code == 503
+        assert "neveikia" in resp.json()["detail"]
+
+    @patch("apps.geo.geocoder.requests.get")
+    def test_geocode_nothing_found_is_an_empty_list(self, mock_get, api_client):
+        ok = MagicMock()
+        ok.json.return_value = []
+        mock_get.return_value = ok
+        resp = api_client.get("/api/geocode?q=zzzzqqqq")
         assert resp.status_code == 200
         assert resp.json() == []
+
+    @patch("apps.geo.geocoder.requests.get")
+    def test_geocode_a_junk_answer_is_503_too(self, mock_get, api_client):
+        junk = MagicMock()
+        junk.json.return_value = [{"unexpected": "shape"}]
+        mock_get.return_value = junk
+        resp = api_client.get("/api/geocode?q=Kretinga")
+        assert resp.status_code == 503
 
     @patch("apps.geo.geocoder.requests.get")
     def test_geocode_failure_is_not_remembered(self, mock_get, api_client):
         from apps.geo import geocoder
 
         mock_get.side_effect = req_lib.ConnectionError("Connection refused")
-        assert api_client.get("/api/geocode?q=Palanga").json() == []
+        assert api_client.get("/api/geocode?q=Palanga").status_code == 503
         geocoder.reset_breaker()
         ok = MagicMock()
         ok.json.return_value = [{"lat": "55.9175", "lon": "21.0686", "display_name": "Palanga"}]

@@ -69,18 +69,18 @@ A test fails on any of these even if it never looks:
 
 | File | Flows |
 |---|---|
-| `test_listings.py` | list with cards and view tabs; favourite and the "Mėgstami" count; a note on the card; "Nepatinka ši vieta" hides the ads nearby at once and "Atšaukti" brings them back; the hidden view and why an ad is hidden; the inactive view; the action disabled for a town-level pin; keyword in the filter and the URL; plot chip; sort by price; the merged ad's page with both portals and the price history |
-| `test_filters.py` | create a saved filter, "Atidaryti sąrašą" opens a list that is really filtered (URL parameter and result count) |
+| `test_listings.py` | list with cards and view tabs; favourite and the "Mėgstami" count; a note on the card; "Nepatinka ši vieta" hides the ads nearby at once and "Atšaukti" brings them back; the hidden view and why an ad is hidden; the inactive view; the action disabled for a town-level pin; keyword in the filter and the URL; plot chip; sort by price; the merged ad's page with both portals and the price history; a refused favourite or stage write rolls back on screen and shows an error toast (route the write to 500, `expect_api_error`) |
+| `test_filters.py` | create a saved filter, "Atidaryti sąrašą" opens a list that is really filtered (URL parameter and result count); the instant-alert switch ("Pranešti iškart"): on, reload, still on, off; the place search tells a geocoder that does not answer (503) from "nothing found" |
 | `test_keywords.py` | create a rule, live preview count, switch it off |
-| `test_locations.py` | add an area by clicking the map, switch it off, bring it back |
-| `test_settings.py` | change the default radius and save; the digest card names the missing channel variables |
-| `test_map.py` | the canvas renders (live WebGL); its count equals the list's count for the same filters |
+| `test_locations.py` | add an area by clicking the map, switch it off, bring it back; the address search tells a geocoder that does not answer (503) and the rate limit (429) from "Nieko nerasta" |
+| `test_settings.py` | change the default radius and save; the digest card names the missing channel variables; the cards that act at once say so in one quiet line and the form does not |
+| `test_map.py` | the canvas renders (live WebGL); its count equals the list's count for the same filters; the camera write in `?at=`: a chip or a segment keeps the camera it was clicked at, and a write still waiting is dropped when he leaves |
 | `test_duplicates.py` | the unsure pair shows both ads; answer, then "Atšaukti" in the hold: nothing is sent (checked through the API); the merged group |
 | `test_scans.py` | the needs-attention item with its steps; dismiss asks first; the header count follows; sources and history |
 | `test_phone.py` | 390 px wide: list (also with the filter panel open), map and scans do not scroll sideways |
 | `test_lan.py` | the LAN door through the real nginx gateway (`wt.sh up` starts a private one, reachable here as http://localhost): sharing off refuses everything; join with the right, wrong and old key; the cookie's flags; a new key signs devices out; Mac-only pages and API refused; path tricks, forged headers, the websocket and big bodies refused; marks go through, drawing an area does not; the join link is rate-limited; a 390 px phone joins and uses the list, an ad, the map, compare, triage and progress with no refused call and no Mac-only link; the /settings card: on, new key, off |
 | `test_activity.py` | `/activity` (Veikla): the offline line, the attention item's buttons and the finished runs; no live browser, since the private app has none |
-| `test_ad_page.py` | `/listings/<id>`: the reserved badge, land facts, days and price cuts, "Mano eiga" (stage and viewing date), compare and print, market context and similar ads, and the change log |
+| `test_ad_page.py` | `/listings/<id>`: the reserved badge, land facts, days and price cuts, "Mano eiga" (stage and viewing date), compare and print, market context and similar ads, and the change log; a stage answered or undone after another ad opened stays with the ad it was for (held request), a slow load of an ad he left is dropped, a refused stage or favourite rolls back |
 | `test_compare.py` | `/compare`: up to four ads side by side with the ids in the URL, and the selection toggle and tray shown on `/ui` |
 | `test_export.py` | the CSV export downloads what the list shows (a filtered export is shorter); `/listings/<id>/print` is a paper page without the app's navigation; the export button is driven on `/ui`, since the list does not carry it yet |
 | `test_list_round3.py` | `/listings` after round 3: the reserved badge and switch, land and stage filters, rejected properties, the "longest on the market" sort, the compare tray, the export and triage links, and the header (also at phone width) |
@@ -88,14 +88,16 @@ A test fails on any of these even if it never looks:
 | `test_progress.py` | `/progress` ("Mano eiga"): the board of properties, the stage control on a card, viewing and reminder dates, and the strip of what is coming up |
 | `test_server_fetch.py` | a page the server builds for a phone-marked request is not built with the Mac's data: the frontend's server hook passes the LAN gateway's mark on to the backend |
 | `test_sites.py` | `/sites` ("Svetainės"): the owner's site list and the box to paste links into; the paste is answered in the browser, so `sites.yml` is not written |
-| `test_triage.py` | `/triage` ("Peržiūra"): the unseen ads one at a time, a decision on each, "Atgal" to undo it; the keys decide, go back and browse too |
+| `test_triage.py` | `/triage` ("Peržiūra"): the unseen ads one at a time, a decision on each, "Atgal" to undo it; the keys decide, go back and browse too; a refused decision is not counted and its retry never resends what Back undid |
+| `test_toasts.py` | the toasts: an undo toast waits while the pointer or focus is on it (the page clock is held still), Alt+Z reaches its action and Esc closes it, and at 390 px it stays clear of the pinned bottom bar (the design page, the list's compare tray, triage's keys) |
+| `test_seen.py` | the list marks cards seen after a moment on screen; leaving inside the batch wait still sends the batch |
 
 ## Deliberately not covered
 
 - **Real sites.** No portal is visited; photos and tiles are stubs. Spiders have their own tests.
 - **A real mailbox or Telegram.** No channel is configured, nothing is sent: "Siųsti dabar" and
   "Sutvarkyta, nuskaityti" (which queues a scan) are never pressed.
-- **A real geocoder.** Address search (Nominatim) is not exercised; the suite adds areas by
+- **A real geocoder.** Nominatim is never called (the address search is tested with routed 503, 429 and empty answers); the suite adds areas by
   clicking the map.
 - **Sending a duplicate verdict.** It is a permanent decision with no undo in the API. Only the
   cancelled path is tested.

@@ -7,7 +7,8 @@
 		type SavedFilterInput,
 		type Settings
 	} from '$lib/api/app';
-	import { geocode, type GeocodeResult } from '$lib/api/client';
+	import { geocode, type GeocodeResult } from '$lib/api/app';
+	import { geocodeFailure } from '$lib/locations/geo';
 	import { getDigestStatus } from '$lib/api/digest';
 	import { ApiError, errorMessage } from '$lib/api/http';
 	import {
@@ -121,7 +122,7 @@
 		} catch (e) {
 			results = [];
 			searched = false;
-			searchError = `Nepavyko ieškoti vietos: ${errorMessage(e, 'paieška neatsakė')}`;
+			searchError = `Nepavyko ieškoti vietos: ${geocodeFailure(e)}`;
 		} finally {
 			searching = false;
 		}

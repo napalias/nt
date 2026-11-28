@@ -43,12 +43,8 @@ export function actionForKey(event: KeyboardEvent): TriageAction | null {
 	return CODES[event.code] ?? null;
 }
 
-/** Is the key meant for a text control (so a shortcut must stay out of its way)? */
-export function isTyping(target: EventTarget | null): boolean {
-	if (!(target instanceof HTMLElement)) return false;
-	if (target.isContentEditable) return true;
-	return ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
-}
+// The same check serves the toasts' Alt+Z, so it lives in `$lib/ui`.
+export { isTyping } from '$lib/ui/typing';
 
 /** A modal dialog is open: the page behind it is inert and must not react. */
 export const dialogOpen = (): boolean => document.querySelector('dialog[open]') !== null;

@@ -386,7 +386,12 @@ class GuardNavigation(_Asks, E2ETestCase):
         self.open("/settings")
         self.radius().fill("5")
         self.follow("/settings")
-        self.page.wait_for_timeout(500)
+        # Not a fixed wait: the network is quiet and two frames have drawn, so the click has been
+        # handled and the router has had its say before "no dialog" is judged.
+        self.page.wait_for_load_state("networkidle")
+        self.page.evaluate(
+            "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+        )
         expect(self.asked()).to_have_count(0)
         expect(self.page).to_have_url(re.compile(r"/settings$"))
         expect(self.radius()).to_have_value("5")  # nothing was thrown away either

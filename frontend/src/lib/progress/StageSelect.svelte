@@ -38,7 +38,9 @@
 	const CLEAR = 'clear';
 
 	let value = $state('');
-	let saving = $state(false);
+	// The property a save is in flight for (null: none), so another ad opened meanwhile is not held up.
+	let savingFor = $state<number | null>(null);
+	const saving = $derived(savingFor === listingId);
 	// Follow the saved stage (it changes after a save, an undo or a reload of the page's data).
 	$effect.pre(() => {
 		value = stage;
@@ -52,34 +54,51 @@
 		...(stage ? [{ value: CLEAR, label: 'Išimti iš eigos' }] : [])
 	]);
 
+	/**
+	 * A save belongs to the property it was started for: the id, the callback and the write are
+	 * captured here, so an answer that arrives after another ad opened on the same component is
+	 * applied to the ad that was saved and never repaints the select, which now shows another ad.
+	 */
 	async function change() {
 		const next = value === CLEAR ? '' : value;
 		const previous = stage;
 		if (next === previous || saving) return;
-		saving = true;
+		const id = listingId;
+		const notify = onsaved;
+		const write = save;
+		savingFor = id;
 		try {
-			const mark = await save(listingId, { stage: isStage(next) ? next : null });
-			value = mark.stage;
-			onsaved?.(mark);
+			const mark = await write(id, { stage: isStage(next) ? next : null });
+			if (listingId === id) value = mark.stage;
+			notify?.(mark);
 			const message = !mark.stage
 				? 'Išimta iš eigos. Skelbimas liko sąraše.'
 				: previous
 					? `Perkelta į „${mark.stage_label}“`
 					: `Įtraukta į eigą: „${mark.stage_label}“`;
-			toast.show(message, { actionLabel: 'Atšaukti', onaction: () => undo(previous) });
+			toast.show(message, {
+				actionLabel: 'Atšaukti',
+				onaction: () => undo(previous, id, notify, write)
+			});
 		} catch (e) {
-			value = previous;
+			if (listingId === id) value = previous;
 			toast.error(`Nepavyko pakeisti eigos: ${errorMessage(e)}`);
 		} finally {
-			saving = false;
+			if (savingFor === id) savingFor = null;
 		}
 	}
 
-	async function undo(previous: string) {
+	/** Put `previous` back on the property the change was made for. */
+	async function undo(
+		previous: string,
+		id: number,
+		notify: ((mark: Mark) => void) | undefined,
+		write: (listingId: number, input: MarkInput) => Promise<Mark>
+	) {
 		try {
-			const mark = await save(listingId, { stage: isStage(previous) ? previous : null });
-			value = mark.stage;
-			onsaved?.(mark);
+			const mark = await write(id, { stage: isStage(previous) ? previous : null });
+			if (listingId === id) value = mark.stage;
+			notify?.(mark);
 			toast.success('Grąžinta, kaip buvo');
 		} catch (e) {
 			toast.error(`Nepavyko atšaukti: ${errorMessage(e)}`);

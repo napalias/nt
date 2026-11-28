@@ -36,6 +36,12 @@ interface Entry {
 	before: { favourite: boolean; stage: string };
 	/** The server write; never rejects (a failure is reported when it happens). */
 	pending: Promise<void>;
+	/** The write was refused and has not been saved since: the decision is not counted. */
+	failed?: boolean;
+	/** "Atgal" is taking this decision back (or has): a retry of its write must send nothing. */
+	abandoned?: boolean;
+	/** The failure toast with "Bandyti dar kartą", dismissed when the decision is taken back. */
+	toastId?: number;
 	/** For a disliked place: the area, and whether the toast's "Atšaukti" already undid it. */
 	location?: DislikedLocation;
 	undone?: boolean;
@@ -58,7 +64,9 @@ export class TriageSession {
 	rejected = $state(0);
 	placesHidden = $state(0);
 
-	history = $state<Entry[]>([]);
+	// Raw on purpose: an entry is shared with the write that outlives it (its failure, its retry), and
+	// a deep $state copy would not see a flag set on the other side. Replaced, never mutated in place.
+	history = $state.raw<Entry[]>([]);
 
 	#page = $state(0);
 	#pages = $state(1);
@@ -240,18 +248,42 @@ export class TriageSession {
 			this.patch(item.id, { seen_at: item.seen_at ?? stamp });
 			this.skipped++;
 		}
-		const run = (): Promise<void> =>
-			send().then(
-				() => undefined,
+		// A refused write is not counted, and its ad shows what the server holds; a retry that
+		// succeeds counts it. A retry of a decision that "Atgal" has taken back sends nothing.
+		const count = (delta: 1 | -1) => {
+			if (kind === 'like') this.liked += delta;
+			else if (kind === 'reject') this.rejected += delta;
+			else this.skipped += delta;
+		};
+		const run = (): Promise<void> => {
+			if (entry.abandoned) return Promise.resolve();
+			return send().then(
+				() => {
+					if (!entry.failed) return; // also while Back is taking it back: it landed, so Back undoes it
+					entry.failed = false;
+					count(1);
+					if (kind === 'like') this.patch(item.id, { is_favourite: true });
+					else if (kind === 'reject') this.patch(item.id, { stage: 'rejected' });
+				},
 				(e) => {
-					toast.error(`${failure}: ${errorMessage(e)}`, {
+					if (!entry.failed) {
+						entry.failed = true;
+						count(-1);
+						if (kind === 'like') this.patch(item.id, { is_favourite: entry.before.favourite });
+						else if (kind === 'reject') this.patch(item.id, { stage: entry.before.stage });
+					}
+					if (entry.abandoned) return; // being taken back: nothing left to retry
+					entry.toastId = toast.error(`${failure}: ${errorMessage(e)}`, {
 						actionLabel: 'Bandyti dar kartą',
-						onaction: () => void run()
+						onaction: () => {
+							entry.pending = run();
+						}
 					});
 				}
 			);
+		};
 		entry.pending = run();
-		this.history.push(entry);
+		this.history = [...this.history, entry];
 		this.#advance();
 	}
 
@@ -268,14 +300,17 @@ export class TriageSession {
 						: i
 				);
 				this.placesHidden++;
-				this.history.push({
-					kind: 'place',
-					index,
-					id: item.id,
-					before: { favourite: item.is_favourite, stage: item.stage },
-					pending: Promise.resolve(),
-					location
-				});
+				this.history = [
+					...this.history,
+					{
+						kind: 'place',
+						index,
+						id: item.id,
+						before: { favourite: item.is_favourite, stage: item.stage },
+						pending: Promise.resolve(),
+						location
+					}
+				];
 				if (this.index === index) this.#advance();
 			},
 			onundone: (location) => {
@@ -311,9 +346,13 @@ export class TriageSession {
 		const entry = this.history.at(-1);
 		if (!entry || this.undoing) return;
 		this.undoing = true;
+		entry.abandoned = true; // from now on a retry of its write sends nothing
 		try {
 			await entry.pending;
-			if (entry.kind === 'like') {
+			if (entry.failed) {
+				// The write never reached the server and was not counted: nothing to undo there.
+				// (The ad on screen already shows what the server holds.)
+			} else if (entry.kind === 'like') {
 				await setMark(entry.id, { is_favourite: entry.before.favourite });
 				this.patch(entry.id, { is_favourite: entry.before.favourite });
 				this.liked--;
@@ -329,9 +368,11 @@ export class TriageSession {
 				this.placesHidden--;
 				toast.success('Vieta vėl rodoma');
 			}
-			this.history.pop();
+			if (entry.toastId !== undefined) toast.dismiss(entry.toastId);
+			this.history = this.history.slice(0, -1);
 			this.index = entry.index;
 		} catch (e) {
+			entry.abandoned = false; // everything stays as it was, the retry too
 			toast.error(`Nepavyko atšaukti: ${errorMessage(e)}`);
 		} finally {
 			this.undoing = false;

@@ -4,6 +4,7 @@
  * backend settings. They only set the min/max of the inputs; the API stays the judge and its
  * 422 answer is shown next to the field.
  */
+import { ApiError, errorMessage } from '$lib/api/http';
 
 export const AREA_RADIUS_MIN_M = 100;
 export const AREA_RADIUS_MAX_M = 100_000;
@@ -37,6 +38,19 @@ const coordFormat = new Intl.NumberFormat('lt-LT', { minimumFractionDigits: 4, m
 /** "55,8835; 21,2420" */
 export function formatCoords(p: LatLng): string {
 	return `${coordFormat.format(p.lat)}; ${coordFormat.format(p.lng)}`;
+}
+
+/**
+ * Why an address search failed, in words the owner can act on (it follows "Paieška nepavyko:").
+ * "Nothing found" is not a failure and never comes here: the API answers an empty list for it.
+ */
+export function geocodeFailure(e: unknown): string {
+	if (e instanceof ApiError) {
+		if (e.status === 503) return 'adresų paieška dabar neveikia (geokoderis neatsako)';
+		if (e.status === 429) return 'per daug paieškų per trumpą laiką, palaukite minutę';
+		if (e.status === 0) return 'nepavyko pasiekti serverio';
+	}
+	return errorMessage(e, 'paieška neatsakė');
 }
 
 /** The first two parts of a geocoder's long name: "Kretinga, Kretingos rajono savivaldybė". */
