@@ -31,7 +31,7 @@ from django.db.models import (
     Value,
     When,
 )
-from django.db.models.functions import Cast
+from django.db.models.functions import Cast, Coalesce
 
 from apps.classifier.models import ListingCluster
 from apps.listings.models import Listing
@@ -236,6 +236,21 @@ def one_per_property(qs: QuerySet[Listing]) -> QuerySet[Listing]:
         representative_id=Subquery(_cluster_representative(OuterRef("listingcluster_id")))
     ).filter(representative_id=F("listing_id"))
     return qs.filter(~Exists(memberships) | Exists(represents))
+
+
+def property_first_seen() -> Coalesce:
+    """The property's first sighting, as an expression for `annotate()`: the earliest
+    `first_seen_at` of the listing and every listing clustered with it, in the row's own
+    query. A re-post on another portal can represent the property (more photos), but it does
+    not make an old property new. The one rule for "new" in the list, the digest and the
+    instant alerts."""
+    earliest = (
+        Listing.objects.filter(clusters__listings=OuterRef("pk"))
+        .order_by("first_seen_at")
+        .values("first_seen_at")[:1]
+    )
+    # In no cluster: the subquery finds nothing and the listing's own sighting counts.
+    return Coalesce(Subquery(earliest), F("first_seen_at"))
 
 
 def _source_order(representative_id: int):

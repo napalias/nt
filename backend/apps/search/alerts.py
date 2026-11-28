@@ -4,8 +4,9 @@ few minutes after the scan that found it, instead of waiting for the daily diges
 Run by beat every `INSTANT_ALERT_EVERY_MINUTES` (apps/search/tasks.py). For each such filter:
 
 - Candidates: active ads the owner did not exclude, of properties he has not dismissed
-  (`queries.not_dismissed`: "Slėpti", rejected, beyond his home-distance limit), first seen
-  within the last `INSTANT_ALERT_WINDOW_HOURS` (so switching an alert on, or a long pause of
+  (`queries.not_dismissed`: "Slėpti", rejected, beyond his home-distance limit), whose
+  property was first seen (`queries.property_first_seen`, the list's rule, so a re-post of an
+  old property is not new) within the last `INSTANT_ALERT_WINDOW_HOURS` (so switching an alert on, or a long pause of
   the stack, never announces the backlog: older ads are left to the daily digest), that meet the
   filter through `apply_saved_search` (which also hides disliked areas when the filter says
   so), reach `alert_min_score` when one is set, and are the one entry of their property
@@ -47,7 +48,12 @@ from django.utils import timezone
 
 from apps.listings import channels as channels_module
 from apps.listings.models import Listing
-from apps.personal.queries import not_dismissed, one_per_property, sources_for
+from apps.personal.queries import (
+    not_dismissed,
+    one_per_property,
+    property_first_seen,
+    sources_for,
+)
 from apps.search.digest import (
     NBSP,
     _domain,
@@ -88,8 +94,11 @@ def _select(search: SavedSearch, now: datetime) -> list[Pick]:
     """The properties to announce for `search` now, best keyword score first, newest first
     among equals. Not capped: the caller applies `INSTANT_ALERT_MAX_ADS`."""
     since = now - timedelta(hours=settings.INSTANT_ALERT_WINDOW_HOURS)
+    # The property's first sighting, the list's rule: a re-post of an old property is not new.
     qs = not_dismissed(
-        Listing.objects.filter(is_active=True, exclusion__isnull=True, first_seen_at__gte=since)
+        Listing.objects.filter(is_active=True, exclusion__isnull=True)
+        .annotate(property_first_seen_at=property_first_seen())
+        .filter(property_first_seen_at__gte=since)
     )
     qs = apply_saved_search(qs, search)
     if search.alert_min_score is not None:

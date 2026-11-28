@@ -4,7 +4,9 @@ Telegram (apps/listings/channels.py), never the same thing twice.
 What goes in (per channel, since that channel's last successful digest; the very first one
 looks back `DIGEST_FIRST_RUN_HOURS`):
 
-- New ads: active, first seen since then, matching at least one active saved filter with
+- New ads: active, of a property first seen since then (`queries.property_first_seen`, the
+  list's rule: a re-post on a second portal does not make an old property new), matching at
+  least one active saved filter with
   `include_in_digest`. With no such filter at all: every new active ad that no disliked area
   hides. A filter with `hide_disliked=False` lets ads in a disliked area through.
 - Price drops: active ads whose price went down since then and that match a digest filter or
@@ -52,6 +54,7 @@ from apps.listings.models import Listing
 from apps.personal.queries import (
     not_dismissed,
     one_per_property,
+    property_first_seen,
     property_mark_q,
     sources_for,
     visible,
@@ -327,7 +330,12 @@ def _select(channel: str, now: datetime) -> tuple[datetime, list[Entry]]:
     # new nor cheaper news, whatever the filters say: the same rule as the list.
     current = not_dismissed(Listing.objects.filter(is_active=True, exclusion__isnull=True))
 
-    new_matches = _matching(current.filter(first_seen_at__gt=since), filters)
+    # New means the property is new, as in the list: a re-post on a second portal of a
+    # property seen long ago is not news, even when the re-post stands for it.
+    fresh = current.annotate(property_first_seen_at=property_first_seen()).filter(
+        property_first_seen_at__gt=since
+    )
+    new_matches = _matching(fresh, filters)
 
     drops = current.filter(
         price__isnull=False,

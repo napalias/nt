@@ -248,6 +248,18 @@ def test_a_second_source_of_a_known_property_is_not_news(email_only):
     assert send_digest(NOW)["status"] == "empty"
 
 
+def test_a_re_post_that_represents_an_old_property_is_not_news(email_only):
+    """The re-post has more photos, so it is the canonical one and stands for the property;
+    the property was still first seen 60 days ago (the list's rule, `property_first_seen`)."""
+    known = ad(source="domoplius", seen=NOW - 60 * DAY)
+    repost = ad(source="skelbiu")
+    cluster = baker.make(ListingCluster, canonical=repost)
+    cluster.listings.add(known, repost)
+
+    assert send_digest(NOW)["status"] == "empty"
+    assert DigestItem.objects.count() == 0
+
+
 # --- What goes in: price drops -----------------------------------------------------------------
 
 

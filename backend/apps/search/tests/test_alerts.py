@@ -370,6 +370,22 @@ def test_a_second_portal_joining_later_is_not_announced_again(email_only, mailou
     assert len(mailoutbox) == 1
 
 
+def test_a_re_post_that_represents_an_old_property_is_not_announced(email_only, mailoutbox):
+    """The new copy is the canonical one (more photos) of a property first seen two days ago:
+    old news, by the same rule as the list's "Naujas"."""
+    search = alert_filter()
+    known = ad(source="domoplius", seen=NOW - 48 * HOUR)
+    repost = ad(source="skelbiu", source_url="https://www.skelbiu.lt/skelbimai/1.html")
+    cluster = baker.make(ListingCluster, canonical=repost)
+    cluster.listings.add(known, repost)
+
+    result = alerts.run_instant_alerts(NOW)
+
+    assert result["status"] == "nothing"
+    assert announced(search) == set()
+    assert mailoutbox == []
+
+
 def test_two_filters_each_announce_the_same_ad_once(email_only, mailoutbox):
     first = alert_filter(name="Pirma")
     second = alert_filter(name="Antra")
