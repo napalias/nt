@@ -22,10 +22,12 @@ Run by beat every `INSTANT_ALERT_EVERY_MINUTES` (apps/search/tasks.py). For each
   one filter (the first scan of a new source), the message lists the best ones, says how many
   more there are and links to the list. The ads it did not list are recorded with empty
   `channels`, so they are never announced later and the digest does not call them announced.
-- Sent through `channels.send` to every configured channel. A message counts as delivered
-  when at least one channel answers "sent"; only then are the `InstantAlert` rows written (in
-  one step, with the channels that delivered). A failed send writes nothing, so the next pass
-  tries again.
+- Sent through `channels.deliver` to every configured channel. An ad counts as delivered when
+  at least one channel carried it whole; only then is its `InstantAlert` row written (in one
+  step, with the channels that carried it). Telegram can fail on a later part of a long
+  message: the ads before that part arrived and are recorded, the rest are not, so the next
+  pass sends only those ("partial"). A failed send writes nothing, so the next pass tries
+  again. A flood's unlisted ads are recorded only when the line that counts them arrived.
 
 Safe to run twice at once: a Postgres advisory lock lets one run work and the other leave at
 once ("busy"), and the unique (filter, ad) pair makes a lost race harmless. A delivery failure
@@ -64,6 +66,7 @@ from apps.search.digest import (
     _number,
     _plural,
     app_link,
+    item_ends,
 )
 from apps.search.filters import apply_saved_search
 from apps.search.models import InstantAlert, SavedSearch
@@ -161,18 +164,32 @@ def _ad_lines(number: int, pick: Pick) -> list[str]:
     return lines
 
 
+@dataclass
+class Message:
+    """The one message for a filter, worded. `ends[i]` is where `shown[i]` ends in `text`, so
+    a partial delivery tells which ads arrived; the whole message ends at len(text)."""
+
+    subject: str
+    text: str
+    html: str
+    ends: list[int]
+
+
 def build_message(
     search: SavedSearch, shown: list[Pick], more: int, *, flood: bool = False
-) -> tuple[str, str, str]:
-    """(subject, plain text, html) of the one message for `search`. `more` ads are not listed:
-    they follow in the next message, or, in a flood, are only counted here."""
+) -> Message:
+    """The one message for `search`. `more` ads are not listed: they follow in the next
+    message, or, in a flood, are only counted here."""
     headline = f"{_count_text(len(shown))} pagal „{search.name}“"
     subject = f"NT: {headline}"
     text_lines = [headline, ""]
     html_blocks = [f"<h2>{html_lib.escape(headline)}</h2>"]
+    last_lines: list[int] = []
     for number, pick in enumerate(shown, start=1):
         lines = _ad_lines(number, pick)
-        text_lines += lines + [""]
+        text_lines += lines
+        last_lines.append(len(text_lines))
+        text_lines.append("")
         html_blocks.append(_entry_html(lines))
     if more:
         link = f"{settings.APP_BASE_URL.rstrip('/')}/listings?saved={search.pk}"
@@ -188,7 +205,8 @@ def build_message(
         + "".join(html_blocks)
         + "</body></html>"
     )
-    return subject, "\n".join(text_lines).rstrip() + "\n", html
+    text = "\n".join(text_lines).rstrip() + "\n"
+    return Message(subject, text, html, item_ends(text_lines, last_lines, len(text)))
 
 
 # --- Sending ------------------------------------------------------------------------------------
@@ -230,22 +248,34 @@ def _alert_one(search: SavedSearch, names: list[str], now: datetime) -> dict:
     cap = max(int(settings.INSTANT_ALERT_MAX_ADS), 1)
     shown, rest = picks[:cap], picks[cap:]
     flood = len(picks) > max(int(settings.INSTANT_ALERT_FLOOD_AFTER), cap)
-    subject, text, html = build_message(search, shown, len(rest), flood=flood)
+    message = build_message(search, shown, len(rest), flood=flood)
 
-    outcome = channels_module.send(subject, text, html=html, channels=names)
-    delivered = [name for name in names if outcome.get(name) == "sent"]
-    if not delivered:
-        error = "; ".join(f"{name}: {answer}" for name, answer in outcome.items())
+    deliveries = channels_module.deliver(
+        message.subject, message.text, html=message.html, channels=names
+    )
+    problems = "; ".join(
+        f"{name}: {delivery.outcome}" for name, delivery in deliveries.items() if delivery.error
+    )
+    # Per ad, the channels that carried it whole. Telegram can fail on a later part of a long
+    # message; the ads before that part arrived there and are recorded, the others are not.
+    carried = [
+        [name for name in names if deliveries[name].delivered >= end] for end in message.ends
+    ]
+    arrived = [(pick, via) for pick, via in zip(shown, carried, strict=True) if via]
+    if not arrived:
         logger.warning(
-            "Instant alert for %s not delivered: %s", search.pk, channels_module.scrub(error)
+            "Instant alert for %s not delivered: %s", search.pk, channels_module.scrub(problems)
         )
-        return _filter_result("failed", matched=len(picks), error=error)
+        return _filter_result("failed", matched=len(picks), error=problems)
 
     rows = [
-        InstantAlert(saved_search=search, listing=pick.listing, sent_at=now, channels=delivered)
-        for pick in shown
+        InstantAlert(saved_search=search, listing=pick.listing, sent_at=now, channels=via)
+        for pick, via in arrived
     ]
-    if flood:  # counted in the message, not listed: recorded so they never follow one by one
+    whole = any(delivery.delivered >= len(message.text) for delivery in deliveries.values())
+    if flood and whole:
+        # Counted in the message, not listed: recorded so they never follow one by one. Only
+        # when the line that counts them arrived somewhere.
         rows += [
             InstantAlert(saved_search=search, listing=pick.listing, sent_at=now, channels=[])
             for pick in rest
@@ -253,18 +283,30 @@ def _alert_one(search: SavedSearch, names: list[str], now: datetime) -> dict:
     with transaction.atomic():
         # A lost race on the unique (filter, ad) pair is harmless.
         InstantAlert.objects.bulk_create(rows, ignore_conflicts=True)
+    complete = len(arrived) == len(shown)
+    if not complete:
+        logger.warning(
+            "Instant alert for %s arrived in part (%s of %s ads): %s",
+            search.pk,
+            len(arrived),
+            len(shown),
+            channels_module.scrub(problems),
+        )
     return _filter_result(
-        "sent",
+        "sent" if complete else "partial",
         matched=len(picks),
-        listed=len(shown),
-        more=len(rest),
+        listed=len(arrived),
+        more=len(picks) - len(arrived),
         flood=flood,
-        channels=delivered,
+        channels=[name for name in names if any(name in via for _, via in arrived)],
+        error="" if complete else problems,
     )
 
 
 def _overall(results: dict[int, dict]) -> str:
     statuses = {result["status"] for result in results.values()}
+    if "partial" in statuses:
+        return "partial"
     if "failed" in statuses:
         return "partial" if "sent" in statuses else "failed"
     return "sent" if "sent" in statuses else "nothing"
@@ -274,9 +316,10 @@ def run_instant_alerts(now: datetime | None = None) -> dict:
     """Announce the new matching ads of every filter with the alert on, once each.
 
     Returns {"status", "detail", "announced", "filters": {filter id: {status, matched, listed,
-    more, flood, channels, error}}}. Status: sent, nothing (no new ad), partial or failed (a send
-    did not go through; it is retried next pass), no_filters, no_channels (nothing is sent or
-    recorded) or busy (another run is working). Never raises."""
+    more, flood, channels, error}}}. A filter's status is sent, empty, partial (some of its ads
+    arrived, the rest follow next pass) or failed. Status: sent, nothing (no new ad), partial
+    or failed (a send did not go through; it is retried next pass), no_filters, no_channels
+    (nothing is sent or recorded) or busy (another run is working). Never raises."""
     now = now or timezone.now()
     try:
         filters = alert_filters()
