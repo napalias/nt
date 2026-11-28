@@ -38,7 +38,7 @@ text = "\n".join(strings([data.get("tool_response"), data.get("error")]))
 # Real failure markers only: a pytest summary ("3 failed", "1 error"), a "FAILED path::test"
 # or "ERROR path" line, unittest "FAILED (failures=2)". A bare "error" in test output is not one.
 failed = re.search(
-    r"\b\d+ (failed|errors?)\b|^(FAILED|ERROR) \S|^FAILED \((failures|errors)=",
+    r"\b\d+ (failed|errors?)(,| in \d)|^(FAILED|ERROR) \S|^FAILED \((failures|errors)=",
     text,
     re.M,
 )

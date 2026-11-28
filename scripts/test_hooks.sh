@@ -74,6 +74,9 @@ expect "a passing pytest run is silent" 0 ""
 run_hook post-test-report.sh "$(bash_call 'bash scripts/wt.sh backend pytest -q --reuse-db' \
   '{"stdout":"..\n2 passed in 1s (the log said: error handling ok)","stderr":""}')"
 expect "a bare word 'error' in passing output is not a failure" 0 ""
+run_hook post-test-report.sh "$(bash_call 'grep -n pytest scripts/x.sh' \
+  '{"stdout":"12:  local pages=2 failed=()\n13: echo 2 failed attempts","stderr":""}')"
+expect "'2 failed' in a source line (not a pytest summary) is not a failure" 0 ""
 run_hook post-test-report.sh "$(bash_call 'bash scripts/wt.sh scrapers python -m unittest' \
   '{"stdout":"","stderr":"FAILED (failures=2)"}')"
 expect "a failing unittest run is reported too" 2 "LOOM: tests are failing"
