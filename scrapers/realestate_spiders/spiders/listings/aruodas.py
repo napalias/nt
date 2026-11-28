@@ -35,6 +35,7 @@ from scrapy.http import HtmlResponse
 from realestate_spiders.browser_session import BrowserSessionSpider
 from realestate_spiders.items import ListingItem
 from realestate_spiders.spiders.listings.fields import plot_ares
+from realestate_spiders.spiders.listings.text import clean_lines
 
 PROPERTY_TYPE_MAP: dict[str, str] = {
     "namai": "house",
@@ -350,7 +351,9 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
                 "[id*='collapsedText']::text, .description::text, .description p::text"
             ).getall()
 
-        return " ".join(part.strip() for part in desc_parts if part.strip())
+        # The broker's signature lines are cut one text node at a time (CLAUDE.md rule 6).
+        kept = clean_lines([part for part in desc_parts if part.strip()])
+        return " ".join(kept.split("\n"))
 
     def _extract_photos(self, response: HtmlResponse) -> list[str]:
         """Extract photo URLs from the gallery."""

@@ -14,9 +14,10 @@ sale):
   Only links of that shape count; there is no fallback that accepts other links.
 - listing page: h1, `og:price`, the `.av2-fact` label/value rows, the description in
   `#av2-desc`, the place in `.av2-title__place`, the map pin in `[data-av2-vmap]`, and the
-  photos and breadcrumbs in JSON-LD. The seller block (`.av2-contact`) is never read, so no
-  contact data reaches an item; phone numbers the seller typed into the description are
-  removed by `ScrubPipeline`.
+  photos and breadcrumbs in JSON-LD. The seller block (`.av2-contact`) is never read, and the
+  broker's signature at the end of the description (licence number, phone, web address, "call
+  me" lines) is cut by `text.clean_lines` before the item exists; `ScrubPipeline` removes any
+  phone number or e-mail left in the text.
 
 The walk, registry args and stats are in `base.ListingSpider`. Start URL and args: the `alio`
 entry in `apps/listings/sources.py`.
@@ -48,6 +49,7 @@ from realestate_spiders.spiders.listings.fields import (
     whole_number,
     year,
 )
+from realestate_spiders.spiders.listings.text import clean_lines
 
 # "66,39 m²", "34 500 €" on the saved pages: the comma is this site's decimal mark.
 DECIMAL_MARK = ","
@@ -186,11 +188,10 @@ class AlioSpider(ListingSpider):
         return facts
 
     def _description(self, response: Response) -> str:
-        lines = response.css("#av2-desc .av2-desc__line")
-        text = "\n".join(
-            " ".join(part.split()) for line in lines for part in line.xpath(".//text()").getall()
-        )
-        return re.sub(r"\n{2,}", "\n", text).strip()
+        """The seller's text, one line per text node, without the broker's signature (the
+        "call me" lines, name, licence, web address: CLAUDE.md rule 6)."""
+        nodes = response.css("#av2-desc .av2-desc__line").xpath(".//text()").getall()
+        return clean_lines([" ".join(n.split()) for n in nodes if n.strip()])
 
     def _photos(self, response: Response) -> list[str]:
         """Photo URLs from the listing's JSON-LD (linked, never re-hosted)."""

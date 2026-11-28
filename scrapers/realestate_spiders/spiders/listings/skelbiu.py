@@ -21,9 +21,10 @@ A card may carry a "Rezervuota" badge (`.reserved-icon`); it is kept for the lis
 passed on in `_status_marks` (the pipeline keeps a reserved ad active and records it).
 
 Listing page: h1, `.price-container`, the `.details-row` label/value pairs, the description,
-the location line, photos in JSON-LD. The seller card and contact buttons are never read, so
-no contact data reaches an item; phone numbers typed into a description are removed by
-`ScrubPipeline`.
+the location line, photos in JSON-LD. The seller card and contact buttons are never read, and
+the broker's signature at the end of the description (name and phone, web address, "call me"
+lines) is cut by `text.clean_lines` before the item exists; `ScrubPipeline` removes any phone
+number or e-mail left in the text.
 
 The walk, registry args and stats are in `base.ListingSpider`. Start URL and args: the
 `skelbiu` entry in `apps/listings/sources.py`.
@@ -57,6 +58,7 @@ from realestate_spiders.spiders.listings.fields import (
     whole_number,
     year,
 )
+from realestate_spiders.spiders.listings.text import clean_lines
 
 # "83,18 m²", "15,80 a", "209 000 €" on the saved pages: the comma is this site's decimal mark.
 DECIMAL_MARK = ","
@@ -248,12 +250,13 @@ class SkelbiuSpider(ListingSpider):
         return details
 
     def _description(self, response: Response) -> str:
+        """The seller's text, one line per text node, without the broker's signature (the
+        "call me" lines, name, licence, web address: CLAUDE.md rule 6)."""
         nodes = response.xpath(
             '//div[contains(@class,"item-description")]//div[@class="description"]'
             "//text()[not(ancestor::a[contains(@class,'__cf_email__')])]"
         ).getall()
-        text = "\n".join(" ".join(n.split()) for n in nodes if n.strip())
-        return text.strip()
+        return clean_lines([" ".join(n.split()) for n in nodes if n.strip()])
 
     def _photos(self, response: Response) -> list[str]:
         """Photo URLs from the listing's JSON-LD (linked, never re-hosted)."""

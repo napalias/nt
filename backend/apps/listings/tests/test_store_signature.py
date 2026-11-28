@@ -1,0 +1,183 @@
+"""The first scan after the scrapers' signature filter (apps/listings/signature.py): a
+description that lost only the broker's signature is the parser's change. The store writes the
+new text and hash quietly (no ListingChange row, the AI-cleaned text kept); any other
+difference is the seller's, as before. The saved pages of each spider: scrapers/tests/
+test_description_rescan.py."""
+
+import pytest
+
+from apps.listings.models import Listing, ListingChange, PriceChange
+from apps.listings.signature import clean_lines
+from apps.listings.store import _text_excerpts, save_scraped
+from apps.listings.tests.test_store import fields
+
+pytestmark = pytest.mark.django_db
+
+FACTS = "Parduodamas namas su 12 a sklypu.\nŠildymas dujinis."
+SIGNED = (
+    f"{FACTS}\n"
+    "Agentas Pavardenis\n"
+    "Nekilnojamojo turto ekspertė\n"
+    "Daugiau informacijos telefonu\n"
+    "Dėl apžiūros kreipkitės.\n"
+    "www.nt-pliusas.lt"
+)
+SIGNED_ONE_LINE = (
+    "Parduodamas namas su 12 a sklypu. Šildymas dujinis. Sertifikuota brokerė nr. 0000000 "
+    "Dėl apžiūros skambinkite www.nt-pliusas.lt"
+)
+ONE_LINE = "Parduodamas namas su 12 a sklypu. Šildymas dujinis."
+CLEAN = "Namas su 12 a sklypu, šildymas dujinis."
+
+
+def held(description_raw: str, *, clean: str = CLEAN) -> Listing:
+    """An ad saved by an earlier scan, its text AI-cleaned since."""
+    listing, _ = save_scraped(fields(description_raw=description_raw), run_id=None)
+    if clean:
+        Listing.objects.filter(pk=listing.pk).update(description_clean=clean, description=clean)
+    listing.refresh_from_db()
+    return listing
+
+
+def rescan(description_raw: str, content_hash: str = "hash-2", **overrides):
+    return save_scraped(
+        fields(content_hash=content_hash, description_raw=description_raw, **overrides),
+        run_id=None,
+    )
+
+
+def rows(listing: Listing) -> list[tuple[str, str, str]]:
+    return list(
+        ListingChange.objects.filter(listing=listing).values_list("field", "old_value", "new_value")
+    )
+
+
+class TestSignatureOnly:
+    @pytest.mark.parametrize(("stored", "incoming"), [(SIGNED, FACTS), (SIGNED_ONE_LINE, ONE_LINE)])
+    def test_no_change_row_and_the_clean_text_is_kept(self, stored, incoming):
+        listing = held(stored)
+        _, outcome = rescan(incoming)
+
+        assert outcome == "updated"
+        assert rows(listing) == []
+        listing.refresh_from_db()
+        assert listing.description_raw == incoming
+        assert listing.description_clean == CLEAN
+        assert listing.description == CLEAN
+        assert listing.content_hash == "hash-2"
+
+    def test_the_next_identical_sighting_is_unchanged(self):
+        listing = held(SIGNED)
+        rescan(FACTS)
+        _, outcome = rescan(FACTS)
+        assert outcome == "unchanged"
+        assert rows(listing) == []
+
+    def test_without_a_clean_text_readers_see_the_new_raw_text(self):
+        listing = held(SIGNED, clean="")
+        rescan(FACTS)
+        listing.refresh_from_db()
+        assert listing.description == listing.description_raw == FACTS
+        assert listing.description_clean == ""
+        assert rows(listing) == []
+
+    def test_other_changes_of_the_same_sighting_are_still_logged(self):
+        listing = held(SIGNED)
+        rescan(FACTS, rooms=5, price=110000)
+        assert rows(listing) == [("rooms", "4", "5")]
+        assert PriceChange.objects.filter(listing=listing).count() == 2
+        listing.refresh_from_db()
+        assert listing.description_clean == CLEAN
+
+
+class TestTheSellersChanges:
+    def test_a_real_edit_writes_its_row_and_drops_the_clean_text(self):
+        listing = held(FACTS)
+        rescan(f"{FACTS}\nNaujas stogas.")
+        assert rows(listing) == [
+            (
+                "description",
+                "…namas su 12 a sklypu. Šildymas dujinis.",
+                "…namas su 12 a sklypu. Šildymas dujinis. Naujas stogas.",
+            )
+        ]
+        listing.refresh_from_db()
+        assert listing.description_clean == ""
+        assert listing.description == f"{FACTS}\nNaujas stogas."
+
+    def test_a_signature_removed_with_a_real_edit_logs_the_edit_only(self):
+        listing = held(SIGNED)
+        rescan(f"{FACTS}\nNaujas stogas.")
+        ((field, old, new),) = rows(listing)
+        assert field == "description"
+        assert "Naujas stogas." in new
+        for word in ("Pavardenis", "ekspertė", "telefonu", "kreipkitės", "pliusas"):
+            assert word not in old
+        listing.refresh_from_db()
+        assert listing.description_clean == ""
+
+    def test_a_deleted_line_of_an_ad_with_no_signature_is_logged(self):
+        listing = held(FACTS)
+        rescan("Parduodamas namas su 12 a sklypu.")
+        assert rows(listing) == [
+            (
+                "description",
+                "Parduodamas namas su 12 a sklypu. Šildymas dujinis.",
+                "Parduodamas namas su 12 a sklypu.",
+            )
+        ]
+        listing.refresh_from_db()
+        assert listing.description_clean == ""
+
+    def test_after_the_signature_went_a_deleted_line_is_the_sellers(self):
+        listing = held(SIGNED)
+        rescan(FACTS)
+        rescan("Parduodamas namas su 12 a sklypu.", content_hash="hash-3")
+        assert [field for field, _, _ in rows(listing)] == ["description"]
+
+    def test_a_cuttable_piece_the_sighting_still_has_is_no_change(self):
+        """Only pieces the sighting lost are taken out of the comparison: a stored line that
+        reads like a scrubbed contact line, still on the page, compares as itself."""
+        stored = f"{FACTS}\nInformacija telefonu"
+        listing = held(stored)
+        rescan(stored, content_hash="hash-1b", rooms=5)
+        assert rows(listing) == [("rooms", "4", "5")]
+        listing.refresh_from_db()
+        assert listing.description_raw == stored and listing.description_clean == CLEAN
+
+
+class TestFormattingOnly:
+    def test_formatting_only_keeps_the_clean_text(self):
+        """A formatting change was never logged; it no longer drops the AI-cleaned text."""
+        listing = held(FACTS)
+        rescan("Parduodamas  namas su 12 a sklypu .\n\nŠildymas dujinis.")
+        assert rows(listing) == []
+        listing.refresh_from_db()
+        assert listing.description_clean == CLEAN
+
+
+def test_the_excerpt_ignores_a_space_before_punctuation(settings):
+    """The scrub tidied the gap a number left (",,"); the spider's filter now leaves ", ,".
+    That is no change (_comparable), so the excerpt does not start there."""
+    settings.LISTING_CHANGE_TEXT_CONTEXT = 0
+    old, new = _text_excerpts("Grindys: laminatas,, PVC. Stogas.", "Grindys: laminatas, , PVC.")
+    assert "Stogas." in old
+    assert "PVC" not in old and "PVC" not in new
+
+
+def test_a_line_saying_who_sells_stays_when_the_signature_beside_it_goes():
+    """The page as the spider now reads it keeps "Namą parduoda pats savininkas"; the stored
+    text loses only the name and title under it."""
+    page = [*FACTS.split("\n"), "Namą parduoda pats savininkas", "Agentas Pavardenis"]
+    page.append("Įmonės savininkė")
+    stored = "\n".join(page)
+    listing = held(stored)
+    incoming = clean_lines(page)
+    assert "Namą parduoda pats savininkas" in incoming
+
+    rescan(incoming)
+
+    assert rows(listing) == []
+    listing.refresh_from_db()
+    assert listing.description_raw == f"{FACTS}\nNamą parduoda pats savininkas"
+    assert listing.description_clean == CLEAN

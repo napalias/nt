@@ -1,0 +1,326 @@
+"""The broker's signature and other contact lines in a listing description. Pure Python, no
+Django imports: the scraper containers import it.
+
+CLAUDE.md rule 6: no phone numbers or contact info are stored. `scrub` removes phone numbers and
+e-mails, but it cannot know that a line is an agent's name or a "call me" sentence, and the
+agency sites sign their ads with exactly that. One filter decides which lines go:
+
+- the spiders run `clean_lines` over a description's lines before the item exists
+  (`realestate_spiders.spiders.listings.text` and `contact_lines` import it from here);
+- the store asks `without_cut_signature` whether a stored text differs from a sighting's only
+  by what this filter cuts (the parser's change, not the seller's), and
+  `manage.py scrub_descriptions` applies `strip_signature` to the texts already stored.
+
+A stored text was scrubbed before it was stored, and most were stored before this filter
+existed. So the stored-text side reads it as this filter would have read the page: a line
+whose phone number the scrub removed ends in the cue that introduced it ("Daugiau informacijos
+telefonu"), and the text of the spiders that join their lines with spaces (realu, aruodas)
+keeps no line breaks, so its sentences stand in for its lines.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+
+from apps.listings.scrub import EMAIL_RE, PHONE_RE
+
+# --- The filter -------------------------------------------------------------------------------
+
+# A contact request ("Dėl apžiūros kreipkitės", "skambinkite", "tel.", "mob."): with a phone
+# number or e-mail on the same line, the whole line goes (`is_contact_line`).
+CONTACT_CUE = re.compile(
+    r"kreipk|kreipt|skambin|skamb|\btel\b|\btel\.|telefon|kontakt|susisiek|dėl apžiūros|"
+    r"dėl informacijos|informacija tel|\bmob\b|\bmob\.",
+    re.IGNORECASE,
+)
+# A line that is a contact label ("El.p.: ...", "Mob.: ...", "tel. Nr. ...") or a web link, or
+# a "call me" sentence ("Kreipkitės", "Skambinkite", "Susisiekite"; not "susisiekimas", the
+# transport links a description lists).
+CONTACT_LINE = re.compile(
+    r"^\W*(?:el\.?\s*(?:p\b|pašt)|e-?mail|mob\b|tel\b|telefonas|telefono\s+nr|kontakt\w*"
+    r"|www\.|https?://)"
+    r"|kreipkit|kreiptis|skambin|teirau|susisiek(?:ite|kite|ti)\b",
+    re.IGNORECASE,
+)
+# A rule drawn with underscores or dashes between the ad and its signature.
+SEPARATOR_LINE = re.compile(r"^[_\-=*~\s]{5,}$")
+# "Nekilnojamojo turto ekspertė", "Pardavimų vadybininkė", "Sertifikuota brokerė nr. 0000000":
+# the job title or licence that sits under a name. "Agentūrinis mokestis" is a fact, not a role.
+ROLE_LINE = re.compile(
+    r"ekspert|broker|konsultant|vadybinink|savininkė|savininkas|agent(?!ūr)|direktor|licencij",
+    re.IGNORECASE,
+)
+# A role line longer than this is a sentence about the property, not a job title.
+ROLE_LINE_MAX_CHARS = 60
+# A line about who sells or lets ("Namą parduoda pats savininkas", "Savininkas parduoda be
+# tarpininkų", "Butą parduoda savininkai") is a fact about the offer (no broker, no commission),
+# never a job title. No signature on the saved pages has a selling or letting verb: "Įmonės
+# savininkė", "Pardavimų vadybininkė", "Sertifikuota brokerė nr. ...", "NT agentams – kviečiame
+# bendradarbiauti!". "parduo" is the verb (parduoda, parduodu, parduos), not "pardavimų", the
+# sales department; "nuomoj" is the verb (nuomoja, išnuomojamas), not "nuomos".
+WHO_SELLS = re.compile(r"parduo|nuomoj|be\s+tarpinink|\bpats\b|\bpati\b", re.IGNORECASE)
+# Two or three capitalised words, nothing else: what an agent's name looks like on its own line.
+NAME_LINE = re.compile(r"^[A-ZĄČĘĖĮŠŲŪŽ][a-ząčęėįšųūž]+(?:\s+[A-ZĄČĘĖĮŠŲŪŽ][a-ząčęėįšųūž-]+){1,2}$")
+# A web address inside a line that is otherwise kept ("... puslapyje www.agency.lt."), and the
+# placeholder Cloudflare leaves where it hid an e-mail ("[email protected]").
+WEB_ADDRESS = re.compile(
+    r"(?:https?://|www\.)\S+"
+    r"|\b[\w-]+(?:\.[\w-]+)*\.(?:lt|com|eu|net|org|info)\b(?:/\S*)?"
+    r"|\[email(?:\s|&#160;)*protected\]",
+    re.IGNORECASE,
+)
+# What the scrub leaves of a contact line (stored texts only). The number came after its cue,
+# so the line now ends in the cue ("Daugiau informacijos telefonu", "arba el. paštu:"), or
+# only the separators between two numbers are left ("/" of "Tel.: +370 ... / +370 ...").
+SCRUBBED_CONTACT_END = re.compile(
+    r"(?:\btel|telefon\w*|\bmob|\bel\.?\s*p(?:aštu|aštas|\.)?|e-?mail\w*)[\s.:;,/–-]*$",
+    re.IGNORECASE,
+)
+SCRUBBED_CONTACT_REST = re.compile(r"[\s/,;:|+–-]+")
+
+
+def is_contact_line(line: str) -> bool:
+    """A contact request with a phone number or e-mail on the same line."""
+    return bool(CONTACT_CUE.search(line)) and bool(PHONE_RE.search(line) or EMAIL_RE.search(line))
+
+
+def without_contact_lines(lines: Iterable[str]) -> list[str]:
+    return [line for line in lines if not is_contact_line(line)]
+
+
+def _is_scrubbed_contact(line: str) -> bool:
+    return bool(SCRUBBED_CONTACT_END.search(line) or SCRUBBED_CONTACT_REST.fullmatch(line))
+
+
+def _verdicts(
+    lines: Sequence[str], *, scrubbed: bool = False
+) -> tuple[list[str | None], list[int]]:
+    """What the filter makes of each line: its kept text ("" for a blank line), or None when
+    the whole line is cut; and the indexes of the lines kept, in order (a blank line only when
+    it follows a kept line with text: one blank line between paragraphs).
+
+    `scrubbed`: the lines come from a stored text, so a contact line may have lost its number
+    to the scrub (SCRUBBED_CONTACT_END); such a line is cut like any contact line."""
+    texts: list[str | None] = []
+    kept: list[int] = []
+    for raw in lines:
+        index = len(texts)
+        line = raw.strip()
+        if not line:
+            texts.append("")
+            if kept and texts[kept[-1]]:
+                kept.append(index)
+            continue
+        if (
+            CONTACT_LINE.search(line)
+            or SEPARATOR_LINE.match(line)
+            or is_contact_line(line)
+            or (scrubbed and _is_scrubbed_contact(line))
+        ):
+            texts.append(None)
+            continue
+        if (
+            ROLE_LINE.search(line)
+            and len(line) < ROLE_LINE_MAX_CHARS
+            and not WHO_SELLS.search(line)
+        ):
+            # the line above a job title is the person's name
+            if kept and NAME_LINE.match(texts[kept[-1]] or ""):
+                texts[kept.pop()] = None
+            texts.append(None)
+            continue
+        line = EMAIL_RE.sub("", PHONE_RE.sub("", line)).strip()
+        without_web = WEB_ADDRESS.sub("", line)
+        if without_web != line:
+            line = re.sub(r"\s{2,}", " ", without_web).strip()
+        texts.append(line or None)
+        if line:
+            kept.append(index)
+    return texts, kept
+
+
+def clean_lines(lines: list[str]) -> str:
+    """Join description lines, dropping contact lines, an agent's name and job title, and any
+    phone number, email or web address left inside a line that is otherwise kept.
+
+    A line is never dropped only because it has a number in it: a phone number goes whole
+    with its line only when the line also reads as a contact request (`is_contact_line`)."""
+    texts, kept = _verdicts(lines)
+    joined = [texts[i] or "" for i in kept]
+    while joined and not joined[-1]:
+        joined.pop()
+    return "\n".join(joined)
+
+
+# --- Stored texts -----------------------------------------------------------------------------
+
+_WORD = re.compile(r"\S+")
+_TRAILING_MARKS = re.compile(r"[,.;:!?]+$")
+_SENTENCE_END = re.compile(r"[.!?]")
+
+
+@dataclass(frozen=True)
+class _Token:
+    """A word of a text (its trailing punctuation a token of its own), where it stands, and
+    what it is compared by: Unicode NFKC, case folded."""
+
+    start: int
+    end: int
+    key: str
+    line: int
+
+
+@dataclass(frozen=True)
+class _Piece:
+    """Tokens of a stored text the filter would cut, together: a whole line (or sentence),
+    or the web address inside a line that is kept."""
+
+    tokens: tuple[_Token, ...]
+
+    def needle(self) -> str:
+        return _joined(t.key for t in self.tokens)
+
+
+def _joined(keys: Iterable[str]) -> str:
+    """Keys between separators, so a substring test matches whole tokens only."""
+    return "\x00" + "\x00".join(keys) + "\x00"
+
+
+def _tokens(text: str) -> list[_Token]:
+    tokens: list[_Token] = []
+    offset = 0
+    for number, line in enumerate(text.split("\n")):
+        for match in _WORD.finditer(line):
+            start, end = offset + match.start(), offset + match.end()
+            marks = _TRAILING_MARKS.search(match.group())
+            cut = end - len(marks.group()) if marks and marks.start() > 0 else end
+            for a, b in ((start, cut), (cut, end)):
+                if a < b:
+                    key = unicodedata.normalize("NFKC", text[a:b]).casefold()
+                    tokens.append(_Token(a, b, key, number))
+        offset += len(line) + 1
+    return tokens
+
+
+def _units(text: str, tokens: list[_Token]) -> list[list[_Token]]:
+    """What the filter judges one at a time: the lines of the text; for a text with no line
+    breaks (a spider joined its lines with spaces), its sentences and the separator rules
+    between them, which stand in for the lines it had."""
+    if "\n" not in text.strip():
+        units: list[list[_Token]] = [[]]
+        for index, token in enumerate(tokens):
+            word = text[token.start : token.end]
+            if SEPARATOR_LINE.match(word):
+                units.extend([[token], []])
+                continue
+            units[-1].append(token)
+            following = tokens[index + 1] if index + 1 < len(tokens) else None
+            if (
+                following is not None
+                and _SENTENCE_END.search(word)
+                and not word[0].isalnum()
+                and text[following.start].isupper()
+            ):
+                units.append([])
+        return [unit for unit in units if unit]
+    by_line: dict[int, list[_Token]] = {}
+    for token in tokens:
+        by_line.setdefault(token.line, []).append(token)
+    return [by_line.get(number, []) for number in range(text.count("\n") + 1)]
+
+
+def _inline_pieces(text: str, unit: list[_Token]) -> list[_Piece]:
+    """The runs of tokens of a kept line that are a web address, phone number or e-mail."""
+    start, end = unit[0].start, unit[-1].end
+    piece = text[start:end]
+    covered: set[int] = set()
+    for pattern in (WEB_ADDRESS, PHONE_RE, EMAIL_RE):
+        for match in pattern.finditer(piece):
+            covered.update(range(start + match.start(), start + match.end()))
+    pieces: list[_Piece] = []
+    run: list[_Token] = []
+    for token in unit:
+        chars = range(token.start, token.end)
+        alnum = [i for i in chars if text[i].isalnum()]
+        inside = all(i in covered for i in (alnum or chars))
+        if inside:
+            run.append(token)
+            continue
+        if run:
+            pieces.append(_Piece(tuple(run)))
+            run = []
+    if run:
+        pieces.append(_Piece(tuple(run)))
+    return pieces
+
+
+def _cut_pieces(text: str) -> list[_Piece]:
+    """Everything in a stored text that the filter cuts, as pieces."""
+    tokens = _tokens(text)
+    units = _units(text, tokens)
+    lines = [text[unit[0].start : unit[-1].end] if unit else "" for unit in units]
+    verdicts, _ = _verdicts(lines, scrubbed=True)
+    pieces: list[_Piece] = []
+    for unit, verdict in zip(units, verdicts, strict=True):
+        if not unit:
+            continue
+        if verdict is None:
+            pieces.append(_Piece(tuple(unit)))
+        else:
+            pieces.extend(_inline_pieces(text, unit))
+    return pieces
+
+
+def _without(text: str, pieces: Sequence[_Piece]) -> str:
+    """`text` with the pieces taken out. A line that loses every word goes; a line that loses
+    some has its gaps closed; every other line is kept byte for byte."""
+    gone = {token for piece in pieces for token in piece.tokens}
+    by_line: dict[int, list[_Token]] = {}
+    for token in _tokens(text):
+        by_line.setdefault(token.line, []).append(token)
+    result: list[str] = []
+    dropped_line = False
+    offset = 0
+    for number, line in enumerate(text.split("\n")):
+        on_line = by_line.get(number, [])
+        removed = [t for t in on_line if t in gone]
+        if not removed:
+            result.append(line)
+        elif len(removed) == len(on_line):
+            dropped_line = True
+        else:
+            kept = line
+            for token in sorted(removed, key=lambda t: -t.start):
+                kept = kept[: token.start - offset] + kept[token.end - offset :]
+            result.append(re.sub(r"[ \t]{2,}", " ", kept).strip())
+        offset += len(line) + 1
+    joined = "\n".join(result)
+    if dropped_line:
+        joined = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", joined)
+    return joined.strip()
+
+
+def strip_signature(text: str) -> str:
+    """A stored text with everything the filter cuts taken out (`scrub_descriptions`).
+    A text with nothing to cut comes back unchanged."""
+    pieces = _cut_pieces(text or "")
+    return _without(text, pieces) if pieces else (text or "")
+
+
+def without_cut_signature(stored: str, incoming: str) -> str:
+    """`stored` without the pieces the filter cuts from it that `incoming` no longer has.
+
+    A stored text with nothing the filter cuts comes back unchanged, so a text stored after
+    the filter (every later sighting) compares exactly as before. When the result and
+    `incoming` agree, the two texts differ only by the filter: the parser changed, the seller
+    did not. When they do not agree, the result is what to show as the old text, with the
+    signature already out of it."""
+    pieces = _cut_pieces(stored or "")
+    if not pieces:
+        return stored or ""
+    haystack = _joined(t.key for t in _tokens(incoming or ""))
+    gone = [piece for piece in pieces if piece.needle() not in haystack]
+    return _without(stored, gone) if gone else stored

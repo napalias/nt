@@ -60,5 +60,21 @@ class CoordinateTests(unittest.TestCase):
         self.assertEqual(self.spider._extract_coordinates(_page("<p>nieko</p>")), ("", ""))
 
 
+class DescriptionTests(unittest.TestCase):
+    """No aruodas page is saved (the source is paused): pages made here, in the shape the
+    spider reads (`#collapsedText` text nodes, one per line)."""
+
+    def test_the_brokers_signature_is_cut_and_the_facts_stay(self) -> None:
+        page = _page(
+            '<div id="collapsedText">Parduodamas namas su 12 a sklypu.<br>'
+            "Šildymas dujinis.<br>Sertifikuota brokerė nr. 0000000<br>"
+            "Dėl apžiūros skambinkite +370 600 00000<br>www.example.invalid</div>"
+        )
+        self.assertEqual(
+            AruodasSpider()._extract_description(page),
+            "Parduodamas namas su 12 a sklypu. Šildymas dujinis.",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

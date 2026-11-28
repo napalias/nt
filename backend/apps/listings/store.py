@@ -18,7 +18,9 @@ Rules:
   year, photo count) match the stored row, so an unchanged sighting never leaves one stale.
 - Every rewrite of a held ad records one ListingChange per changed CHANGE_LOG_FIELDS column, in
   the same transaction, linked to the run (see _changes for the comparison and the format).
-  The first save records nothing, and neither does a change of formatting only.
+  The first save records nothing, and neither does a change of formatting only, nor a
+  description that lost only the broker's signature the scrapers' filter now cuts (the
+  parser's change). Neither drops the AI-cleaned text.
 - An ad the portal marks sold is never a for-sale sighting (switch_off_sold): a held, active
   row is switched off, reason "stale" ("Nebegalioja"), and nothing else on it changes; an ad
   not held creates nothing. Offered for sale again later, its next sighting through
@@ -53,6 +55,7 @@ from apps.listings.normalize import (
     reserved_from_raw,
     utilities_from_raw,
 )
+from apps.listings.signature import without_cut_signature
 
 logger = logging.getLogger(__name__)
 
@@ -211,12 +214,14 @@ def _window(text: str, begin: int, end: int, context: int, cap: int) -> str:
 
 def _text_excerpts(old: object, new: object) -> tuple[str, str]:
     """The part of a long text that changed, old and new, with a little unchanged text around
-    it: the common start and end are cut (compared without case), the rest is kept with
+    it: the common start and end are cut (compared without case, and without a space before
+    punctuation, which _comparable does not count either), the rest is kept with
     LISTING_CHANGE_TEXT_CONTEXT characters on each side, each side at most
     LISTING_CHANGE_TEXT_MAX characters. "…" marks what was left out."""
     cap = max(int(settings.LISTING_CHANGE_TEXT_MAX), 10)
     context = max(int(settings.LISTING_CHANGE_TEXT_CONTEXT), 0)
-    a, b = _collapse(old), _collapse(new)
+    a = _SPACE_BEFORE_MARK.sub(r"\1", _collapse(old))
+    b = _SPACE_BEFORE_MARK.sub(r"\1", _collapse(new))
     shortest = min(len(a), len(b))
     start = 0
     while start < shortest and a[start].casefold() == b[start].casefold():
@@ -325,8 +330,15 @@ def _changes(row: Listing, new: Mapping[str, Any]) -> list[tuple[str, str, str]]
     count; utilities as a set. Values are short readable text: "120,5 m²", "12,01 a", "4",
     "1998", photo counts "5" and "8", "taip"/"ne" for reserved, the Lithuanian label of a land
     purpose or property type, utility labels joined by ", ", "" for nothing. A long text is
-    cut to LISTING_CHANGE_TEXT_MAX; a description keeps the part around what changed."""
+    cut to LISTING_CHANGE_TEXT_MAX; a description keeps the part around what changed.
+
+    The stored description is compared without the signature lines the scrapers' filter now
+    cuts and the sighting no longer has (signature.without_cut_signature): that difference is
+    the parser's, not the seller's, so it is no change, and next to a real edit the row shows
+    the edit only."""
     old = _old_values(row)
+    if "description" in new:
+        old["description"] = without_cut_signature(old["description"], new["description"])
     found: list[tuple[str, str, str]] = []
     for name, (compared, shown) in CHANGE_LOG_FIELDS.items():
         if name not in new or name not in old:
@@ -442,13 +454,20 @@ def save_scraped(fields: Mapping[str, Any], *, run_id: int | None) -> tuple[List
                 setattr(row, name, value)
             return row, "unchanged"
 
+        # What the change log records, read before the row takes the new values.
+        logged = _changes(row, sighted) if row is not None else []
         # `description` is what readers see. Keep the AI-cleaned text across re-scrapes as
-        # long as the portal's text is unchanged; otherwise show the new raw text and drop
-        # the stale clean version.
+        # long as the portal's text is unchanged, or changed in a way the change log does not
+        # count as the seller's (formatting, a signature the scrapers' filter now cuts: see
+        # _changes); otherwise show the new raw text and drop the stale clean version.
+        description_logged = any(name == "description" for name, _, _ in logged)
         clean_is_current = (
             row is not None
             and bool(row.description_clean)
-            and row.description_raw == raw_description
+            and (
+                row.description_raw == raw_description
+                or ("description_raw" in fields and not description_logged)
+            )
         )
         text = {"description_raw": raw_description}
         if not clean_is_current:
@@ -463,7 +482,6 @@ def save_scraped(fields: Mapping[str, Any], *, run_id: int | None) -> tuple[List
             return listing, "created"
 
         old_price = _decimal(row.price)
-        logged = _changes(row, sighted)  # before the row takes the new values
         changes = {**data, **text, **sighting}
         if old_price != data["price"]:
             changes["previous_price"] = old_price

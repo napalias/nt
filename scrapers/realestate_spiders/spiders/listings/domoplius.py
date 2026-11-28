@@ -6,7 +6,8 @@ domoplius is an Inertia app. The server HTML carries the page's data as JSON in
 - index page: `props.properties` (20 cards: url, saleType, price, ...), `props.pagination`.
 - listing page: `props.property` with the description, price, overview (area, plot, rooms,
   year), location (city, street, coordinates), details and images. It also carries a
-  `contact` block; this spider never reads it, so contact data cannot reach an item.
+  `contact` block; this spider never reads it, and `text.clean_lines` cuts the "call me" lines
+  an agency writes into the description, so contact data cannot reach an item.
 
 Reserved: `props.property.isReserved` (false on every saved page, 2026-11-15 and 2026-11-21) is
 passed on as the mark "reserved" in `_status_marks`. How domoplius marks a sold ad was not seen
@@ -42,6 +43,7 @@ from realestate_spiders.lt_address import STREET_SUFFIXES
 from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
 from realestate_spiders.spiders.listings.fields import plot_ares
+from realestate_spiders.spiders.listings.text import clean_lines
 
 BUILDING_TYPE_MAP = {
     "mūrinis": "brick",
@@ -138,7 +140,7 @@ class DomopliusSpider(ListingSpider):
             source=self.name,
             source_id=str(prop.get("id") or ""),
             title=prop.get("title") or "",
-            description=(prop.get("description") or "").strip(),
+            description=self._description(prop),
             price=price.get("total"),
             property_type=self.target,
             listing_type="sale",
@@ -197,7 +199,7 @@ class DomopliusSpider(ListingSpider):
             source=self.name,
             source_id=str(prop.get("id") or ""),
             title=prop.get("title") or "",
-            description=(prop.get("description") or "").strip(),
+            description=self._description(prop),
             price=price.get("total"),
             property_type=plots.PROPERTY_TYPE,
             listing_type="sale",
@@ -220,6 +222,16 @@ class DomopliusSpider(ListingSpider):
             match = re.search(r"-(\d+)\.html", response.url)
             item["source_id"] = match.group(1) if match else ""
         yield item
+
+    @staticmethod
+    def _description(prop: dict) -> str:
+        """The seller's text without the agency's "call me" lines (CLAUDE.md rule 6).
+
+        When nothing is cut the text is kept exactly as the portal sent it, so a stored ad's
+        content hash (and its AI-cleaned text) does not change over whitespace alone."""
+        text = (prop.get("description") or "").strip()
+        kept = clean_lines(text.split("\n"))
+        return text if kept.split() == text.split() else kept
 
     @staticmethod
     def _plot_features(details: dict) -> list[str]:
