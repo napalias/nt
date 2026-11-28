@@ -93,17 +93,46 @@ def alert_filters() -> list[SavedSearch]:
     return list(SavedSearch.objects.filter(is_active=True, instant_alert=True).order_by("pk"))
 
 
+def _window() -> timedelta:
+    return timedelta(hours=settings.INSTANT_ALERT_WINDOW_HOURS)
+
+
 def _select(search: SavedSearch, now: datetime) -> list[Pick]:
     """The properties to announce for `search` now, best keyword score first, newest first
     among equals. Not capped: the caller applies `INSTANT_ALERT_MAX_ADS`."""
-    since = now - timedelta(hours=settings.INSTANT_ALERT_WINDOW_HOURS)
+    return _unannounced(search, start=now - _window())
+
+
+def missed(search: SavedSearch, since: datetime, now: datetime) -> list[Pick]:
+    """The properties `search` should have announced that left the alert window between
+    `since` and `now` unannounced: they were never sent at once (every send failed, or the app
+    was not running) and never will be. Derived from the rows alone; nothing is written.
+
+    Two calls whose `since` is the other's `now` count each property at most once. Only ads
+    first seen once the filter had its present form are judged (its `updated_at`, minus the
+    window, which the first pass after an edit covers), so switching an alert on or changing
+    the filter never counts the backlog as missed."""
+    start = max(since, search.updated_at) - _window()
+    end = now - _window()
+    if start >= end:
+        return []
+    return _unannounced(search, start=start, end=end)
+
+
+def _unannounced(
+    search: SavedSearch, *, start: datetime, end: datetime | None = None
+) -> list[Pick]:
+    """The properties that meet `search` (and its score threshold), whose property was first
+    seen in [start, end), and that no InstantAlert row for `search` covers."""
     # The property's first sighting, the list's rule: a re-post of an old property is not new.
-    qs = not_dismissed(
+    qs = (
         Listing.objects.filter(is_active=True, exclusion__isnull=True)
         .annotate(property_first_seen_at=property_first_seen())
-        .filter(property_first_seen_at__gte=since)
+        .filter(property_first_seen_at__gte=start)
     )
-    qs = apply_saved_search(qs, search)
+    if end is not None:
+        qs = qs.filter(property_first_seen_at__lt=end)
+    qs = apply_saved_search(not_dismissed(qs), search)
     if search.alert_min_score is not None:
         qs = qs.filter(keyword_score__gte=search.alert_min_score)
     listings = list(one_per_property(qs).order_by("-keyword_score", "-pk"))

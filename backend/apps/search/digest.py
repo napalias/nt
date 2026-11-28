@@ -22,6 +22,12 @@ looks back `DIGEST_FIRST_RUN_HOURS`):
 - On top, a "Priminimai" section (apps/search/reminders.py): reminders that are due and
   viewings today and tomorrow. It is not "sent once": it reads the marks as they are, and a
   digest that has only reminders is still sent.
+- Above it, "Skubūs pranešimai" when an instant alert never went out: per filter with the
+  alert on, how many properties left the alert window since the last digest with no
+  `InstantAlert` row (`alerts.missed`: every send failed, or the app was not running). Nothing
+  else records a failed alert, so this is how the owner finds out; it is derived from the
+  rows, needs no table, and the windows of consecutive digests tile, so each is said once. A
+  digest with only this section is still sent.
 
 Never twice: a `DigestItem` is written for each ad of a digest that a channel really delivered,
 in the same step as that digest's `DigestLog` row. A new ad is sent once per channel (any
@@ -121,6 +127,9 @@ class ChannelDigest:
     drop_total: int
     more: int  # ads cut by the cap
     reminders: list[reminders_module.Reminder] = field(default_factory=list)
+    # Per filter with the instant alert on, how many properties it never announced at once
+    # (`alerts.missed`): only filters with at least one.
+    missed_alerts: list[tuple[SavedSearch, int]] = field(default_factory=list)
     # True when today's digest on this channel already arrived in part: this one carries the
     # rest, without the reminders the first part had (see `send_digest`).
     continues: bool = False
@@ -131,9 +140,14 @@ class ChannelDigest:
     entry_ends: list[int] = field(default_factory=list)
 
     @property
+    def missed_total(self) -> int:
+        return sum(count for _, count in self.missed_alerts)
+
+    @property
     def is_empty(self) -> bool:
-        """Nothing to say: no ad and no reminder. A digest of reminders alone is sent."""
-        return not self.entries and not self.reminders
+        """Nothing to say: no ad, no reminder, no missed alert. A digest of reminders alone,
+        or of missed alerts alone, is sent."""
+        return not self.entries and not self.reminders and not self.missed_alerts
 
     def arrived(self, delivered: int) -> list[Entry]:
         """The entries that arrived whole when the first `delivered` characters of `text`
@@ -158,8 +172,8 @@ def _plural(n: int, one: str, few: str, many: str) -> str:
     return many
 
 
-def summary_line(new: int, drops: int, reminders: int = 0) -> str:
-    """ "3 nauji, 1 atpigęs, 2 priminimai"."""
+def summary_line(new: int, drops: int, reminders: int = 0, missed: int = 0) -> str:
+    """ "3 nauji, 1 atpigęs, 2 priminimai, 1 nepraneštas iškart"."""
     parts = []
     if new:
         parts.append(f"{new} {_plural(new, 'naujas', 'nauji', 'naujų')}")
@@ -167,7 +181,31 @@ def summary_line(new: int, drops: int, reminders: int = 0) -> str:
         parts.append(f"{drops} {_plural(drops, 'atpigęs', 'atpigę', 'atpigusių')}")
     if reminders:
         parts.append(f"{reminders} {_plural(reminders, 'priminimas', 'priminimai', 'priminimų')}")
+    if missed:
+        word = _plural(missed, "nepraneštas", "nepranešti", "nepranešta")
+        parts.append(f"{missed} {word} iškart")
     return ", ".join(parts)
+
+
+def missed_alert_lines(missed: list[tuple[SavedSearch, int]]) -> list[str]:
+    """The plain-text section on alerts that never went out: a heading, one `• line` per
+    filter with a link to its ads, and what may have caused it. Empty when nothing was."""
+    if not missed:
+        return []
+    base = settings.APP_BASE_URL.rstrip("/")
+    out = ["SKUBŪS PRANEŠIMAI"]
+    for search, count in missed:
+        ads = _plural(count, "skelbimas", "skelbimai", "skelbimų")
+        verb = _plural(count, "nebuvo praneštas", "nebuvo pranešti", "nebuvo pranešta")
+        out.append(
+            f"• „{search.name}“: {count} {ads} {verb} iškart. "
+            f"Sąraše: {base}/listings?saved={search.pk}"
+        )
+    out.append(
+        "Galimos priežastys: nepavyko išsiųsti pranešimo (žr. nustatymus) arba programa tuo "
+        "metu neveikė."
+    )
+    return out
 
 
 def _number(value: Decimal) -> str:
@@ -261,7 +299,9 @@ def item_ends(lines: list[str], last_lines: list[int], total: int) -> list[int]:
 
 def render(digest: ChannelDigest, now: datetime) -> None:
     """Fill in subject, text, html and entry_ends of `digest` from its entries."""
-    summary = summary_line(digest.new_total, digest.drop_total, len(digest.reminders))
+    summary = summary_line(
+        digest.new_total, digest.drop_total, len(digest.reminders), digest.missed_total
+    )
     day = f"{timezone.localtime(now):%Y-%m-%d}"
     if digest.continues:
         day += " (tęsinys)"
@@ -269,8 +309,12 @@ def render(digest: ChannelDigest, now: datetime) -> None:
 
     text_lines = [summary, ""]
     html_blocks = [f"<h2>{html_lib.escape(summary)}</h2>"]
-    if digest.reminders:
-        section = reminders_module.section_lines(digest.reminders, now)
+    for section in (
+        missed_alert_lines(digest.missed_alerts),
+        reminders_module.section_lines(digest.reminders, now),
+    ):
+        if not section:
+            continue
         text_lines += section + [""]
         heading, *rest = section
         html_blocks.append(
@@ -468,11 +512,14 @@ def build_digest(now: datetime | None = None, channels: Iterable[str] | None = N
         drop_total = len(entries) - new_total
         cap = max(int(settings.DIGEST_MAX_ADS), 1)
         # Today's digest already arrived in part: this one is its rest. The reminders were at
-        # the top of what arrived, and the day's digest still lists at most the cap.
-        arrived_today = _arrived_in_part_today(name, since, now)
-        continues = arrived_today is not None
-        if continues:
-            cap = max(cap - arrived_today, 0)
+        # the top of what arrived, and the day's digest still lists at most the cap. The
+        # missed alerts up to that attempt were at the top too; count only those after it.
+        in_part = _arrived_in_part_today(name, since, now)
+        continues = in_part is not None
+        alerts_since = since
+        if in_part is not None:
+            arrived_count, alerts_since = in_part
+            cap = max(cap - arrived_count, 0)
         shown = entries[:cap]
         digest = ChannelDigest(
             channel=name,
@@ -482,6 +529,7 @@ def build_digest(now: datetime | None = None, channels: Iterable[str] | None = N
             drop_total=drop_total,
             more=len(entries) - len(shown),
             reminders=[] if continues else list(due_reminders),
+            missed_alerts=_missed_alerts(alerts_since, now),
             continues=continues,
         )
         if not digest.is_empty:
@@ -509,13 +557,31 @@ def _partial_logs_today(channel: str, since: datetime, now: datetime) -> QuerySe
     )
 
 
-def _arrived_in_part_today(channel: str, since: datetime, now: datetime) -> int | None:
+def _arrived_in_part_today(
+    channel: str, since: datetime, now: datetime
+) -> tuple[int, datetime] | None:
     """None when today's digest on `channel` has not arrived in part; else how many of its
-    ads did arrive (they are recorded, so they are not selected again)."""
-    partial = _partial_logs_today(channel, since, now)
-    if not partial.exists():
+    ads did arrive (they are recorded, so they are not selected again) and when the latest
+    such attempt was made."""
+    latest = _partial_logs_today(channel, since, now).order_by("-created_at").first()
+    if latest is None:
         return None
-    return DigestItem.objects.filter(digest__in=partial).count()
+    arrived = DigestItem.objects.filter(digest__in=_partial_logs_today(channel, since, now))
+    return arrived.count(), latest.created_at
+
+
+def _missed_alerts(since: datetime, now: datetime) -> list[tuple[SavedSearch, int]]:
+    """Per filter with the instant alert on, how many properties left its alert window
+    between `since` and `now` without being announced (`alerts.missed`)."""
+    # Imported here: apps.search.alerts imports this module's wording helpers.
+    from apps.search import alerts
+
+    found = []
+    for search in alerts.alert_filters():
+        count = len(alerts.missed(search, since, now))
+        if count:
+            found.append((search, count))
+    return found
 
 
 def _done_today(channel: str, now: datetime) -> bool:

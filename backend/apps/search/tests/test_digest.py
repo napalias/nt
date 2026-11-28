@@ -24,7 +24,7 @@ from apps.listings.models import ExcludedListing, Listing
 from apps.personal.models import DislikedLocation, ListingMark, UserSettings
 from apps.search import digest
 from apps.search.digest import send_digest, summary_line
-from apps.search.models import DigestItem, DigestLog, SavedSearch
+from apps.search.models import DigestItem, DigestLog, InstantAlert, SavedSearch
 
 pytestmark = pytest.mark.django_db
 
@@ -962,3 +962,131 @@ def test_without_a_limit_distance_does_not_matter(email_only):
     send_digest(NOW)
 
     assert sent_ids() == {far.pk}
+
+
+# --- Instant alerts that never went out ---------------------------------------------------------
+
+
+def alert_filter(*, on_since: datetime = NOW - 3 * DAY, **fields) -> SavedSearch:
+    """A filter with "Pranešti iškart" on, last edited at `on_since`."""
+    fields.setdefault("name", "Skubūs")
+    search = SavedSearch.objects.create(instant_alert=True, **fields)
+    SavedSearch.objects.filter(pk=search.pk).update(updated_at=on_since)
+    search.refresh_from_db()
+    return search
+
+
+def alerted(listing: Listing, search: SavedSearch, via: list[str] | None = None) -> None:
+    InstantAlert.objects.create(
+        saved_search=search,
+        listing=listing,
+        sent_at=listing.first_seen_at,
+        channels=["email"] if via is None else via,
+    )
+
+
+def test_the_digest_says_how_many_alerts_never_went_out(email_only, mailoutbox):
+    """The alert window is 6 h. An ad that left it without an InstantAlert row was never
+    announced at once (the sends failed, or the app was not running): the digest says so."""
+    search = alert_filter()
+    ad(seen=NOW - 10 * HOUR)  # left the window unannounced: missed
+    ad(seen=NOW - 9 * HOUR)  # missed too
+    alerted(ad(seen=NOW - 8 * HOUR), search)  # announced
+    ad(seen=NOW - 2 * HOUR)  # still inside the window: may yet go out, not counted
+
+    result = send_digest(NOW)
+
+    assert result["status"] == "sent"
+    message = mailoutbox[0]
+    link = f"http://localhost:5173/listings?saved={search.pk}"
+    assert "SKUBŪS PRANEŠIMAI" in message.body
+    assert f"• „Skubūs“: 2 skelbimai nebuvo pranešti iškart. Sąraše: {link}" in message.body
+    assert "Galimos priežastys:" in message.body
+    assert "2 nepranešti iškart" in message.subject
+    assert f'href="{link}"' in message.alternatives[0][0]
+
+
+def test_the_missed_alerts_are_said_once(email_only, mailoutbox):
+    alert_filter()
+    ad(seen=NOW - 10 * HOUR)
+    send_digest(NOW)
+    ad(seen=NOW + 12 * HOUR)  # missed too, out of its window before tomorrow's digest
+
+    send_digest(NOW + DAY)
+
+    assert "SKUBŪS PRANEŠIMAI" in mailoutbox[0].body
+    assert "1 skelbimas nebuvo praneštas iškart" in mailoutbox[1].body  # the new one only
+
+
+def test_every_missed_alert_is_said_by_one_digest(email_only, mailoutbox):
+    """The windows of two digests tile: an ad that left the alert window between them is
+    counted by the second, even though it was first seen before the first."""
+    alert_filter()
+    ad(seen=NOW - 2 * HOUR)  # inside the window at the first digest: not counted yet
+
+    send_digest(NOW)
+    send_digest(NOW + DAY)
+
+    assert "SKUBŪS" not in mailoutbox[0].body
+    assert "1 skelbimas nebuvo praneštas iškart" in mailoutbox[1].body
+
+
+def test_ads_from_before_the_alert_was_switched_on_are_not_missed(email_only, mailoutbox):
+    alert_filter(on_since=NOW - HOUR)
+    ad(seen=NOW - 10 * HOUR)  # older than the window when the alert was switched on
+
+    send_digest(NOW)
+
+    assert "SKUBŪS" not in mailoutbox[0].body
+
+
+def test_an_ad_below_the_alert_score_is_not_missed(email_only, mailoutbox):
+    alert_filter(alert_min_score=3)
+    ad(seen=NOW - 10 * HOUR, keyword_score=1)
+
+    send_digest(NOW)
+
+    assert "SKUBŪS" not in mailoutbox[0].body
+
+
+def test_a_flood_counted_ad_and_a_cluster_member_are_not_missed(email_only, mailoutbox):
+    search = alert_filter()
+    alerted(ad(seen=NOW - 10 * HOUR), search, via=[])  # counted in a flood message
+    first = ad(seen=NOW - 9 * HOUR)
+    alerted(first, search)
+    second = ad(seen=NOW - 9 * HOUR)
+    cluster = baker.make(ListingCluster, canonical=second)
+    cluster.listings.add(first, second)
+
+    send_digest(NOW)
+
+    assert "SKUBŪS" not in mailoutbox[0].body
+
+
+def test_the_rest_of_a_partial_digest_does_not_repeat_the_missed_alerts(telegram_only):
+    many_ads(30)
+    alert_filter()
+    ad(seen=NOW - 10 * HOUR)  # missed: in the first part's head
+    telegram_only.answers = [Ok(), Ok(), Ok(500, {"ok": False})]
+    send_digest(NOW)
+    assert "SKUBŪS PRANEŠIMAI" in telegram_only.texts[0]
+    before = len(telegram_only.calls)
+
+    send_digest(NOW + HOUR)
+
+    retry_texts = telegram_only.texts[before:]
+    assert retry_texts and not any("SKUBŪS" in text for text in retry_texts)
+
+
+def test_missed_alerts_alone_make_a_digest(email_only, mailoutbox):
+    """The alert filter is not in the digest, so the missed ad is not listed; the owner still
+    hears that it was not announced."""
+    alert_filter(include_in_digest=False)
+    digest_filter(name="Kita", max_price=Decimal(1))  # matches nothing
+    ad(seen=NOW - 10 * HOUR, price=Decimal(90_000))
+
+    result = send_digest(NOW)
+
+    assert result["status"] == "sent"
+    assert result["channels"]["email"]["listed"] == 0
+    assert "1 skelbimas nebuvo praneštas iškart" in mailoutbox[0].body
