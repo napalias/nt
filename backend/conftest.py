@@ -91,3 +91,61 @@ def no_live_brave(settings):
     """Tests never call Brave Search: the containers' .env may carry a real key. A test of site
     discovery sets a fake key and mocks the HTTP session."""
     settings.BRAVE_SEARCH_API_KEY = ""
+
+
+# ---------------------------------------------------------------------------------------------
+# No silent skips. A test that skips never fails, so a skip nobody sees is a check that is gone
+# (scripts/wt.sh used to skip four checks in every normal run because a file or package was not
+# in the container). Every skip must be on this list, each with its reason; any other skip fails
+# the run at the end, with its reason printed. Fix the cause (mount the file in scripts/wt.sh,
+# move the test to the suite that has the package) rather than adding to the list: an entry is
+# for a skip that is right by design, a condition the owner sets on purpose.
+# ---------------------------------------------------------------------------------------------
+ALLOWED_SKIPS = {
+    "apps/classifier/tests/test_llm.py::TestSettings::test_defaults": (
+        "the owner overrides CLAUDE_EVAL_MODEL or CLAUDE_FAST_MODEL in the environment on "
+        "purpose, so the defaults are not what runs"
+    ),
+}
+
+_unlisted_skips: list[tuple[str, str]] = []
+
+
+def _skip_reason(report) -> str:
+    longrepr = report.longrepr
+    if isinstance(longrepr, tuple) and len(longrepr) == 3:
+        return str(longrepr[2]).removeprefix("Skipped: ")  # (file, line, "Skipped: reason")
+    return str(longrepr)
+
+
+def _note_skip(report) -> None:
+    # An expected failure (xfail) is reported as skipped too, but it is not a skip.
+    if report.skipped and not hasattr(report, "wasxfail") and report.nodeid not in ALLOWED_SKIPS:
+        _unlisted_skips.append((report.nodeid, _skip_reason(report)))
+
+
+def pytest_runtest_logreport(report):
+    _note_skip(report)
+
+
+def pytest_collectreport(report):
+    """A module that skips itself at import (pytest.importorskip at the top) lands here."""
+    _note_skip(report)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    if _unlisted_skips and exitstatus == 0:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+def pytest_terminal_summary(terminalreporter):
+    if not _unlisted_skips:
+        return
+    terminalreporter.section("unlisted skips (the run fails)", red=True, bold=True)
+    for nodeid, reason in _unlisted_skips:
+        terminalreporter.write_line(f"{nodeid}: {reason}", red=True)
+    terminalreporter.write_line(
+        "A skipped test never fails. Fix why it cannot run here, or, if the skip is right by "
+        "design, list it with its reason in ALLOWED_SKIPS (backend/conftest.py).",
+        red=True,
+    )
