@@ -3,9 +3,12 @@ switch and the session middleware. No browser is started: these test the decisio
 
 import asyncio
 import json
+import multiprocessing
+import os
 import random
 import socket
 import tempfile
+import time
 import unittest
 from datetime import date
 from pathlib import Path
@@ -16,6 +19,7 @@ import django_setup
 django_setup.setup()  # spider_closed records the session status through the ORM module
 
 from apps.listings.blocks import BlockKind, stat_key  # noqa: E402
+from apps.listings.sources import get_source  # noqa: E402
 from scrapy import Request, Spider  # noqa: E402
 from scrapy.exceptions import IgnoreRequest, NotConfigured  # noqa: E402
 from scrapy.http import HtmlResponse  # noqa: E402
@@ -103,11 +107,24 @@ class ProfileLockTest(TempDirTest):
         old.release()
         self.assertEqual(bs.ProfileLock.read(self.dir).token, new.token)
 
-    def test_unreadable_lock_file_is_stale(self) -> None:
+    def test_an_old_unreadable_lock_file_is_stale(self) -> None:
         self.dir.mkdir(parents=True)
-        (self.dir / bs.LOCK_FILE).write_text("{half")
+        path = self.dir / bs.LOCK_FILE
+        path.write_text("{half")
+        old = time.time() - bs.UNREADABLE_LOCK_GRACE_S - 1
+        os.utime(path, (old, old))
         with self.assertLogs("realestate_spiders.browser_session", "WARNING"):
             self.lock().acquire()
+
+    def test_a_lock_file_still_being_written_is_held(self) -> None:
+        # F15: a holder that has just created its lock file and not yet written it. Taking
+        # that for stale let a second process take the profile the first one was opening.
+        self.dir.mkdir(parents=True)
+        (self.dir / bs.LOCK_FILE).touch()
+        with self.assertRaises(bs.ProfileLocked) as ctx:
+            self.lock().acquire()
+        self.assertIn("pnpm session-release demo", str(ctx.exception))
+        self.assertEqual((self.dir / bs.LOCK_FILE).read_text(), "")  # left alone
 
     def test_context_manager(self) -> None:
         with self.lock():
@@ -117,6 +134,66 @@ class ProfileLockTest(TempDirTest):
     def test_hold_must_be_positive(self) -> None:
         with self.assertRaises(ValueError):
             bs.ProfileLock(self.dir, "demo", "scan", 0)
+
+
+def _contend(directory: str, start, done, results) -> None:
+    """One process of ProfileLockRaceTest: try the lock when every process does, report, keep
+    a won lock until every process has tried, then let it go."""
+    lock = bs.ProfileLock(Path(directory), "demo", f"pid {os.getpid()}", 600)
+    start.wait(timeout=30)
+    try:
+        lock.acquire()
+        results.put("won")
+    except bs.ProfileLocked:
+        results.put("lost")
+    except Exception as exc:  # anything else is a failure of the lock itself
+        results.put(f"error: {exc!r}")
+    done.wait(timeout=30)
+    lock.release()
+
+
+class ProfileLockRaceTest(unittest.TestCase):
+    """F15: several real processes reach for one profile at the same moment; exactly one may
+    hold it, also when they all find a stale lock to take over (the old unlink-and-create step
+    let two of them win)."""
+
+    PROCESSES = 6
+    ROUNDS = 15
+
+    def contend(self, directory: Path) -> list[str]:
+        context = multiprocessing.get_context("fork")
+        start = context.Barrier(self.PROCESSES)
+        done = context.Barrier(self.PROCESSES)
+        results = context.Queue()
+        workers = [
+            context.Process(target=_contend, args=(str(directory), start, done, results))
+            for _ in range(self.PROCESSES)
+        ]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=60)
+            self.assertEqual(worker.exitcode, 0)
+        return sorted(results.get(timeout=5) for _ in workers)
+
+    def run_rounds(self, prepare) -> None:
+        for round_ in range(self.ROUNDS):
+            with tempfile.TemporaryDirectory() as tmp, self.subTest(round=round_):
+                directory = Path(tmp) / "demo"
+                prepare(directory)
+                outcome = self.contend(directory)
+                self.assertEqual(outcome, ["lost"] * (self.PROCESSES - 1) + ["won"])
+                self.assertFalse((directory / bs.LOCK_FILE).exists())  # the winner let go
+
+    def test_one_holder_when_the_profile_is_free(self) -> None:
+        self.run_rounds(lambda directory: None)
+
+    def test_one_holder_when_all_find_a_stale_lock(self) -> None:
+        def stale(directory: Path) -> None:
+            expired = bs.ProfileLock(directory, "demo", "scan", 1, clock=lambda: 0.0)
+            expired.acquire()  # expired since 1970
+
+        self.run_rounds(stale)
 
 
 def pacing(**kw) -> bs.Pacing:
@@ -242,6 +319,21 @@ class OptInTest(unittest.TestCase):
         with self.assertRaises(NotConfigured):
             bs.BrowserSessionMiddleware.from_crawler(crawler_for(OtherSpider))
 
+    def test_a_scan_holds_the_profile_no_longer_than_its_time_limit(self) -> None:
+        # F15: run_spider kills a crawl at its source's timeout_s; a lock held past that
+        # belongs to a dead scan, so it expires then (3600 s for aruodas, not 7200).
+        class AruodasLike(bs.BrowserSessionSpider, Spider):
+            name = "aruodas"
+
+        crawler = crawler_for(AruodasLike, BROWSER_SESSION_SOURCES=["aruodas"])
+        mw = bs.BrowserSessionMiddleware.from_crawler(crawler)
+        self.assertEqual(get_source("aruodas").timeout_s, 3600)
+        self.assertEqual(mw.lock.hold_s, 3600)
+
+    def test_a_spider_outside_the_registry_keeps_the_hold_setting(self) -> None:
+        mw = bs.BrowserSessionMiddleware.from_crawler(crawler_for())
+        self.assertEqual(mw.lock.hold_s, 7200)
+
 
 class MiddlewareTest(TempDirTest):
     def setUp(self) -> None:
@@ -301,6 +393,19 @@ class MiddlewareTest(TempDirTest):
             self.send()
         self.assertIn("session-view", str(ctx.exception))
         self.assertEqual(self.stats.get_value("nt/session/profile_locked"), 1)
+
+    def test_a_lock_that_cannot_be_taken_at_all_means_no_request_reaches_the_site(self) -> None:
+        # The flock stayed busy, the directory is not writable: the scan does not go ahead
+        # without the lock (it used to, for any error other than "someone holds it").
+        with (
+            mock.patch.object(self.mw.lock, "acquire", side_effect=TimeoutError("busy")),
+            self.assertLogs("realestate_spiders.browser_session", "ERROR"),
+        ):
+            self.mw.spider_opened()
+        with self.assertRaises(IgnoreRequest) as ctx:
+            self.send()
+        self.assertIn("busy", str(ctx.exception))
+        self.assertIsNone(self.stats.get_value("nt/session/active"))
 
     def test_robots_txt_fetch_passes_untouched(self) -> None:
         self.mw.spider_opened()

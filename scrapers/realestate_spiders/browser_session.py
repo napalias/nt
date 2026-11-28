@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import fcntl
 import json
 import logging
 import os
@@ -41,7 +42,8 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -49,7 +51,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from apps.listings.blocks import BlockKind, stat_key
-from apps.listings.sources import MIN_DELAY_S
+from apps.listings.sources import MIN_DELAY_S, get_source
 from scrapy import Request, signals
 from scrapy.crawler import Crawler
 from scrapy.exceptions import IgnoreRequest, NotConfigured
@@ -68,6 +70,11 @@ MIDDLEWARE_ORDER = 950
 
 SESSION_CONTEXT = "session"  # the scrapy-playwright context name of the persistent profile
 LOCK_FILE = ".nt-profile.lock"
+# flock'ed while a ProfileLock reads, judges and writes LOCK_FILE (never holds any content).
+MUTEX_FILE = ".nt-profile.lock.mutex"
+MUTEX_WAIT_S = 10.0  # the most a process waits for that flock before giving up
+# How long an unparsable lock file counts as held after it was written: one being written.
+UNREADABLE_LOCK_GRACE_S = 60.0
 PAGES_FILE = ".nt-pages.json"
 STAT_PREFIX = "nt/session/"
 LOCAL_TZ = ZoneInfo("Europe/Vilnius")  # the owner's day, for the per-day page cap
@@ -88,6 +95,17 @@ def session_sources(settings: BaseSettings) -> tuple[str, ...]:
 
 def is_session_source(settings: BaseSettings, source: str) -> bool:
     return source in session_sources(settings)
+
+
+def scan_hold_s(settings: BaseSettings, source: str) -> float:
+    """How long a scan of `source` holds the profile lock: BROWSER_SESSION_SCAN_HOLD_S, but no
+    longer than the source's time limit (`timeout_s`), at which run_spider kills the crawl, so
+    a killed scan's lock is free as soon as the scan is certainly gone."""
+    hold_s = settings.getfloat("BROWSER_SESSION_SCAN_HOLD_S", 7200)
+    try:
+        return min(hold_s, get_source(source).timeout_s)
+    except ValueError:  # not a registry source (a test spider): the setting alone
+        return hold_s
 
 
 def profile_dir(root: str | Path, source: str) -> Path:
@@ -145,10 +163,20 @@ def pid_alive(pid: int) -> bool:
 class ProfileLock:
     """A lock file in the profile directory that the scan and the session browser respect.
 
-    Created atomically (O_EXCL). A lock is stale, and taken over, once its `expires_at` has
-    passed, or when it was taken on this same host by a process that no longer exists. The
-    two containers have different hostnames, so across them only the expiry counts: that is
-    why every holder states a maximum hold time.
+    A lock is stale, and taken over, once its `expires_at` has passed, or when it was taken on
+    this same host by a process that no longer exists. The two containers have different
+    hostnames, so across them only the expiry counts: that is why every holder states a
+    maximum hold time.
+
+    Two processes can never both hold it. Reading the lock, judging it and writing ours happen
+    under an exclusive `flock` on a second file (MUTEX_FILE; the kernel drops it when its
+    holder dies, so it cannot go stale), and the lock file is written whole under another name
+    and moved into place, so nobody sees it half written. Checking, then deleting a stale lock
+    and creating a new one without that, let every process that found the same stale lock
+    delete the one the first had just made and think it held the profile. A lock file that
+    cannot be parsed is held for UNREADABLE_LOCK_GRACE_S after it was last written (a writer
+    of an older version, which created the file empty first, may still be filling it), then
+    stale.
 
     Chromium's own SingletonLock would also refuse a second user, but only with a dialog or a
     crash and without saying who holds it; this one gives a clear message first.
@@ -183,15 +211,15 @@ class ProfileLock:
 
     @staticmethod
     def read(directory: Path) -> LockInfo | None:
-        """The current lock, or None. A lock file that cannot be parsed counts as absent
-        (stale): a half-written file can only come from a holder that died while writing."""
+        """The current lock, or None when there is none or it cannot be parsed (`acquire`
+        holds an unparsable one for UNREADABLE_LOCK_GRACE_S after it was written)."""
         try:
             data = json.loads((directory / LOCK_FILE).read_text(encoding="utf-8"))
             return LockInfo(**data)
         except FileNotFoundError:
             return None
         except (OSError, ValueError, TypeError):
-            logger.warning("Unreadable profile lock in %s; treating it as stale", directory)
+            logger.warning("Unreadable profile lock in %s", directory)
             return None
 
     def is_stale(self, info: LockInfo | None) -> bool:
@@ -200,6 +228,34 @@ class ProfileLock:
         if self.clock() >= info.expires_at:
             return True
         return info.host == self.host and not pid_alive(info.pid)
+
+    @contextmanager
+    def _mutex(self) -> Iterator[None]:
+        """Exclusive, between processes, for the few file operations of acquire and release.
+        Waits at most MUTEX_WAIT_S (the holder only reads and writes a small file)."""
+        fd = os.open(self.directory / MUTEX_FILE, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            deadline = time.monotonic() + MUTEX_WAIT_S
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(
+                            f"The profile lock of {self.source} stayed busy for {MUTEX_WAIT_S:g} s"
+                        ) from None
+                    time.sleep(0.01)
+            yield
+        finally:
+            os.close(fd)  # closing the descriptor drops the flock
+
+    def _written_at(self) -> float | None:
+        """When the lock file was last written, or None when there is none."""
+        try:
+            return self.path.stat().st_mtime
+        except FileNotFoundError:
+            return None
 
     def acquire(self) -> LockInfo:
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -212,38 +268,60 @@ class ProfileLock:
             acquired_at=now,
             expires_at=now + self.hold_s,
         )
-        for _ in range(2):  # a second try only after removing a stale lock
-            try:
-                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            except FileExistsError:
-                current = self.read(self.directory)
-                if current is not None and not self.is_stale(current):
-                    raise ProfileLocked(self.source, current) from None
+        with self._mutex():
+            current = self.read(self.directory)
+            written_at = self._written_at()
+            if current is not None and not self.is_stale(current):
+                raise ProfileLocked(self.source, current)
+            if current is None and written_at is not None:
+                if time.time() - written_at < UNREADABLE_LOCK_GRACE_S:
+                    raise ProfileLocked(self.source, self._being_written(written_at))
+            if written_at is not None:
                 logger.warning(
                     "Taking over a stale profile lock of %s: %s",
                     self.source,
                     current.describe() if current else "unreadable",
                 )
-                self.path.unlink(missing_ok=True)
-                continue
+            self._write(info)
+        self.held = True
+        return info
+
+    @staticmethod
+    def _being_written(written_at: float) -> LockInfo:
+        """What ProfileLocked reports for a lock file that is still being written."""
+        return LockInfo(
+            holder="unknown (its lock file is being written)",
+            host="?",
+            pid=0,
+            token="",
+            acquired_at=written_at,
+            expires_at=written_at + UNREADABLE_LOCK_GRACE_S,
+        )
+
+    def _write(self, info: LockInfo) -> None:
+        """The lock file, whole: written under a name of its own, then moved into place."""
+        partial = self.directory / f"{LOCK_FILE}.{self.token}.tmp"
+        try:
+            fd = os.open(partial, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 json.dump(asdict(info), handle)
-            self.held = True
-            return info
-        # Someone else took the lock between our unlink and our create.
-        current = self.read(self.directory)
-        if current is None:
-            raise RuntimeError(f"Could not take the profile lock of {self.source}")
-        raise ProfileLocked(self.source, current)
+            os.replace(partial, self.path)
+        finally:
+            partial.unlink(missing_ok=True)  # only left over when the write failed
 
     def release(self) -> None:
-        """Remove the lock if it is still ours (an expired one may have been taken over)."""
+        """Remove the lock if it is still ours (an expired one may have been taken over).
+        Never raises: a lock that cannot be removed now expires on its own."""
         if not self.held:
             return
         self.held = False
-        current = self.read(self.directory)
-        if current is not None and current.token == self.token:
-            self.path.unlink(missing_ok=True)
+        try:
+            with self._mutex():
+                current = self.read(self.directory)
+                if current is not None and current.token == self.token:
+                    self.path.unlink(missing_ok=True)
+        except OSError as exc:  # TimeoutError from _mutex included
+            logger.warning("Could not release the profile lock of %s: %s", self.source, exc)
 
     def __enter__(self) -> ProfileLock:
         self.acquire()
@@ -454,7 +532,7 @@ class BrowserSessionMiddleware:
             profile_dir(root, source),
             Pacing.from_settings(settings),
             headless=settings.getbool("BROWSER_SESSION_HEADLESS", True),
-            hold_s=settings.getfloat("BROWSER_SESSION_SCAN_HOLD_S", 7200),
+            hold_s=scan_hold_s(settings, source),
         )
         crawler.signals.connect(mw.spider_opened, signal=signals.spider_opened)
         crawler.signals.connect(mw.spider_closed, signal=signals.spider_closed)
@@ -467,6 +545,10 @@ class BrowserSessionMiddleware:
             self.refusal = str(exc)
             self.stats.set_value(stat("profile_locked"), 1)
             logger.warning("%s", exc)
+            return
+        except OSError as exc:  # unwritable directory, a flock that stayed busy: no scan
+            self.refusal = f"Could not take the browser profile lock of {self.source}: {exc}"
+            logger.error("%s", self.refusal)
             return
         self.stats.set_value(stat("active"), 1)
         logger.info("%s scans through its browser profile %s", self.source, self.directory)
