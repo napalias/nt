@@ -83,6 +83,20 @@ SCRUBBED_CONTACT_END = re.compile(
     re.IGNORECASE,
 )
 SCRUBBED_CONTACT_REST = re.compile(r"[\s/,;:|+–-]+")
+# A line that says who sells: it names the owner (or "pats", "be tarpininkų") and has a selling
+# or letting verb ("Parduoda savininkas, tel. ..."). Such a line keeps the fact and loses only
+# its contact, also when the contact rule would cut a line with a cue and a number. The agency
+# pitch on the saved pages ("PARDUODATE? Kreipkitės dėl nemokamos konsultacijos") names no
+# owner and is a call-me line: still cut whole.
+OWNER_WORD = re.compile(r"savinink|\bpats\b|\bpati\b|be\s+tarpinink", re.IGNORECASE)
+SELLING_VERB = re.compile(r"parduo|nuomoj", re.IGNORECASE)
+# What is left of the contact at the end of such a line once the number or e-mail is out: the
+# cue words that introduced it and the separators ("…, tel.", "… telefonu .", "…, el. p.").
+CONTACT_TAIL = re.compile(
+    r"(?:[\s,;:/–-]|\b(?:arba|tel|mob|telefon\w*|e-?mail\w*|nr|numeri\w*)\b\.?"
+    r"|\bel\.?\s*p(?:aštu|aštas)?\b\.?)+[.!]?$",
+    re.IGNORECASE,
+)
 
 
 def is_contact_line(line: str) -> bool:
@@ -98,6 +112,10 @@ def _is_scrubbed_contact(line: str) -> bool:
     return bool(SCRUBBED_CONTACT_END.search(line) or SCRUBBED_CONTACT_REST.fullmatch(line))
 
 
+def _says_who_sells(line: str) -> bool:
+    return bool(OWNER_WORD.search(line) and SELLING_VERB.search(line))
+
+
 def _verdicts(
     lines: Sequence[str], *, scrubbed: bool = False
 ) -> tuple[list[str | None], list[int]]:
@@ -106,7 +124,10 @@ def _verdicts(
     it follows a kept line with text: one blank line between paragraphs).
 
     `scrubbed`: the lines come from a stored text, so a contact line may have lost its number
-    to the scrub (SCRUBBED_CONTACT_END); such a line is cut like any contact line."""
+    to the scrub (SCRUBBED_CONTACT_END); such a line is cut like any contact line.
+
+    A line that says who sells (`_says_who_sells`) is never cut by the contact rules: it loses
+    its number, e-mail and CONTACT_TAIL and keeps the fact, in a page and a stored text alike."""
     texts: list[str | None] = []
     kept: list[int] = []
     for raw in lines:
@@ -117,11 +138,11 @@ def _verdicts(
             if kept and texts[kept[-1]]:
                 kept.append(index)
             continue
+        contact = is_contact_line(line) or (scrubbed and _is_scrubbed_contact(line))
         if (
             CONTACT_LINE.search(line)
             or SEPARATOR_LINE.match(line)
-            or is_contact_line(line)
-            or (scrubbed and _is_scrubbed_contact(line))
+            or (contact and not _says_who_sells(line))
         ):
             texts.append(None)
             continue
@@ -136,6 +157,8 @@ def _verdicts(
             texts.append(None)
             continue
         line = EMAIL_RE.sub("", PHONE_RE.sub("", line)).strip()
+        if _says_who_sells(line):
+            line = CONTACT_TAIL.sub("", line).strip()
         without_web = WEB_ADDRESS.sub("", line)
         if without_web != line:
             line = re.sub(r"\s{2,}", " ", without_web).strip()
@@ -179,12 +202,16 @@ class _Token:
 @dataclass(frozen=True)
 class _Piece:
     """Tokens of a stored text the filter would cut, together: a whole line (or sentence),
-    or the web address inside a line that is kept."""
+    or the web address inside a line that is kept. A piece inside a line is looked for in a
+    sighting with the word next to it (`before`, else `after`): a lone "," left of a contact is
+    in almost every text, after "savininkas" it is not."""
 
     tokens: tuple[_Token, ...]
+    before: tuple[_Token, ...] = ()
+    after: tuple[_Token, ...] = ()
 
     def needle(self) -> str:
-        return _joined(t.key for t in self.tokens)
+        return _joined(t.key for t in (*self.before, *self.tokens, *self.after))
 
 
 def _joined(keys: Iterable[str]) -> str:
@@ -236,27 +263,37 @@ def _units(text: str, tokens: list[_Token]) -> list[list[_Token]]:
 
 
 def _inline_pieces(text: str, unit: list[_Token]) -> list[_Piece]:
-    """The runs of tokens of a kept line that are a web address, phone number or e-mail."""
+    """The runs of tokens of a kept line that are a web address, phone number or e-mail, or,
+    on a line that says who sells, the contact's leftover at its end (CONTACT_TAIL)."""
     start, end = unit[0].start, unit[-1].end
     piece = text[start:end]
     covered: set[int] = set()
     for pattern in (WEB_ADDRESS, PHONE_RE, EMAIL_RE):
         for match in pattern.finditer(piece):
             covered.update(range(start + match.start(), start + match.end()))
-    pieces: list[_Piece] = []
-    run: list[_Token] = []
-    for token in unit:
+    if _says_who_sells(piece):
+        tail = CONTACT_TAIL.search(piece)
+        if tail:
+            covered.update(range(start + tail.start(), start + tail.end()))
+    runs: list[list[int]] = []
+    for index, token in enumerate(unit):
         chars = range(token.start, token.end)
         alnum = [i for i in chars if text[i].isalnum()]
-        inside = all(i in covered for i in (alnum or chars))
-        if inside:
-            run.append(token)
-            continue
-        if run:
-            pieces.append(_Piece(tuple(run)))
-            run = []
-    if run:
-        pieces.append(_Piece(tuple(run)))
+        if all(i in covered for i in (alnum or chars)):
+            if runs and runs[-1][-1] == index - 1:
+                runs[-1].append(index)
+            else:
+                runs.append([index])
+    pieces: list[_Piece] = []
+    for run in runs:
+        first, last = run[0], run[-1]
+        tokens = tuple(unit[first : last + 1])
+        if first > 0:
+            pieces.append(_Piece(tokens, before=(unit[first - 1],)))
+        elif last + 1 < len(unit):
+            pieces.append(_Piece(tokens, after=(unit[last + 1],)))
+        else:
+            pieces.append(_Piece(tokens))
     return pieces
 
 
