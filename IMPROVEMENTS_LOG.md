@@ -1521,6 +1521,17 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   replaced, is rewritten without a row. Cost: a seller who only deletes a short line in
   that week is not logged. The builder has it; the worker is held from 17:01 your time
   until it is loaded, and a timer starts the worker again by 18:20 whatever happens.
+- 14:28 **That rule merged (f0fa43d), after my read.** `signature.only_short_cuts` compares
+  words only (punctuation and spacing never count): true when the new text is the stored
+  one with runs of words deleted, each run at most 25 words (the longest line the filter
+  cuts whole on the saved pages has 18) and all of them at most half the text. Anything
+  added, replaced or moved is logged as before, and so is a text that loses everything.
+  `SIGNATURE_ROLLOUT_QUIET_UNTIL` (default 5 Dec; empty switches it off) ends it. It can
+  only err toward logging: it never hides a text that gained or changed a word. Proof on
+  real text: every saved detail page of the nine spiders (22 pages, 753 lines) with three
+  made-up contact lines at three places, stored both old ways, against today's reading:
+  396 cases, no row. Listings tests 1,666 pass, scrapers 822, lint clean. CLAUDE.md has
+  the rule as a known gotcha.
 
 ### What you need to do after this round
 
