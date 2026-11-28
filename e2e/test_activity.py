@@ -213,10 +213,8 @@ class ActivityOnAPhone(E2ETestCase):
         self.open("/activity")
         expect(self.page.get_by_role("region", name="Atlikta")).to_be_visible()
         header = self.page.locator("header").first
-        targets = {
-            link.inner_text().strip(): link
-            for link in header.get_by_role("navigation", name="Pagrindinė").get_by_role("link").all()
-        }
+        nav = header.get_by_role("navigation", name="Pagrindinė")
+        targets = {link.inner_text().strip(): link for link in nav.get_by_role("link").all()}
         self.assertEqual({"Skelbimai", "Peržiūra", "Eiga", "Žemėlapis"}, set(targets))
         boxes = {name: link.bounding_box() for name, link in targets.items()}
         boxes["Daugiau"] = header.get_by_role("button", name="Daugiau").bounding_box()
@@ -232,13 +230,11 @@ class ActivityOnAPhone(E2ETestCase):
         self.assertEqual(56, header.bounding_box()["height"])
         for name, box in boxes.items():
             self.assertLessEqual(box["x"] + box["width"], PHONE["width"], f"{name} sticks out")
-        sizes = {
-            link.evaluate("e => getComputedStyle(e).fontSize") for link in targets.values()
-        }
+        sizes = {link.evaluate("e => getComputedStyle(e).fontSize") for link in targets.values()}
         self.assertEqual({"12px"}, sizes)
         # The links do not overlap each other.
         ordered = sorted(boxes.values(), key=lambda b: b["x"])
-        for left, right in zip(ordered, ordered[1:]):
+        for left, right in zip(ordered, ordered[1:], strict=False):  # each with its neighbour
             self.assertLessEqual(left["x"] + left["width"], right["x"] + 0.5)
 
     def test_a_two_digit_count_in_the_pill_overlaps_nothing(self):
@@ -268,8 +264,10 @@ class ActivityOnAPhone(E2ETestCase):
             self.assertGreaterEqual(box["height"], 40)
             self.assertLessEqual(box["x"] + box["width"], PHONE["width"])
         ordered = sorted(boxes, key=lambda b: b["x"])
-        for left, right in zip(ordered, ordered[1:]):
-            self.assertLessEqual(left["x"] + left["width"], right["x"] + 0.5, "header items overlap")
+        for left, right in zip(ordered, ordered[1:], strict=False):  # each with its neighbour
+            self.assertLessEqual(
+                left["x"] + left["width"], right["x"] + 0.5, "header items overlap"
+            )
         # The pill text does not wrap and the page does not scroll sideways.
         self.assertEqual(56, header.bounding_box()["height"])
         self.assertEqual(
@@ -284,12 +282,16 @@ class ActivityOnAPhone(E2ETestCase):
         if not self.api.get("/attention/?status=open"):
             self.fail("no open attention item: run `bash scripts/wt.sh e2e seed`")
         self.open("/activity")
-        item = self.page.get_by_role("region", name=re.compile(r"^Reikia jūsų")).get_by_role(
-            "listitem"
-        ).first
+        item = (
+            self.page.get_by_role("region", name=re.compile(r"^Reikia jūsų"))
+            .get_by_role("listitem")
+            .first
+        )
         resolve = item.get_by_role("button", name="Sutvarkyta, nuskaityti").bounding_box()
         dismiss = item.get_by_role("button", name="Atmesti").bounding_box()
-        self.assertEqual(round(resolve["y"]), round(dismiss["y"]), "Atmesti wrapped to its own line")
+        self.assertEqual(
+            round(resolve["y"]), round(dismiss["y"]), "Atmesti wrapped to its own line"
+        )
         self.assertLessEqual(dismiss["x"] + dismiss["width"], PHONE["width"] - 16)
 
     def test_only_one_compact_row_is_pinned_under_the_app_header(self):
