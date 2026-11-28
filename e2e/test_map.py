@@ -230,7 +230,9 @@ class MapListFilters(E2ETestCase):
         expect(self.page.get_by_text("Kraunama…")).to_have_count(0)
 
     def map_count(self) -> int:
-        return number_in(self.page.locator("p[aria-live=polite]").first.inner_text())
+        line = self.page.locator("p[aria-live=polite]").first
+        expect(line).to_contain_text("skelbim")  # not "Kraunama…" any more
+        return number_in(line.inner_text())
 
     def list_count(self, query: str) -> int:
         self.open(f"/listings{query}")
@@ -240,10 +242,15 @@ class MapListFilters(E2ETestCase):
     def api_points(self, query: str) -> int:
         return len(self.api.get(f"/listings/map?view=all&hide_rejected=true&{query}")["points"])
 
-    def query_of_url(self) -> dict[str, list[str]]:
+    def query_of_url(self, camera: bool = False) -> dict[str, list[str]]:
+        """The address's parameters. The camera (`at`) is left out unless asked for: the map
+        writes it by itself once it has moved."""
         from urllib.parse import parse_qs, urlsplit
 
-        return parse_qs(urlsplit(self.page.url).query)
+        found = parse_qs(urlsplit(self.page.url).query)
+        if not camera:
+            found.pop("at", None)
+        return found
 
     def switch(self):
         return self.page.get_by_role("group", name="Turto tipas")
@@ -284,8 +291,9 @@ class MapListFilters(E2ETestCase):
         self.assertEqual(1, self.list_count("?stage=rejected"))
         # Any other stage filter leaves them out, as does no stage filter at all.
         self.api.mark(listing, stage="viewed")
+        on_list = self.list_count("?stage=any")
         self.open_map("?stage=any")
-        self.assertEqual(self.list_count("?stage=any"), self.map_count())
+        self.assertEqual(on_list, self.map_count())
 
     # -- O3: the controls show what is in force, one name per filter
 
@@ -345,7 +353,7 @@ class MapListFilters(E2ETestCase):
                 "view": ["all"],
                 "at": ["55.9,21.3,9"],
             },
-            self.query_of_url(),
+            self.query_of_url(camera=True),
         )
 
     # -- O4: one quiet line for the filters the map has no control for
@@ -386,7 +394,7 @@ class MapListFilters(E2ETestCase):
                 "inactive": ["1"],
                 "at": ["55.9,21.3,9"],
             },
-            self.query_of_url(),
+            self.query_of_url(camera=True),
         )
 
     def test_the_clear_action_is_a_button_with_a_name_and_works_from_the_keyboard(self):
