@@ -15,6 +15,16 @@ class Scans(E2ETestCase):
             "link", name=re.compile(r"^Reikia dėmesio: \d+$")
         )
 
+    def assert_scrolled_to(self, item):
+        """A check for `retry`: the page has scrolled down towards `item` (the seeded page is
+        short, so the item cannot reach the top, but it moves from about 300 px to under 160)."""
+
+        def check() -> None:
+            self.assertGreater(self.page.evaluate("window.scrollY"), 100, "page did not scroll")
+            self.assertLess(item.bounding_box()["y"], 160)
+
+        return check
+
     def test_a_source_with_an_open_item_does_not_read_as_healthy(self):
         # (Named to run before the test that dismisses the seeded item.)
         if not self.open_items():
@@ -42,15 +52,15 @@ class Scans(E2ETestCase):
         link.click()
         item = self.page.locator("#attention-capital")
         expect(item.get_by_role("heading", name="Capital.lt")).to_be_visible()
-        # The page scrolled the item up under the header (it sat about 300 px down before;
-        # the scroll is animated, so wait for it to arrive).
-        self.retry(lambda: self.assertLess(item.bounding_box()["y"], 140), "scrolling to the item")
+        # The page scrolled down to the item (it sat about 300 px down before; the scroll is
+        # animated, so wait for it to arrive).
+        self.retry(self.assert_scrolled_to(item), "scrolling to the item")
 
     def test_a_link_from_another_page_scrolls_to_the_item(self):
         self.open("/scans#attention-capital")
         item = self.page.locator("#attention-capital")
         expect(item).to_be_in_viewport()
-        self.retry(lambda: self.assertLess(item.bounding_box()["y"], 140), "scrolling to the item")
+        self.retry(self.assert_scrolled_to(item), "scrolling to the item")
 
     def test_the_steps_reader_copes_with_an_indented_first_line(self):
         self.open("/scans")
