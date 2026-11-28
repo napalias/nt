@@ -1360,6 +1360,96 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   `manage.py regeocode_listings --wrong-pins` runs for real, because the store now (rightly)
   refuses to swap a stored pin for a less precise one. That run is a write to your
   database, so it waits for your word.
+- 10:39 A fresh backup of your real database, `backups/realestate_20261128_123907.dump`,
+  and the restore drill on it: counts match in all 52 tables. (The drill restores into a
+  scratch database and drops only that.)
+- 10:46 **Scraper walks merged** (6f80779; P6, P7, P10 and the store's price gap). As
+  described at 10:27, with the two things I asked for: skelbiu and alio keep the inferred
+  end of their lists, flagged in the code and in the crawl log, and every listing spider
+  now hands on what its price place says when it holds no number, so the pipeline can tell
+  "Kaina sutartinė" from a selector that missed. On `main`: scrapers 820 pass, backend
+  3566, lint clean, no migration drift. What nobody could settle from saved pages, said
+  plainly: no saved page of any portal shows a negotiable price (the tests rewrite a saved
+  page); domoplius has no text beside its price, so it cannot say "negotiable";
+  meguvosbustas shows "0 €", which is treated as unread (the last price stays); and the
+  last-page shape of meguvosbustas, kretingosskelbimai and alginosnt is inferred from their
+  first page. The first real scans after the restart are the test of that; I watch them
+  below.
+- 10:50 **The scheduler is back and the workers run today's code.** No scan and no worker
+  task was running. I restarted the three worker containers (`celery_worker`,
+  `scraper_worker`, `live_browser`) and started the stopped `celery_beat`; the database,
+  Redis and the web servers were not touched (a full `pnpm restart` takes the database down
+  for a moment, and a builder was still testing against it).
+  **A slip of mine, fixed within two minutes:** I used plain `docker compose up -d
+  celery_beat` for that, and compose recreated the backend container as well, without the
+  Mac's Wi-Fi address (`LAN_HOST`), which a phone needs under the new origin rule. Your own
+  gotcha in `CLAUDE.md` says exactly this. I saw it in the container list, ran `pnpm start`
+  (it sets the address; nothing was rebuilt, no migration was pending) and checked that the
+  backend carries the address again.
+  At its start the scheduler sent what was due: the scans of capital, meguvosbustas,
+  pamario-nt, alginosnt and kretingosskelbimai, the daily digest check, the dedup run, photo
+  hashing, the daily re-geocode of city-level pins, classification and description cleanup.
+  These are your app's own scheduled jobs, now on the merged code.
+- 10:56 to 11:20 **Your app was down for 24 minutes, and that is on me.** At 10:56:43
+  (12:56 your time) Docker Desktop's backend crashed: its monitor log ends in a crash dump
+  at that second, the VM's console log stops there, and from then on `docker ps` and every
+  published port hung. What I had set up: the restart released every overdue job at once
+  (five scans, dedup, photo hashing, the re-geocode, classification, the digest check)
+  while a builder was running a browser suite against its private copy, on a Docker VM
+  with 2 CPUs, 8 GB and no swap. Docker's own log shows that VM had already killed
+  processes for memory at 23:13 last night and at 06:28 this morning; the second is the
+  very second your scheduler died, so that outage was memory too, not a network blink as I
+  wrote above. I noticed at 11:12, when a one-line database query did not come back.
+  Recovery: I quit Docker Desktop (it did not exit by itself, so I stopped its backend
+  process), started it again, and ran `pnpm start`. At 11:20 everything was running
+  again. Checks afterwards:
+  - Postgres did a normal crash recovery ("not properly shut down; automatic recovery",
+    then "ready to accept connections"), and so did the geocoder's database; the geocoder
+    answers and did not start a re-import.
+  - Against the backup taken at 10:39, no table lost a row: every count is the same or
+    higher (one new ad, three scan runs, the dedup run's pairs and groups, 50 AI
+    evaluations).
+  - Health, the list page and the feed answer 200 at `127.0.0.1`; the backend has the
+    Wi-Fi address; no migration is pending.
+  - The alio scan that was running when Docker died is the case this morning's bookkeeping
+    fix was written for (a row left "running" is closed as interrupted at the next check
+    and scanned again).
+  Other projects' containers on this Mac were stopped by that restart as well; those with
+  no restart policy stay stopped until you start them.
+  What I changed in how I work: after a restart that releases a backlog, nothing else heavy
+  runs here until it has drained, and agents use Docker one at a time. What I would change
+  on the machine, and it is yours to decide: give Docker's VM swap (it has 0 MB) or more
+  memory; 8 GB with a geocoder, two databases, three workers and a headed browser leaves
+  no room. (Measured at 11:36: the containers hold 5.5 of 7.75 GB with one browser suite
+  running; your app takes 2.7 GB of that and another project's Supabase stack 1.75 GB.)
+- 11:40 **The first real scans on today's code, read from your database** (times yours):
+
+  | Scan | Result | Walk complete | Found / new / updated / unchanged / dropped |
+  |---|---|---|---|
+  | domoplius houses 12:51 | ok | yes | 40 / 1 / 10 / 29 / 0 |
+  | domoplius plots 12:53 | ok | yes | 24 / 0 / 7 / 17 / 0 |
+  | skelbiu houses 13:22 | ok | yes (inferred end, as decided) | 96 / 0 / 57 / 39 / 0 |
+  | meguvosbustas houses 13:36 | ok | yes | 7 / 0 / 2 / 5 / 0 |
+  | meguvosbustas plots 13:37 | ok | yes | 7 / 0 / 5 / 2 / 0 |
+
+  No worker logged an error. So the stricter "last page" rule works on domoplius and on
+  meguvosbustas (one of the three whose last page was only inferred), skelbiu stays
+  complete, and the 57 skelbiu ads that lost a broker's signature were rewritten quietly.
+  The duplicate check, on its first run since the plot sizes were corrected, joined 29 new
+  groups: 23 of plots (47 ads) and 6 of houses (12 ads), each across two or three portals.
+  That is what the plot-size fix was for, but they are new merges: `/duplicates` lists them
+  and can split one.
+- 11:44 **A leak in the new description rule, caught on those scans, and what it cost.**
+  The scans wrote four "description changed" rows. One is a real edit (an alio seller
+  changed the renovation year and the area). **Three are false**: change-log rows 22 and 23
+  (alio) and 24 (skelbiu) record a scrubbing leftover as the seller's change (a stray ",.",
+  a full stop at the end, and "telefonu Nr." left after the number was cut). They are in
+  your change log now and, by your rule that nothing is deleted, they stay unless you
+  remove them yourself. Against that: about 66 ads were rewritten quietly, which without
+  option (b) would have been 66 such rows. I paused the scan worker at once
+  (`scraper_worker` stopped; scans wait and nothing is lost) so that alio, capital and
+  realu are not rescanned before the rule is tightened, and sent the three shapes to the
+  builder of that rule.
 
 ### What you need to do after this round
 
