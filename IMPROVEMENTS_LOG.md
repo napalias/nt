@@ -1588,7 +1588,7 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   none skipped; scrapers 822 (the one allowed skip); the whole browser suite 300 pass in
   512 s, run after that commit; type check 0 errors and build done (at 444f701, no
   frontend change since); lint clean; migrations in step. Nothing is pushed: `main` is
-  170 commits ahead of origin. All eleven containers run the final code (the scan worker
+  about 170 commits ahead of origin. All eleven containers run the final code (the scan worker
   and the live browser since 17:20 your time, the rest since 16:39); the app answers at
   `127.0.0.1`; no private copy of the app is left running; no scan is queued or running
   and no needs-attention item is open. Change-log rows written since the merged code
