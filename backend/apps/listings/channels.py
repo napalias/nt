@@ -20,7 +20,7 @@ Rules this module keeps:
 
 Configuration (settings, from the environment): NOTIFY_EMAIL (one address or several,
 comma-separated), TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, DIGEST_CHANNELS (comma-separated
-names that narrow the list), TELEGRAM_TIMEOUT_S.
+names that narrow the list), TELEGRAM_TIMEOUT_S, EMAIL_TIMEOUT (read by Django's SMTP backend).
 """
 
 from __future__ import annotations

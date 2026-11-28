@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import logging
 import smtplib
+import socket
+import time
 
 import pytest
 import requests
-from django.core.mail import EmailMultiAlternatives
+from django.core.mail import EmailMultiAlternatives, get_connection
 
 from apps.listings import channels
 
@@ -310,6 +312,37 @@ def test_one_channel_failing_does_not_stop_the_other(email_on, telegram_on, post
     assert result["email"] == "sent"
     assert result["telegram"].startswith("error:")
     assert len(mailoutbox) == 1
+
+
+def test_an_smtp_connection_has_a_timeout_from_settings(settings):
+    """Django's own default EMAIL_TIMEOUT is None: a server that stalls after the connect would
+    block a send, and the crawl or the locks around it, without limit."""
+    assert isinstance(settings.EMAIL_TIMEOUT, int) and settings.EMAIL_TIMEOUT > 0
+
+    settings.EMAIL_TIMEOUT = 7
+    connection = get_connection("django.core.mail.backends.smtp.EmailBackend")
+
+    assert connection.timeout == 7
+
+
+def test_a_mail_server_that_never_answers_is_an_error_within_the_timeout(settings, email_on):
+    """A local socket that accepts and never speaks stands in for a stalled server (no SMTP
+    server is reached): the send gives up after EMAIL_TIMEOUT and reports it."""
+    settings.EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+    settings.EMAIL_TIMEOUT = 1
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as silent:
+        silent.bind(("127.0.0.1", 0))
+        silent.listen(1)
+        settings.EMAIL_HOST, settings.EMAIL_PORT = silent.getsockname()
+        settings.EMAIL_USE_TLS = False
+
+        started = time.monotonic()
+        result = channels.send("Tema", "Tekstas", channels=["email"])
+        took = time.monotonic() - started
+
+    assert result["email"].startswith("error: ")
+    assert "timed out" in result["email"]
+    assert took < 5
 
 
 def test_channels_argument_picks_channels(email_on, telegram_on, post, mailoutbox):
