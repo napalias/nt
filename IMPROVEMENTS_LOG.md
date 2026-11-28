@@ -1640,6 +1640,17 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   that page with its placeholder version; the old one stays in history (D32). The four
   scripts are read-only and print counts and file names, never a real number, e-mail or
   address.
+- 18:02 **You asked a fourth time, and my last two answers were too round.** Merged: yes,
+  all of it (read again: nothing changed). Done: one review row was never built, U5, the
+  map building its own query. I had parked it as your decision (D31) and written "all done"
+  beside it. Reading the code again changed my view: the map's API route already takes the
+  list's filters, so the rule breach needs no page decision. One shared mapping in
+  `query.ts`, the map honours the list's parameter names, its old names keep working, and a
+  map narrowed by a filter it has no control for says so. That is inside your "do all", so
+  a Sonnet builder started on it at 18:12 in its own worktree. An Opus that did not build
+  it checks the diff and the screenshots at three widths; I read the diff and rerun the
+  suites on `main` before it merges. Held out and still yours (D31, now narrower): a link
+  from the list to the map, and filter controls on the map.
 
 ### What you need to do after this round
 
