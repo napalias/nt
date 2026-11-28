@@ -1484,30 +1484,130 @@ the live browser's move to a sandboxed Chromium (S6, see below).
 
 ### What you need to do after this round
 
-1. **Free Docker disk** (D9, D17). 1.9 GB is free. Below 5 GB the restore drill refuses to
-   run, and at zero the database stops taking writes. `pnpm disk` lists what uses it.
-2. **`pnpm restart`**, when no scan is running (see Veikla). The web server already runs the
-   new code; the workers (digest, alerts, dedup, the nightly backup) keep the old code until
-   they restart. I did not restart your stack on a battery at 38%.
-3. **`pnpm backup`, then `pnpm restore-check` on the file it prints.** That is the one
-   backup of tonight's data that is known to restore. It needs step 1 first.
-4. **Marks of ads merged before tonight**, once, dry run first:
-   `docker compose exec backend python manage.py reconcile_marks --dry-run`, read what it
-   lists, then the same without `--dry-run`. It joins notes and spreads the latest stage,
-   viewing time and reminder to every copy; it never clears anything. I did not run it on
-   your database.
-5. Decide D11 to D19 above. D17 (backups) and D12 (the committed permission file) first.
+*(Rewritten on 28 Nov. The list of 27 Nov is done except its last line: Docker's disk has
+6.9 GB free, the workers and the scheduler run the merged code, a backup was taken and
+restored in the drill, and the catch-up of marks has its dry-run numbers below.)*
+
+1. **Three catch-ups of your stored data. Each is a write to your database, so each waits
+   for your word; say "run them" and I do, or run them yourself.** All three were dry-run
+   on 28 Nov and delete nothing.
+   - **Wrong pins, the one that matters:**
+     `docker compose exec backend python manage.py regeocode_listings --wrong-pins --dry-run`,
+     then without `--dry-run`. Of 514 active ads, 143 sit on a pin made by a query that named
+     no place ("k." is a taxiway at Šiauliai airport, "m." a street in Salantai). They show
+     wrong on the map and your distance limit leaves them out of the list, the digest and
+     the alerts. New ads are pinned correctly since 28 Nov; these 143 are not fixed by scans,
+     because the store keeps a stored pin when a new one is less precise.
+   - **Marks of ads merged before 27 Nov:** `reconcile_marks --dry-run`, then for real. It
+     would put "seen" on 21 copies of properties you have already looked at; no note,
+     stage, viewing time or reminder would change.
+   - **Broker signatures in ads no scan sees again:** `scrub_descriptions --dry-run`, then
+     for real: 2 inactive ads. Active ads lose theirs at their next scan.
+2. **Give Docker's virtual machine room** (Docker Desktop, Settings, Resources): it has 8 GB
+   and no swap, and it killed processes for memory three times in two days, the third time
+   taking the whole app down for 24 minutes. Swap of 2 GB or more, or more memory, either
+   helps. Your app uses about 2.7 GB of it; another project's Supabase stack 1.75 GB.
+3. **Four false rows in your change log** (ids 22, 23, 24, 25: three scrubbing leftovers and
+   one "Parduoda savininkas" lost with its phone number). The rule that wrote them is fixed.
+   They stay unless you remove them; removing them is yours, by your own rule. One more
+   will follow: when the ad of row 25 is scanned again, "Parduoda savininkas" comes back
+   into its text and that is logged as a change too.
+4. **Look at `/duplicates`:** the duplicate check joined 29 new groups on 28 Nov (23 of
+   plots), the effect of the corrected plot sizes. A wrong one can be split there.
+5. **Save a last page of three lists**, so their end need not be inferred:
+   `pnpm inspect skelbiu`, `pnpm inspect alio`, `pnpm inspect capital`, each on a search
+   that has more than one page. These ask the portals, so they are yours to run.
+6. **Other projects' containers** on this Mac were stopped when I restarted Docker Desktop
+   at 13:20 on 28 Nov. Those with a restart policy came back (the Tasker Supabase stack
+   did); start the others when you need them.
+7. **Nothing is pushed.** `git status -sb` shows how far `main` is ahead of origin.
+8. The decisions above that are still open: D12 (the committed permission file), D13
+   (`PROTECT` on history), D14 (the taste calls), D15 (the build plan), D16 (the two
+   government spiders), D18 (the older session browser), D19 (what a visit is), and the
+   new ones listed under "Decisions from 28 Nov" below.
 
 ### What is not proven
 
-- Nothing from this round has run on your real data or on a schedule. The digest and alert
-  change was proven by 24 tests with mocked channels, never by a real message.
-- The new backup task ran a real `pg_dump` once, by hand, against a test copy. It has not
-  run as the 03:00 task, and its failure notice has never been sent for real.
-- The nightly files still fail your restore drill until the client version is pinned (D17).
-  That finding rests on the dump header I read; the drill itself could not run tonight.
-- No page was changed in this round, so no page was looked at again after the changes. The
-  30 page findings are from screenshots of seed data: photos and map tiles did not load in
-  them, by design of the seed and of the container.
-- Of the 90-odd findings I checked about 25 in the code myself. The rest carry the
-  reviewer's own confidence, written in each table's "Checked" column.
+*(Rewritten on 28 Nov.)*
+
+- **Messages.** The new digest and alert logic (a partial Telegram digest continued, the
+  "SKUBŪS PRANEŠIMAI" section, the e-mail timeout) is proven by tests with mocked channels.
+  No real message was sent or looked at by me; the first real digest is the test.
+- **Backups.** The fail-closed nightly task has not yet run at 03:00 on the merged code
+  (the workers took it on 28 Nov at 12:51 your time), and its failure notice has never
+  been sent for real. What is proven: last night's nightly file and a fresh `pnpm backup`
+  both restore in the drill.
+- **Phones.** The origin check and the phone gateway were tested against the private
+  gateway in the browser suite and probed on your live app at `127.0.0.1`. No real phone
+  on your Wi-Fi was used.
+- **Scans on the real sites.** Seen on 28 Nov with the merged code: domoplius, skelbiu,
+  meguvosbustas, pamario-nt, alginosnt, kretingosskelbimai and capital (plots). What the
+  later scans of alio and realu did is in the last entry of the log above. Never seen on
+  any real or saved page: a negotiable price ("Kaina sutartinė"); the tests rewrite a
+  saved page for it.
+- **Pins.** The parser and the catch-up are proven by tests built from the queries found
+  in your geocode cache; the catch-up itself has only been dry-run on your data, and the
+  guessed name endings ("Kluonalių k." becomes "Kluonaliai") were never checked against
+  the real geocoder.
+- **Pages.** Every page that changed was compared before and after at three widths by a
+  model that did not build it, on seed data; photos and map tiles do not load there, by
+  design of the seed. Not checked on a real phone: the date pickers of iOS Safari.
+- **The lock on a browser profile** was tested between processes in one container, not
+  across the real containers that share the profile volume.
+- **The review itself.** Of the 90-odd findings of 27 Nov I checked about 25 in the code
+  before anything was built. On 28 Nov every item that was built started from a test that
+  failed first, or was reported as not reproducing; the builders' reports say which.
+
+### Decisions from 28 Nov
+
+- **D21. The live browser runs Chromium as root with no sandbox (S6), in a container that
+  holds every `.env` secret and can write `backend/` and `scrapers/`.** Not built. The fix
+  changes the container your portal logins live in: a non-root user, the browser's sandbox
+  switched on (it needs a seccomp profile in Docker), the profile volume's files handed to
+  that user, the code mounted read-only, and an image rebuild. Its proof is a person
+  watching the screen stream and solving one CAPTCHA through it, which I cannot do while
+  you are away. I would do it with you at the Mac, in that order.
+- **D22. Where the end of a list is inferred.** skelbiu, alio and capital end a walk by
+  inference (a later page that brings nothing new), as all sources did before 28 Nov; the
+  other six end on the site's own word. Item 5 of the list above replaces the inference
+  with evidence, one saved page each.
+- **D23. A town-centre fallback and a village hit carry the same precision label** ("city"),
+  so one can replace the other. Telling them apart needs one more precision value: a change
+  to the data model, which is yours. I would add it.
+- **D24. A failed instant alert has no record of its own.** The digest now counts the ads
+  an alert filter never announced, from rows that exist. A count next to "Pranešti iškart"
+  on `/filters` would be more direct; it needs a read-only field in the API, no new column.
+- **D25. Photo rows that failed for a passing reason before 28 Nov are still marked as
+  failed for good.** The new fetcher retries only failures it records itself. Marking the
+  old ones for another try is a one-line update of your data; say so and I prepare it with
+  a dry run.
+- **D26. The two project hooks now fire** (a syntax check after an edit, a reminder after a
+  failing test run). Their registration in `.claude/settings.json` uses a relative path,
+  which breaks when a session starts in a subfolder; `"$CLAUDE_PROJECT_DIR"/scripts/hooks/…`
+  would not. It is a settings file, so I did not touch it.
+- **D27. A broker's role and name at the end of a longer line** ("…; Pardavimų vadovė
+  <name>") survive the signature filter (seen in change-log row 23). No saved page has the
+  shape; saving that alio page would let a safe rule be written.
+- **D28. Keyboard reach of map pins.** Not built. The small honest version is a visually
+  hidden list of the ads in view, each a button that opens the same card as its pin.
+
+### The rows that were "planned" on 27 Nov, one by one
+
+| Rows | What happened on 28 Nov |
+|---|---|
+| A9 (second half), A10, A11, I7 | Merged (messages). A11 without a schema change: the digest reports alerts that never went out. D24 is the more direct version |
+| A12 | Merged, twice: the 50 km rule, then the real cause found in your data (queries that name no place) with a catch-up command. The catch-up waits for you |
+| A13 | Merged: Claude call limits and the retry cap on a duplicate pair; photo retries; the first-mark collision; the keywords list in 2 queries. Left: two other one-query-per-row places (no real saving) |
+| B1, B2, B3, B6, B8 | Merged (tooling) |
+| B7 | In the last frontend batch: a failed save and the instant-alert switch are tested now |
+| C6, C7, C8, V7 | The last frontend batch (see the last entries of the log above for its state) |
+| I4, I5 | Merged (store), and the gap it named (a withdrawn price) closed in the spiders the same day. Left, named: a missed "reserved" badge still logs a change; D23 |
+| I6, I8 | Merged |
+| P6, P7 | Merged; the rule that a list ends only on the site's word holds on six sources, and three infer (D22) |
+| P9 | Merged (tooling) |
+| P10 | Merged: skelbiu's cards, realu's status row, the profile lock. Not touched: aruodas on the shared base (blocked source), capital's house shares (yours) |
+| S1 | Fixed in the restore drill; the plan to pin the client would not have worked |
+| S6 | Not built: D21 |
+| S7 | Merged (photo fetcher) |
+| S8 | Fixed by me, leak shown first |
+| S9 | Fixed by me |
