@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 
 from django.conf import settings
-from django.db.models import QuerySet
+from django.db.models import Count, Q, QuerySet
 from django.shortcuts import get_object_or_404
 from ninja import Router, Schema, Status
 from ninja.errors import HttpError
@@ -149,14 +149,30 @@ def _matching_ads(terms: list[str]) -> QuerySet[Listing]:
         return ads.none()
 
 
-def _out(rule: KeywordRule) -> KeywordRuleOut:
+def _match_counts(rules: list[KeywordRule]) -> dict[int, int]:
+    """Active ads each rule matches (the _matching_ads regex), every rule in one aggregate
+    query: one pass over the ads, not one per rule. A rule with no usable stems matches 0."""
+    counts: dict[str, Count] = {}
+    for rule in rules:
+        try:
+            regex = word_start_regex(rule.terms)
+        except ValueError:
+            continue
+        counts[f"rule_{rule.pk}"] = Count("pk", filter=Q(search_text__regex=regex))
+    totals = Listing.objects.filter(is_active=True).aggregate(**counts) if counts else {}
+    return {rule.pk: totals.get(f"rule_{rule.pk}", 0) for rule in rules}
+
+
+def _out(rule: KeywordRule, match_count: int | None = None) -> KeywordRuleOut:
+    if match_count is None:
+        match_count = _match_counts([rule])[rule.pk]
     return KeywordRuleOut(
         id=rule.pk,
         label=rule.label,
         terms=list(rule.terms),
         weight=rule.weight,
         is_active=rule.is_active,
-        match_count=_matching_ads(rule.terms).count(),
+        match_count=match_count,
     )
 
 
@@ -177,7 +193,9 @@ def list_rules(request, include_inactive: bool = False) -> list[KeywordRuleOut]:
     rules = KeywordRule.objects.all()
     if not include_inactive:
         rules = rules.filter(is_active=True)
-    return [_out(rule) for rule in rules]
+    listed = list(rules)
+    counts = _match_counts(listed)
+    return [_out(rule, counts[rule.pk]) for rule in listed]
 
 
 @router.post("/", response={201: KeywordRuleOut})

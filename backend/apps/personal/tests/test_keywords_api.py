@@ -42,6 +42,50 @@ def score_of(ad):
     return Listing.objects.get(pk=ad.pk).keyword_score
 
 
+class TestListQueryCount:
+    """GET /api/keywords/ counts the matches of every rule in one query, not one per rule
+    (owner-layer review F12)."""
+
+    STEMS = ["misk", "sulin", "gelezinkel", "upe", "pirt", "zidin", "garaz", "tvenkin"]
+
+    def test_eight_rules_cost_two_queries(self, client, django_assert_num_queries):
+        for stem in self.STEMS:
+            baker.make(KeywordRule, label=stem, terms=[stem], weight=1)
+        make_ad("Namas miške su pirtimi")
+        make_ad("Sodyba prie upės, šulinys")
+
+        with django_assert_num_queries(2):  # the rules, then one aggregate over the ads
+            body = client.get(URL).json()
+
+        counts = {row["label"]: row["match_count"] for row in body}
+        assert counts == {
+            "misk": 1,
+            "sulin": 1,
+            "gelezinkel": 0,
+            "upe": 1,
+            "pirt": 1,
+            "zidin": 0,
+            "garaz": 0,
+            "tvenkin": 0,
+        }
+
+    def test_no_rules_cost_one_query(self, client, django_assert_num_queries):
+        with django_assert_num_queries(1):
+            assert client.get(URL).json() == []
+
+    def test_each_count_equals_the_preview_count_of_its_stems(self, client):
+        """The aggregate and the one-rule count (POST /preview) agree, rule by rule."""
+        for stem in self.STEMS:
+            baker.make(KeywordRule, label=stem, terms=[stem, "namas"], weight=1)
+        make_ad("Namas miške su pirtimi")
+        make_ad("Sodyba prie upės, šulinys")
+        make_ad("Butas mieste")
+
+        for row in client.get(URL).json():
+            preview = post(client, f"{URL}preview", {"terms": row["terms"]}).json()
+            assert row["match_count"] == preview["count"], row["label"]
+
+
 class TestList:
     def test_lists_active_rules_heaviest_first_with_match_counts(self, client):
         baker.make(KeywordRule, label="Miškas", terms=["misk"], weight=2)
