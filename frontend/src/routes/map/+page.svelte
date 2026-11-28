@@ -12,11 +12,14 @@
 	 *   the bar says how many are on and "Valyti" removes just those.
 	 * The list's names `types` and `show_hidden` are accepted for `type` and `hidden` and rewritten
 	 * to them before the page opens (`+page.ts`); when both names arrive the list's name wins.
+	 * Several types in `types` (`house,plot`) are a filter, not a type: they stay under that name
+	 * (the switch shows "Visi", the bar counts them, "Valyti" removes them); next to one known
+	 * `type` they give way to it. `type` narrows only when it is exactly `house` or `plot`.
 	 *
 	 * Loading: the points endpoint is light and capped (settings.FEED_MAP_MAX_POINTS), so every
 	 * matching ad is loaded once per filter change; the map is not re-queried while panning.
 	 */
-	import { onDestroy, untrack } from 'svelte';
+	import { onDestroy, tick, untrack } from 'svelte';
 	import { goto, replaceState } from '$app/navigation';
 	import { page } from '$app/stores';
 	import {
@@ -114,10 +117,16 @@
 	}
 
 	/** Removes the list-only filters and nothing else: view, type, chips, saved filter and camera stay. */
-	function clearListFilters(): void {
+	let controlsRow = $state<HTMLElement>();
+	async function clearListFilters(): Promise<void> {
 		const url = new URL(window.location.href);
 		for (const key of LIST_ONLY_PARAMS) url.searchParams.delete(key);
-		void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+		await goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+		// The button removes itself with the note; keyboard focus would fall to the page. Put it
+		// on the control just above, the last one of the bar.
+		await tick();
+		const controls = controlsRow?.querySelectorAll<HTMLElement>('button, a[href], select');
+		controls?.[controls.length - 1]?.focus();
 	}
 
 	// --- Data -------------------------------------------------------------------------------
@@ -154,11 +163,14 @@
 	}
 
 	// Reload whenever a filter changes (panning and zooming do not change `query`).
+	// It follows the query's content, not its identity: a click on the option that is already
+	// selected builds an equal query again and must not close the open card or reload the pins.
+	const queryKey = $derived(JSON.stringify(query));
 	$effect(() => {
-		const q = query;
+		queryKey;
 		untrack(() => {
 			clearSelection();
-			void loadPoints(q);
+			void loadPoints(query);
 		});
 	});
 
@@ -337,6 +349,7 @@
 			{/if}
 		</p>
 		<div
+			bind:this={controlsRow}
 			class="order-3 flex min-w-0 basis-full flex-wrap items-center gap-2 sm:order-2 sm:basis-auto"
 		>
 			<Select

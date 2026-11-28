@@ -253,9 +253,13 @@ export function toMapQuery(view: FeedView, includeInactive: boolean, f: Filters)
 	return { view, ...filtersToApi({ ...f, saved }), include_inactive: includeInactive };
 }
 
-/** The filters the map has no control for: what is left of `f` when its own controls are off. */
+/**
+ * The filters the map has no control for: what is left of `f` when its own controls are off. The
+ * type switch offers one type or none, so one type is its control; several types (the list's
+ * `types=house,plot`, which leaves the other property types out) are a filter it cannot show.
+ */
 export function listOnlyFilters(f: Filters): Filters {
-	return { ...f, types: [], showHidden: false, saved: '' };
+	return { ...f, types: f.types.length > 1 ? f.types : [], showHidden: false, saved: '' };
 }
 
 /** The URL parameters of `listOnlyFilters`: the ones the map's "Valyti" removes, and nothing else. */
@@ -270,5 +274,7 @@ export const LIST_ONLY_PARAMS = [
 	'hide_reserved',
 	'land',
 	'utilities',
-	'stage'
+	'stage',
+	// Present only when it names several types (one type is turned into the map's `type`).
+	'types'
 ] as const;

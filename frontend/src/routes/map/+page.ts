@@ -6,8 +6,12 @@ import { canonicalMapSearch } from '$lib/map/params';
  * is rewritten once, before the page opens, to the map's names (`type`, `hidden`), so the type
  * switch and the hidden chip show what is in force and use one name when he changes them. A
  * redirect replaces the address in the history, so Back does not return to the old spelling.
+ *
+ * `url.hash` is not read here on purpose: SvelteKit forbids it inside a universal `load` that
+ * runs in the browser (it throws "Cannot access event.url.hash" in the dev server, which is how
+ * this app runs), and the map uses no fragment, so none needs carrying over.
  */
 export function load({ url }) {
 	const search = canonicalMapSearch(url.searchParams);
-	if (search !== null) redirect(307, `${url.pathname}${search ? `?${search}` : ''}${url.hash}`);
+	if (search !== null) redirect(307, `${url.pathname}${search ? `?${search}` : ''}`);
 }
