@@ -81,10 +81,11 @@
 							<div class="flex flex-col items-start gap-1 lg:pt-0.5">
 								<Badge tone={state.tone}>{state.label}</Badge>
 								{#if row.open_attention > 0}
-									<!-- The way to the item and its steps, at the top of the page. -->
+									<!-- The way to the item and its steps, at the top of the page. The padding makes
+									     it a 40 px target; the negative margin keeps the layout of a 16 px line. -->
 									<a
 										href="#attention-{row.spider}"
-										class="text-xs font-medium text-status-warning underline underline-offset-2 hover:brightness-90"
+										class="-my-3 inline-block py-3 text-xs font-medium text-status-warning underline underline-offset-2 hover:brightness-90"
 									>
 										{row.open_attention} laukia
 									</a>

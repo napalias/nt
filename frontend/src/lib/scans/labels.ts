@@ -36,7 +36,7 @@ export const healthTone = (key: string): BadgeTone => HEALTH_TONE[key] ?? NEUTRA
  * by the source registry's state, /sites by the state that sites.yml and the registry add up to;
  * the aliases point at one entry, so "Išjungta" or "Tikrinama" is never spelt two ways.
  */
-const ON: Entry = { label: 'Tikrinama', tone: 'neutral' };
+const ON: Entry = { label: 'Tikrinama', tone: 'success' };
 const OFF: Entry = { label: 'Išjungta', tone: 'inactive' };
 const WAITING: Entry = { label: 'Laukia skaitytuvo', tone: 'new' };
 const SOURCE_STATE: Record<string, Entry> = {
@@ -54,16 +54,16 @@ export const sourceState = (key: string): Entry => pick(SOURCE_STATE, key);
 export const sourceStateLabel = (key: string): string => sourceState(key).label;
 
 /**
- * What the "Būklė" column of a source on the schedule says. A source never scanned is simply
- * "Tikrinama" (green is for a scan that worked); one with an open needs-attention item is never
- * shown as healthy, whatever its last run says (a scan the removed-ad guard doubts still ends
- * "ok").
+ * What the "Būklė" column of a source on the schedule says. "Tikrinama" is the green word of
+ * /sites (a site that is being scanned), so a source with no run yet has its own grey word and
+ * one word never has two colours. One with an open needs-attention item is never shown as
+ * healthy, whatever its last run says (a scan the removed-ad guard doubts still ends "ok").
  */
 export function sourceHealth(health: string, healthLabel: string, openAttention: number): Entry {
 	if (openAttention > 0 && healthTone(health) !== 'error') {
 		return { label: 'Reikia dėmesio', tone: 'warning' };
 	}
-	if (health === 'unknown') return SOURCE_STATE.scheduled;
+	if (health === 'unknown') return { label: 'Dar nenuskaitytas', tone: 'neutral' };
 	return { label: healthLabel, tone: healthTone(health) };
 }
 
