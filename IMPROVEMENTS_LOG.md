@@ -214,7 +214,8 @@ D1. Each branch is reviewed, tested (`scripts/wt.sh`), then merged into `main` o
   is a different thing (it is your tool, not an AI crawler) and is unchanged. *You decide:*
   whether to keep the capital source at all.
 - **D1, update.** Plot targets now exist on the T14 branch for six sources (not merged,
-  partly tested). Once merged, land is switched on with one line in `.env`:
+  partly tested; *merged later, e03c35d, and land is scanned by default now*). Once merged,
+  land is switched on with one line in `.env`:
   `SCAN_PROPERTY_TYPES=house,plot`. Two things T14 found on the way: pamario-nt lists no
   Kretinga plots today, and the existing house spiders still store ads carrying a "sold"
   badge as if they were for sale (only the new plot branch skips them).
@@ -947,11 +948,11 @@ items are yours to judge: 28 GB of images (6 GB unused) and 13 GB of build cache
 | R4-M1 | Marks and notes on merge: A1, A2, A9. Notes are joined, not replaced; dedup gives every listing of a property the folded mark when it joins them; "new" and the newest sort use the property's first sighting. 17 new tests, each failed first | Opus | merged (c3e7b87); I read the whole diff, as no second model could be started below 40% battery |
 | R4-K1 | The nightly backup fails closed: I3. No shell pipeline, the dump is verified before it takes its name, rotation only after a verified dump, a Lithuanian notice on failure. 9 new tests, all failed on the old code | Opus | merged (ddc688a); I read the diff and ran one real dump of a test copy with its exact flags (exit 0, completion marker present) |
 | R4-U1 | Triage-flow page fixes: U1, U4, U6, U7, U8, U10, U12, U13, part of U15, plus eleven items from the independent check. 16 new browser tests | Sonnet with the design skill; checked by Opus from screenshots at three widths | merged (b8733a9). On `main` after it: type check 0 errors, browser suite 183 pass |
-| R4-U2 | Health pages and the shell: V1 to V6, V8, V10, V11, V13, V14, the shell text in `DESIGN.md` | Sonnet with the design skill; checked by Opus from screenshots at three widths | **built, not merged.** Branch `worktree-agent-a2dd8881e6d28c309`, 12 commits. The check said merge after three fixes; all three and seven small ones are done and committed. What is missing: a clean whole browser run after the last change (its last whole run had six failures, all in `test_progress`, which this branch does not touch and which passes alone), and my own look at the fix-pass screenshots (`.shots/r4-ui-b/`) |
+| R4-U2 | Health pages and the shell: V1 to V6, V8, V10, V11, V13, V14, the shell text in `DESIGN.md` | Sonnet with the design skill; checked by Opus from screenshots at three widths | merged 28 Nov (a1430b8), after your "do all" and my look at the fix-pass screenshots at full size (entry of 08:55 below). Built on branch `worktree-agent-a2dd8881e6d28c309`, 12 commits; the check said merge after three fixes, and all three and seven small ones went in first. The whole browser run this row was waiting for: 300 pass on `main` after the day's last code commit (8a50951) |
 | R4-I1 | Scan bookkeeping: I1, I2 and the cause of V1. A crawl that never finished is not the day's scan; a row left running past the source's time limit is closed as interrupted at every catch-up check; catch-up and health are judged per target, the worst target stands for the source and `last_error` names it. No schema or API change. 30 new tests, the expected ones failed first | Opus | merged (4f3c6d7) after you plugged in; I read the whole diff. Suites on `main` after it: backend 3192 passed, 2 skipped |
-| R4-P2 | Scraper data: P4 (one number and plot-size reader) and P3 (broker signatures cut from descriptions). 36 new or rewritten scraper tests | Opus | P4 merged (7f9bc8c, 948157f); scrapers 707 pass on `main`. P3 is built and green on branch `worktree-agent-a2a01b4d7602c4afb` (8c00b99, 7b56682) and **not merged**: D20. A real broker's name, phone and e-mail in one saved test page are replaced by placeholders on `main` (25e110b); they remain in git history. P6 and P7 not started |
-| R4-C1 | Frontend input safety: note dialog focus, viewing dates, unsaved-edit guard: C1, C3, C4 (C5 went to R4-U2). I confirmed C3 and C4 in the source; C1 had to be shown by a failing browser test first | Sonnet | **built, not merged.** Branch `worktree-agent-ab0dfb9d0820fd63b`, 7 commits. All three were shown by failing browser tests and fixed: typing a note in triage right after opening it left the field empty (4 of 5 tests red); emptying one part of a viewing date sent an empty value, and three key presses sent three saves (8 of 14 red); leaving a changed form asked nothing (9 of 15 red). What is missing: a clean whole browser run for the final commit, and an independent look, which it has not had |
-| R4-S1 | Origin check on every write and a real `ALLOWED_HOSTS`: S3, S4 | Opus | **built, not merged.** Branch `worktree-agent-afd10706c6b81aa16`, 2 commits. In its copy: backend 3257 pass (65 new), browser suite 187 pass, the phone gateway test included; before the fix a cross-site POST created a row (201). I read the middleware. What is missing: the suites on `main` and probes against your live app, because this is the one change that can lock a page or your phone out. Your live backend does know the Mac's Wi-Fi address, which phones need under the new rule |
+| R4-P2 | Scraper data: P4 (one number and plot-size reader) and P3 (broker signatures cut from descriptions). 36 new or rewritten scraper tests | Opus | P4 merged (7f9bc8c, 948157f). P3 merged 28 Nov by option (b) of D20, which your "do all" chose: the filter (bfdfb13) with the store's side (ff850be), then four corrections from that day's live scans (27179a7, 5951d20, f0fa43d, 8a50951). Scrapers on `main` after the last of them: 822 pass, 1 skipped by design. A real broker's name, phone and e-mail in one saved test page are replaced by placeholders on `main` (25e110b); the old page remains in git history, and it is what GitHub still shows until `main` is pushed (entry of 17:15 on 28 Nov). P6 and P7 merged 28 Nov (6f80779) |
+| R4-C1 | Frontend input safety: note dialog focus, viewing dates, unsaved-edit guard: C1, C3, C4 (C5 went to R4-U2). I confirmed C3 and C4 in the source; C1 had to be shown by a failing browser test first | Sonnet | merged 28 Nov (22ca100), after your "do all" and an independent Opus audit that said "merge after fixes" (entry of 09:20 below). Built on branch `worktree-agent-ab0dfb9d0820fd63b`, 7 commits. All three were shown by failing browser tests and fixed: typing a note in triage right after opening it left the field empty (4 of 5 tests red); emptying one part of a viewing date sent an empty value, and three key presses sent three saves (8 of 14 red); leaving a changed form asked nothing (9 of 15 red). The whole browser run this row was waiting for: 300 pass on `main` after the day's last code commit (8a50951) |
+| R4-S1 | Origin check on every write and a real `ALLOWED_HOSTS`: S3, S4 | Opus | merged 28 Nov (e3fc4c5), after your "do all". Built on branch `worktree-agent-afd10706c6b81aa16`, 2 commits; before the fix a cross-site POST created a row (201). I read the middleware and its 65 tests. Both things this row was waiting for are done (entry of 09:10 below): the suites on `main` (backend 3258 passed right after the merge) and probes against your live app (a foreign Host gets 400, a write from another site 403, a write from the app's own page and from a tool pass). Your live backend knows the Mac's Wi-Fi address, which phones need under the new rule |
 
 **Final state of `main` (c3e7b87, all six fix sets merged):** backend 3162 passed, 2 skipped
 (3082 before; 30 + 24 + 9 + 17 new); ruff and format clean; no migration drift; the browser
@@ -1119,6 +1120,10 @@ Times in this list are UTC; your clock in Vilnius is two hours ahead.
   battery had half an hour.
 
 ### Where round 4 stands (28 Nov, 08:10 UTC)
+
+*(A snapshot of that hour, kept as the record. It was overtaken the same day: everything it
+lists as "not merged" or "not started" was merged or decided after your "do all". The next
+section and the closing table say how each item ended.)*
 
 **On `main`, each with its test and my read of the diff:** the doc fixes; the admin delete
 lock and the guard tests; the seed guard and test isolation; the digest and alert rule; the
@@ -1611,6 +1616,30 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   I computed the merge of each without touching a file: all five only conflict with the
   final versions of the same files, so I merged none, and I deleted none (that is yours).
   Not done, because "merge" is not "push": `main` is still only on this Mac.
+- 17:05 **You asked again whether all is done and all is merged. Yes; what was wrong was
+  this file.** Read again from git and the running app: `main` clean, 49 branch names, the
+  same 43 merged and the same five stale ones, no branch on GitHub with anything `main`
+  lacks; 11 containers up, no scan queued or running, no needs-attention item, the newest
+  change row still 27. But four rows of the round-4 table (R4-U2, R4-P2, R4-C1, R4-S1)
+  still read "built, not merged", as I wrote them at 08:10 before your "do all", and the
+  08:10 snapshot below them said the same with no word that it was overtaken. All four were
+  merged that morning (a1430b8, ff850be, 22ca100, e3fc4c5). The rows now say so with what
+  each was waiting for, the snapshot is marked as overtaken, and the D1 note of 21 Nov
+  names its merge. My mistake: I rewrote the "planned" cells and the closing sections and
+  never read these four again.
+- 17:15 **Before a push: your repository on GitHub is public, so I read what a push would
+  publish.** `gh` answers `PUBLIC`, last pushed 27 Nov. The unpushed commits (251 files,
+  18 169 lines added) add no `.env`, dump, key, screenshot or other binary file; nothing
+  shaped like a token; no address of this Mac (compared by count, never printed) and no
+  path with your user folder; every e-mail they add is on an example domain and every
+  phone number is made up; the home-network addresses in two test files are textbook
+  examples (`192.168.1.x`, `10.0.0.x`) and the other addresses in the photo fetcher's
+  tests are reserved blocks. I also read both ends as whole trees, with every Lithuanian
+  number shape and scrambled e-mails included: **GitHub today shows one real broker's
+  mobile number and e-mail, in one saved realu page; `main` shows none.** A push replaces
+  that page with its placeholder version; the old one stays in history (D32). The four
+  scripts are read-only and print counts and file names, never a real number, e-mail or
+  address.
 
 ### What you need to do after this round
 
@@ -1667,7 +1696,10 @@ its dry-run numbers below.)*
    agent tool held them while the session ran. `git worktree remove <folder>` for each once
    it has ended; their work is on `main` and their branches stay.
 10. **`main` exists only on this Mac**, about 170 commits ahead of GitHub. Say "push" and I
-    send it; I never push on my own. The 48 branch names besides `main` (43 merged, the
+    send it; I never push on my own. The repository there is public, so I read what a push
+    would publish (entry of 17:15 on 28 Nov): no secret, no address of this Mac, no real
+    contact detail, and it replaces the one saved page that shows a real broker's number
+    on GitHub today (D32). The 48 branch names besides `main` (43 merged, the
     five stale ones of the 15:58 entry) can go whenever you like: nothing on them is
     missing from `main`.
 
@@ -1763,6 +1795,17 @@ its dry-run numbers below.)*
   `toFeedQuery` is small and I would do it, keeping the old names working. Whether the map
   then also shows the list's filter controls is a page decision, which is why I left the
   row for you: say "map like the list" and I build the first step.
+- **D32. A real broker's contact details are in the public repository's history.** The
+  repository on GitHub is public. The saved realu page
+  `scrapers/tests/fixtures/realu_detail_site_vydmantai.html`, on GitHub since a commit of
+  21 Nov, holds a broker's name, mobile number and an e-mail in the site's lightly scrambled
+  form. On `main` they are placeholders since 25e110b; a push puts that version on the
+  front, and after it no current file holds a real number or e-mail. The old version stays
+  readable in history. Taking it out of history means rewriting every commit since 21 Nov
+  and a forced push: every commit id from those days that this log cites would change. I
+  would not: it is the contact a broker printed in a public ad, and a plain push already
+  takes it off every current file. If you want it gone for good, the lighter way is yours:
+  make the repository private in GitHub's settings.
 
 ### The rows that were "planned" on 27 Nov, one by one
 
