@@ -1590,9 +1590,11 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   frontend change since); lint clean; migrations in step. Nothing is pushed: `main` is
   170 commits ahead of origin. All eleven containers run the final code (the scan worker
   and the live browser since 17:20 your time, the rest since 16:39); the app answers at
-  `127.0.0.1`; no private copy of the app is left running. Change-log rows written today:
-  21 real (a seller's edit), 22 to 25 false (the cause is fixed), 26 real, 27 the
-  announced echo of 25.
+  `127.0.0.1`; no private copy of the app is left running; no scan is queued or running
+  and no needs-attention item is open. Change-log rows written since the merged code
+  started running at 12:51 your time: 21 real (a seller's edit), 22 to 25 false (the
+  cause is fixed), 26 real, 27 the announced echo of 25. (Rows 19 and 20 are from the
+  morning's realu scans on the old code: a photo count and a reserved flag.)
 
 ### What you need to do after this round
 
