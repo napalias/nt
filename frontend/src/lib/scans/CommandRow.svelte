@@ -20,9 +20,10 @@
 </script>
 
 <div class="flex max-w-prose items-start gap-2 {className}">
-	<!-- pre-wrap keeps the text exactly as given; break-all lets a long path or flag wrap. -->
+	<!-- pre-wrap keeps the text exactly as given and wraps at its spaces; break-words splits a
+	     word only when one flag or path is longer than the row. -->
 	<code
-		class="min-w-0 flex-1 whitespace-pre-wrap break-all rounded-control bg-gray-100 px-3 py-2 font-mono text-sm text-ink">{command}</code
+		class="min-w-0 flex-1 whitespace-pre-wrap break-words rounded-control bg-gray-100 px-3 py-2 font-mono text-sm text-ink">{command}</code
 	>
 	<Button size="sm" class="shrink-0" onclick={copy}>Kopijuoti</Button>
 </div>

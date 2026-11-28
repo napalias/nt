@@ -16,11 +16,12 @@ class Scans(E2ETestCase):
         )
 
     def assert_scrolled_to(self, item):
-        """A check for `retry`: the page has scrolled down towards `item` (the seeded page is
-        short, so the item cannot reach the top, but it moves from about 300 px to under 160)."""
+        """A check for `retry`: the page has scrolled and `item` sits near the top, under the
+        pinned header. How far the page had to move is not pinned: it depends on what is above
+        the item, and the disk notice is there only while Docker's disk is nearly full."""
 
         def check() -> None:
-            self.assertGreater(self.page.evaluate("window.scrollY"), 100, "page did not scroll")
+            self.assertGreater(self.page.evaluate("window.scrollY"), 0, "page did not scroll")
             self.assertLess(item.bounding_box()["y"], 160)
 
         return check
