@@ -139,9 +139,9 @@
 	});
 
 	// --- Seen tracking ---
-	const tracker = createSeenTracker(async (ids) => {
+	const tracker = createSeenTracker(async (ids, { leaving }) => {
 		try {
-			await markSeen(ids);
+			await markSeen(ids, leaving ? { keepalive: true } : undefined);
 			const stamp = new Date().toISOString();
 			const set = new Set(ids);
 			items = items.map((i) => (set.has(i.id) ? { ...i, seen_at: i.seen_at ?? stamp } : i));

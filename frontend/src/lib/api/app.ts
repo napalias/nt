@@ -94,8 +94,8 @@ export const patchDislikedLocation = (id: number, patch: DislikedLocationPatch) 
 export const setMark = (listingId: number, mark: MarkInput) =>
 	sendJson<Mark>(`/api/me/listings/${listingId}/mark`, mark, 'PUT');
 
-export const markSeen = (ids: number[]) =>
-	sendJson<SeenResult>('/api/me/listings/seen', { ids });
+export const markSeen = (ids: number[], init?: RequestInit) =>
+	sendJson<SeenResult>('/api/me/listings/seen', { ids }, 'POST', init);
 
 // --- Saved filters (DELETE switches a filter off; it is never removed) ---
 
