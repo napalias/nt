@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
 	import {
@@ -118,6 +118,16 @@
 			loadedSpider = current;
 			history.load().finally(() => (loadingMore = false));
 		});
+	});
+
+	// A link from another page ("/scans#attention-capital") points at an item that exists only
+	// once the list has loaded: scroll to it then, once.
+	let hashHandled = false;
+	$effect(() => {
+		if (!items.data || hashHandled) return;
+		hashHandled = true;
+		const id = $page.url.hash.slice(1);
+		if (id.startsWith('attention-')) tick().then(() => document.getElementById(id)?.scrollIntoView());
 	});
 
 	// The header indicator shows the same count this page is built from.

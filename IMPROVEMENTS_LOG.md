@@ -844,6 +844,15 @@ for you: `PUBLIC_API_URL` is set in `docker-compose.yml` and `prod.yml` and read
 | U14 | compare (phone) | Only 1.3 ads fit; "Pašalinti" jumps between two places. | taste | yours, D14 |
 | U15 | progress, menu | A decorative icon on the empty board; a "Pradžia" menu entry that is just Skelbimai; `DESIGN.md` describes a nav that no longer exists. | rule breach | planned |
 
+State of this table after the page work of 27 Nov, 22:25: **merged** (b8733a9) are U1, U4, U6,
+U7, U8, U10, U12, U13 and the icon in U15. An Opus that did not build them compared before
+and after screenshots at the three widths (its report asked for one fix, a note link 37 px
+wide, and ten small ones; all went in), and I looked at the phone and tablet shots at full
+size myself. Still open: U5 (the map builds its own query; aligning it changes old map
+links, so it is yours), the rest of U15 (with the shell batch), U2's lone "Nepatinka ši
+vieta" row (it cannot be fixed by spacing alone, and which actions the card keeps is D14),
+and the taste calls. Before and after screenshots: `.shots/r4-ui-a/`.
+
 **Settings and health pages, and the shell**
 
 | # | Page | Finding | Kind | State |
@@ -937,11 +946,12 @@ items are yours to judge: 28 GB of images (6 GB unused) and 13 GB of build cache
 | R4-P1 | The download delay is a fixed minimum: P1 | me, two lines, test first | merged (cbdbdf6) |
 | R4-M1 | Marks and notes on merge: A1, A2, A9. Notes are joined, not replaced; dedup gives every listing of a property the folded mark when it joins them; "new" and the newest sort use the property's first sighting. 17 new tests, each failed first | Opus | merged (c3e7b87); I read the whole diff, as no second model could be started below 40% battery |
 | R4-K1 | The nightly backup fails closed: I3. No shell pipeline, the dump is verified before it takes its name, rotation only after a verified dump, a Lithuanian notice on failure. 9 new tests, all failed on the old code | Opus | merged (ddc688a); I read the diff and ran one real dump of a test copy with its exact flags (exit 0, completion marker present) |
-| R4-U1, R4-U2 | The page defects and rule breaches above, split by page group, with the design skill, then looked at by a model that did not build them | Sonnet, checked by Opus | planned, needs power |
-| R4-S1 | Origin check on the API's write routes and a real `ALLOWED_HOSTS`: S3, S4 | Opus | planned, needs power (the phone-gateway tests) |
+| R4-U1 | Triage-flow page fixes: U1, U4, U6, U7, U8, U10, U12, U13, part of U15, plus eleven items from the independent check. 16 new browser tests | Sonnet with the design skill; checked by Opus from screenshots at three widths | merged (b8733a9). On `main` after it: type check 0 errors, browser suite 183 pass |
+| R4-U2 | Health pages and the shell: V1 to V6, V8, V10, V11, V13, V14, the shell text in `DESIGN.md` | Sonnet with the design skill; checked by Opus from screenshots at three widths | **built, not merged.** Branch `worktree-agent-a2dd8881e6d28c309`, 12 commits. The check said merge after three fixes; all three and seven small ones are done and committed. What is missing: a clean whole browser run after the last change (its last whole run had six failures, all in `test_progress`, which this branch does not touch and which passes alone), and my own look at the fix-pass screenshots (`.shots/r4-ui-b/`) |
 | R4-I1 | Scan bookkeeping: I1, I2 and the cause of V1. A crawl that never finished is not the day's scan; a row left running past the source's time limit is closed as interrupted at every catch-up check; catch-up and health are judged per target, the worst target stands for the source and `last_error` names it. No schema or API change. 30 new tests, the expected ones failed first | Opus | merged (4f3c6d7) after you plugged in; I read the whole diff. Suites on `main` after it: backend 3192 passed, 2 skipped |
 | R4-P2 | Scraper data: P4 (one number and plot-size reader) and P3 (broker signatures cut from descriptions). 36 new or rewritten scraper tests | Opus | P4 merged (7f9bc8c, 948157f); scrapers 707 pass on `main`. P3 is built and green on branch `worktree-agent-a2a01b4d7602c4afb` (8c00b99, 7b56682) and **not merged**: D20. A real broker's name, phone and e-mail in one saved test page are replaced by placeholders on `main` (25e110b); they remain in git history. P6 and P7 not started |
-| R4-C1 | Frontend input safety: note dialog focus, viewing dates, unsaved-edit guard, Veikla refresh errors: C1, C3, C4, C5 | Sonnet, each with a browser test | planned, needs power |
+| R4-C1 | Frontend input safety: note dialog focus, viewing dates, unsaved-edit guard: C1, C3, C4 (C5 went to R4-U2). I confirmed C3 and C4 in the source; C1 had to be shown by a failing browser test first | Sonnet | **built, not merged.** Branch `worktree-agent-ab0dfb9d0820fd63b`, 7 commits. All three were shown by failing browser tests and fixed: typing a note in triage right after opening it left the field empty (4 of 5 tests red); emptying one part of a viewing date sent an empty value, and three key presses sent three saves (8 of 14 red); leaving a changed form asked nothing (9 of 15 red). What is missing: a clean whole browser run for the final commit, and an independent look, which it has not had |
+| R4-S1 | Origin check on every write and a real `ALLOWED_HOSTS`: S3, S4 | Opus | **built, not merged.** Branch `worktree-agent-afd10706c6b81aa16`, 2 commits. In its copy: backend 3257 pass (65 new), browser suite 187 pass, the phone gateway test included; before the fix a cross-site POST created a row (201). I read the middleware. What is missing: the suites on `main` and probes against your live app, because this is the one change that can lock a page or your phone out. Your live backend does know the Mac's Wi-Fi address, which phones need under the new rule |
 
 **Final state of `main` (c3e7b87, all six fix sets merged):** backend 3162 passed, 2 skipped
 (3082 before; 30 + 24 + 9 + 17 new); ruff and format clean; no migration drift; the browser
@@ -1006,6 +1016,8 @@ its own worktree; I read every diff and rerun the suites on `main` before and af
 
 ### Execution log
 
+Times in this list are UTC; your clock in Vilnius is two hours ahead.
+
 - 19:42 Start. `main` clean at 2530197, stack up, battery 97%.
 - 19:50 Seven code reviewers started. A private copy of the app on seed data, 51 screenshots.
 - 19:56 Two page reviewers started on the screenshots. Baseline taken (numbers above).
@@ -1057,6 +1069,86 @@ its own worktree; I read every diff and rerun the suites on `main` before and af
   up together for a while; the disk stayed at 1.8 GB free.
 - 22:06 Scraper builder back. I read the new number reader and merged the plot-size half
   onto `main` (scrapers 707 pass). The description half is held: see D20.
+- 22:16 The fix pass on the first page batch back: all eleven items done, 183 browser tests
+  pass in its copy. I read the fix diff and looked at the after screenshots at full size.
+- 22:18 R4-U1 merged. Your live app serves the changed pages (200 on the list, the map and
+  triage). Its leftovers are cleaned up; the screenshots are kept in `.shots/r4-ui-a/`.
+- 22:19 Third page builder started (forms and dialogs that can lose input).
+- 22:25 On `main` after the merge: type check 0 errors, browser suite 183 tests pass.
+- 22:43 Second page builder back: all twelve outcomes built, 181 browser tests pass in its
+  copy on the second whole run (on the first, six `test_progress` tests failed and then
+  passed alone; cause not found, possibly load). Sent to an Opus that did not build it.
+- 22:45 Origin-check builder started (Opus): one rule for every write to the API, and a
+  real `ALLOWED_HOSTS`.
+- 22:57 Verdict on the second page batch: merge after fixes. All ten outcomes hold. Three
+  required: the backend's step text still names the old button (and one that no longer
+  exists), "Atmesti" dropped to its own line on a phone, and "Tikrinama" turned grey on
+  Svetainės. Sent back to the builder with six small ones.
+- 23:08 Three private copies up at once, disk at 1.3 GB free. Nothing more started; a
+  watcher ran for 90 minutes and the disk never went under 900 MB.
+- About 23:15 the Mac went to sleep on battery (you were away). **Everything in flight
+  froze where it was, and by your pause rule I started nothing new.** Where each stood:
+  - R4-U2 fix pass (branch `worktree-agent-a2dd8881e6d28c309`): five commits from the
+    first pass; the fix pass has 19 files changed in its worktree, **not committed yet**.
+  - R4-C1, forms and dialogs (branch `worktree-agent-ab0dfb9d0820fd63b`): seven commits,
+    nothing uncommitted; it was in its final checks.
+  - R4-S1, origin check (branch `worktree-agent-afd10706c6b81aa16`): two commits, nothing
+    uncommitted; it was waiting on its browser run.
+  None of the three is merged. Their private copies are still up (three, paused with the
+  machine). When the Mac wakes they carry on; each merges only after its check, like the
+  ones before.
+- 28 Nov, 08:00 (10:00 your time). The Mac is awake again, on battery at 46% with about half
+  an hour left, and you are away. The origin-check builder reported in the night: built,
+  backend 3257 pass and the browser suite 187 pass in its copy, `test_lan` included.
+  **I did not merge it.** It is the one change that can lock a real page or your phone out
+  (it refuses every write from an unknown origin and every unknown Host), and proving it
+  against your live app takes about twenty minutes of heavy work the battery does not have.
+  It waits on branch `worktree-agent-afd10706c6b81aa16` (4a5b627, 285b4bd). One thing to
+  know before it lands: with it, a phone on the Wi-Fi can mark ads only while the backend
+  knows the Mac's Wi-Fi address (`LAN_HOST`, set by `pnpm start` and `pnpm restart`); after
+  a plain `docker compose up` a phone could still read, and every mark would be refused.
+- 08:03 The two builders still working (health pages fix pass; forms and dialogs) were told
+  to commit what is green, stop their private copies and report: your pause rule. The
+  origin-check builder's dependency cache and test databases are removed; disk 1.6 GB.
+- 08:10 Both stopped with everything committed and their private copies down. The night
+  cost them: Docker hung for hours while the Mac slept, runs were left half-finished, and
+  neither has a clean whole browser run for its final commit. Their caches and test
+  databases are removed (disk 2.0 GB free), the screenshots of the health pages are kept in
+  `.shots/r4-ui-b/`. **I stopped here at 43% battery with you away**: the three finished
+  branches each need ten to twenty minutes of heavy checking before they may merge, and the
+  battery had half an hour.
+
+### Where round 4 stands (28 Nov, 08:10 UTC)
+
+**On `main`, each with its test and my read of the diff:** the doc fixes; the admin delete
+lock and the guard tests; the seed guard and test isolation; the digest and alert rule; the
+fail-closed nightly backup; notes and marks on merge; the fixed scraper delay; scan
+bookkeeping per target; the one number and plot-size reader; the first page batch
+(triage-flow pages). Last suites on `main`: backend 3192 pass, scrapers 707 pass, browser
+183 pass, type check 0 errors.
+
+**Built, on branches, not merged** (in the order I would take them when there is power):
+
+1. `worktree-agent-ab0dfb9d0820fd63b`: forms and dialogs that lose input. Needs an
+   independent look and a whole browser run.
+2. `worktree-agent-a2dd8881e6d28c309`: health pages and the shell. Needs a whole browser
+   run on a quiet machine and my look at the fix-pass screenshots.
+3. `worktree-agent-afd10706c6b81aa16`: the origin check. Needs the suites on `main` and
+   probes against the live app, last, because the other two change pages that write.
+4. `worktree-agent-a2a01b4d7602c4afb` (8c00b99, 7b56682): broker signatures cut from
+   descriptions. Waits for your choice in D20.
+
+**Open, with a cause still to find:** `test_progress` failed in whole browser runs in two
+builders' copies during the night and passed alone and in every run on `main`. It looks
+like state left by an earlier test, or by a half-killed run on a machine that had slept. It
+needs one deliberate look before the next merge.
+
+**Not started:** the rows still marked "planned" in the tables above (A10 to A13, B1 to B3,
+B6 to B8, I4 to I8, P6, P7, P9, S6 to S9, C6 to C8, V7), and everything marked "yours".
+
+Two worktree folders (`agent-ab0dfb9d0820fd63b`, `agent-afd10706c6b81aa16`) are still on
+disk because the session holds a lock on them; they are clean and hold nothing the branches
+do not.
 
 ### What you need to do after this round
 

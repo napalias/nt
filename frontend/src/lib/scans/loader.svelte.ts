@@ -8,6 +8,11 @@ export class Loader<T> {
 	/** True until the first answer (or failure). A background refresh does not set it again. */
 	loading = $state(true);
 	error = $state<unknown>(undefined);
+	/**
+	 * The failure of the latest refresh when data is already on screen (a timer refresh or a
+	 * click), so a page can say "this is older than it looks". Cleared by the next answer.
+	 */
+	staleError = $state<unknown>(undefined);
 
 	#seq = 0;
 	#fetcher: () => Promise<T>;
@@ -31,8 +36,10 @@ export class Loader<T> {
 			if (seq !== this.#seq) return;
 			this.data = result;
 			this.error = undefined;
+			this.staleError = undefined;
 		} catch (e) {
 			if (seq !== this.#seq) return;
+			if (this.data !== undefined) this.staleError = e;
 			if (!quiet || this.data === undefined) this.error = e;
 		} finally {
 			if (seq === this.#seq) this.loading = false;

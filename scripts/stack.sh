@@ -398,7 +398,7 @@ drop_scratch() {
 # What a dump file is, by content: custom | plain | plaingz. Refuses everything else.
 dump_kind() {
   local f=$1 magic gz
-  magic=$(head -c 5 "$f" | tr -d '\0')
+  magic=$(head -c 5 "$f" | LC_ALL=C tr -d '\0')  # C locale: the bytes of a gzip file are not text
   gz=$(head -c 2 "$f" | od -An -tx1 | tr -d ' \n')
   if [ "$magic" = PGDMP ]; then echo custom
   elif [ "$gz" = 1f8b ]; then echo plaingz
@@ -408,6 +408,18 @@ dump_kind() {
 
 # Streams a dump to stdout, decompressed when needed.
 dump_stream() { case $2 in plaingz) gzip -dc "$1" ;; *) cat "$1" ;; esac; }
+
+# Lines of a plain dump that only newer tools understand. The nightly files are written by the
+# backend image's pg_dump, which is newer than the Postgres container: such a dump opens with
+# `\restrict <key>` and closes with `\unrestrict <key>` (psql meta-commands of the August 2025
+# releases, which the container's own psql calls invalid) and sets transaction_timeout (a
+# setting PostgreSQL 16 does not have). None of them carries data: the first two tell psql to
+# run no other meta-command from the file, the third lifts a time limit. The drill and the
+# restore steps it prints leave out exactly these lines, so what the drill proves is what the
+# printed command does. Only a whole line matches, and every table's rows start with a numeric
+# id, so a row of data cannot be taken for one.
+NEWER_ONLY_LINES='^(\\(un)?restrict [[:alnum:]]+|SET transaction_timeout = 0;)$'
+plain_for_this_server() { grep -avE "$NEWER_ONLY_LINES" || true; }
 
 # A plain-SQL dump is a script run by psql. Refuse one that could leave the scratch database:
 # \connect, shell and file meta-commands, or CREATE/DROP/ALTER of a database, role or tablespace
@@ -462,7 +474,7 @@ compare_counts() {
 
 restore_check() {
   [ $# -eq 1 ] || die "usage: pnpm restore-check <dump file>   (a pnpm backup .dump, or a nightly backend/backups/*.sql.gz)"
-  local dump=$1 kind toc dump_bytes
+  local dump=$1 kind toc dump_bytes newer_lines=0
   case "$dump" in -*) die "Refusing '$dump': give a file path, not an option." ;; esac
   [ -e "$dump" ] || die "No such file: $dump"
   [ -f "$dump" ] || die "Not a regular file: $dump"
@@ -485,6 +497,7 @@ $toc"
   else
     gzip -t "$dump" 2>/dev/null || [ "$kind" = plain ] || die "Refusing $dump: damaged gzip file."
     plain_dump_scan "$dump" "$kind"
+    newer_lines=$(dump_stream "$dump" "$kind" | grep -acE "$NEWER_ONLY_LINES" || true)
   fi
 
   # Room check: the scratch copy is about as big as the live database. Do not fill the disk
@@ -513,6 +526,10 @@ Free space first (pnpm disk shows what uses it), or lower DISK_WARN_FREE_GB if y
   create_scratch "$name"
 
   step "Restoring $dump into $name ($kind)"
+  if [ "$newer_lines" -gt 0 ]; then
+    echo "  Written by a newer pg_dump than this server. Left out $newer_lines lines only newer tools know"
+    echo "  (\\restrict, \\unrestrict, SET transaction_timeout); none of them carries data."
+  fi
   local rc=0
   if [ "$kind" = custom ]; then
     # Read from stdin: archives written through a pipe carry no seek offsets. No --create, no
@@ -520,7 +537,7 @@ Free space first (pnpm disk shows what uses it), or lower DISK_WARN_FREE_GB if y
     docker exec -i "$PG_CONTAINER" pg_restore -U "$PG_USER" -d "$name" --no-owner --no-acl --exit-on-error \
       <"$dump" >/dev/null || rc=$?
   else
-    dump_stream "$dump" "$kind" | psql_in "$name" -q -o /dev/null || rc=$?
+    dump_stream "$dump" "$kind" | plain_for_this_server | psql_in "$name" -q -o /dev/null || rc=$?
   fi
   if [ "$rc" -ne 0 ]; then
     printf '\n\033[1;31mThe restore failed (exit %s).\033[0m The scratch database %s was LEFT IN PLACE for you to look at.\n' "$rc" "$name" >&2
@@ -572,7 +589,10 @@ EOF
   if [ "$kind" = custom ]; then
     echo "       docker exec -i $PG_CONTAINER pg_restore -U $PG_USER -d $target --no-owner --no-acl < '$abs'"
   else
-    echo "       gzip -dc '$abs' | docker exec -i $PG_CONTAINER psql -U $PG_USER -d $target -v ON_ERROR_STOP=1 -q"
+    local reader='gzip -dc'
+    if [ "$kind" = plain ]; then reader=cat; fi
+    echo "       $reader '$abs' | grep -avE '$NEWER_ONLY_LINES' | docker exec -i $PG_CONTAINER psql -U $PG_USER -d $target -v ON_ERROR_STOP=1 -q"
+    echo "     (grep leaves out the lines only a newer pg_dump writes, as the drill above did.)"
   fi
   cat <<EOF
   3. In .env change only the database name at the end of DATABASE_URL to: $target

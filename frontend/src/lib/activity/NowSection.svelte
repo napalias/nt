@@ -1,7 +1,7 @@
 <script lang="ts">
 	/* "Dabar": the scans running now and what waits in the queues. */
 	import type { QueuedTask, RunningScan } from '$lib/api/activity';
-	import { Badge, Card, formatNumber } from '$lib/ui';
+	import { Badge, Card, ErrorNotice, formatNumber } from '$lib/ui';
 	import { TRIGGER, propertyTypeLabel } from '$lib/scans/labels';
 	import { formatClock, formatDuration } from '$lib/scans/time';
 	import { queuedWhen, taskLabel } from './labels';
@@ -12,13 +12,23 @@
 		queueKnown: boolean;
 		now: Date;
 		runHref: (spider: string, runId: number) => string;
+		/** Read the queue again ("Bandyti dar kartą"). */
+		onretry: () => void | Promise<void>;
 	}
 
-	let { running, queued, queueKnown, now, runHref }: Props = $props();
+	let { running, queued, queueKnown, now, runHref, onretry }: Props = $props();
 </script>
 
 <section aria-labelledby="now-title" class="flex flex-col gap-3">
 	<h2 id="now-title" class="text-lg font-semibold text-ink">Dabar</h2>
+	{#if !queueKnown}
+		<!-- No answer from the workers means no scan runs: the biggest fact on the page. -->
+		<ErrorNotice
+			title="Nuskaitymų darbuotojai neatsako"
+			message="Kol jie neveikia, nauji nuskaitymai nevyks, o eilės perskaityti nepavyko."
+			{onretry}
+		/>
+	{/if}
 	<Card padding="none">
 		{#if running.length === 0 && queued.length === 0}
 			<p class="p-4 text-sm text-ink-muted sm:p-5">
@@ -61,11 +71,6 @@
 					</li>
 				{/each}
 			</ul>
-		{/if}
-		{#if !queueKnown}
-			<p class="border-t border-line px-4 py-3 text-xs text-ink-subtle sm:px-5">
-				Eilės perskaityti nepavyko: nuskaitymų darbuotojai neatsako.
-			</p>
 		{/if}
 	</Card>
 </section>

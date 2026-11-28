@@ -90,17 +90,17 @@
 		try {
 			updated = await patchDislikedLocation(location.id, { is_active: makeActive });
 		} catch (e) {
-			toast.error(`Nepavyko ${makeActive ? 'grąžinti' : 'atšaukti'} vietos: ${errorMessage(e)}`);
+			toast.error(`Nepavyko ${makeActive ? 'įjungti' : 'išjungti'} vietos: ${errorMessage(e)}`);
 			throw e;
 		}
 		replace(updated);
 		if (makeActive) {
 			toast.success(
-				`Grąžinta: ${updated.label || 'vieta'} vėl slepia ${updated.hidden_count} ${plural(updated.hidden_count, 'skelbimą', 'skelbimus', 'skelbimų')}`
+				`Įjungta: ${updated.label || 'vieta'} vėl slepia ${updated.hidden_count} ${plural(updated.hidden_count, 'skelbimą', 'skelbimus', 'skelbimų')}`
 			);
 		} else {
-			toast.show(`Atšaukta: ${updated.label || 'vieta'}. Jos skelbimai vėl rodomi sąraše.`, {
-				actionLabel: 'Grąžinti',
+			toast.show(`Išjungta: ${updated.label || 'vieta'}. Jos skelbimai vėl rodomi sąraše.`, {
+				actionLabel: 'Atšaukti',
 				onaction: () => {
 					toggle(updated, true).catch(() => {});
 				}
@@ -222,7 +222,7 @@
 
 <PageHeader
 	title="Nemėgstamos vietos"
-	description="Vietos, kurių skelbimų nenorite matyti sąraše. Nieko netrinama: atšaukta vieta lieka apačioje ir ją galima grąžinti."
+	description="Vietos, kurių skelbimų nenorite matyti sąraše. Nieko netrinama: išjungta vieta lieka apačioje ir ją galima vėl įjungti."
 >
 	{#snippet actions()}
 		<Button variant={adding || preview ? 'secondary' : 'primary'} icon="plus" onclick={openAdd}>
@@ -316,10 +316,7 @@
 					</EmptyState>
 				</Card>
 			{:else}
-				<section aria-labelledby="active-title">
-					<h2 id="active-title" class="mb-3 text-lg font-semibold text-ink">
-						Aktyvios vietos <span class="font-normal text-ink-subtle tabular-nums">{active.length}</span>
-					</h2>
+				<section aria-label="Aktyvios vietos">
 					{#if active.length === 0}
 						<p class="text-sm text-ink-muted">Aktyvių vietų nėra: sąraše rodomi visi skelbimai.</p>
 					{:else}
@@ -340,10 +337,10 @@
 
 				{#if switchedOff.length > 0}
 					<section aria-labelledby="off-title">
-						<h2 id="off-title" class="mb-1 text-sm font-medium text-ink-muted">
-							Atšauktos <span class="font-normal text-ink-subtle tabular-nums">{switchedOff.length}</span>
+						<h2 id="off-title" class="mb-1 text-lg font-semibold text-ink">
+							Išjungtos <span class="font-normal text-ink-subtle tabular-nums">{switchedOff.length}</span>
 						</h2>
-						<p class="mb-3 text-xs text-ink-subtle">Šios vietos skelbimų neslepia. Grąžinus, slėpimas vėl įsijungia.</p>
+						<p class="mb-3 text-sm text-ink-muted">Šios vietos skelbimų neslepia. Įjungus, slėpimas vėl įsijungia.</p>
 						<ul class="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
 							{#each switchedOff as location (location.id)}
 								<LocationRow
@@ -375,7 +372,7 @@
 					<span class="size-3 rounded-full bg-status-hidden/25 ring-1 ring-status-hidden"></span>Aktyvi
 				</span>
 				<span class="inline-flex items-center gap-1.5">
-					<span class="size-3 rounded-full border border-dashed border-gray-500 bg-gray-500/10"></span>Atšaukta
+					<span class="size-3 rounded-full border border-dashed border-gray-500 bg-gray-500/10"></span>Išjungta
 				</span>
 				{#if adding}
 					<span class="inline-flex items-center gap-1.5">

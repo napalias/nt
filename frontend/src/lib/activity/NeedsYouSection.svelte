@@ -1,13 +1,16 @@
 <script lang="ts">
 	/*
-	 * "Reikia jūsų": open attention items. "Spręsti naršyklėje" opens the item's page in the live
-	 * browser (for a CAPTCHA, check or login, closing it there resolves the item and scans
-	 * again); "Išspręsta" resolves it here and queues the scan.
+	 * "Reikia jūsų": open attention items. Each has the same two actions as on /scans
+	 * ("Sutvarkyta, nuskaityti", "Atmesti"; lib/scans/AttentionActions). "Spręsti
+	 * naršyklėje" is offered only for what a browser can solve (a CAPTCHA, a check, a login):
+	 * opening the item's page in the live browser and closing it there resolves the item and
+	 * scans again. The steps of any other kind (a scan that found too few ads, say) are read on
+	 * /scans, where the link points.
 	 */
 	import { openLiveBrowser, type LiveBrowser, type OpenAttentionItem } from '$lib/api/activity';
-	import { ApiError, errorMessage } from '$lib/api/http';
-	import { resolveAttentionItem } from '$lib/api/scrapes';
+	import { errorMessage } from '$lib/api/http';
 	import { Badge, Button, Card, formatRelativeDate, toast } from '$lib/ui';
+	import AttentionActions from '$lib/scans/AttentionActions.svelte';
 	import { formatDateTime } from '$lib/scans/time';
 
 	interface Props {
@@ -22,7 +25,7 @@
 
 	let { items, live, now, onchanged, onopened }: Props = $props();
 
-	let working = $state<Record<number, 'open' | 'resolve' | undefined>>({});
+	let opening = $state<number | undefined>(undefined);
 
 	const screenBusy = $derived(live.session_id !== null);
 
@@ -33,7 +36,7 @@
 	}
 
 	async function solveInBrowser(item: OpenAttentionItem) {
-		working[item.id] = 'open';
+		opening = item.id;
 		try {
 			await openLiveBrowser({
 				source: item.spider,
@@ -45,21 +48,7 @@
 		} catch (e) {
 			toast.error(`Nepavyko atidaryti: ${errorMessage(e)}`);
 		} finally {
-			working[item.id] = undefined;
-			onchanged();
-		}
-	}
-
-	async function resolve(item: OpenAttentionItem) {
-		working[item.id] = 'resolve';
-		try {
-			await resolveAttentionItem(item.id);
-			toast.success(`${item.label}: išspręsta. Paleistas naujas nuskaitymas.`);
-		} catch (e) {
-			if (e instanceof ApiError && e.status === 409) toast.error(`${item.label}: jau sutvarkyta.`);
-			else toast.error(`Nepavyko pažymėti: ${errorMessage(e)}`);
-		} finally {
-			working[item.id] = undefined;
+			opening = undefined;
 			onchanged();
 		}
 	}
@@ -79,6 +68,7 @@
 			<ul class="divide-y divide-line">
 				{#each items as item (item.id)}
 					{@const open = live.attention_item_id === item.id}
+					{@const inBrowser = item.solves_in_browser && !!item.browser_url}
 					<li class="flex flex-col gap-3 p-4 sm:p-5">
 						<div class="min-w-0">
 							<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -91,33 +81,42 @@
 							{#if item.message}
 								<p class="mt-2 max-w-prose break-words text-sm text-ink-muted">{item.message}</p>
 							{/if}
-							<p class="mt-2 text-sm text-ink-muted" title={formatDateTime(item.opened_at)}>
-								Atsirado {formatRelativeDate(item.opened_at, now)}
+							<p class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-muted">
+								<span title={formatDateTime(item.opened_at)}>
+									Atsirado {formatRelativeDate(item.opened_at, now)}
+								</span>
+								{#if !inBrowser}
+									<a
+										href="/scans#attention-{item.spider}"
+										class="text-brand-700 underline-offset-2 hover:underline"
+									>
+										Ką daryti: žingsniai (Nuskaitymai)
+									</a>
+								{/if}
 							</p>
 						</div>
-						<div class="flex flex-wrap items-center gap-2">
-							{#if item.browser_url && !open}
-								<Button
-									loading={working[item.id] === 'open'}
-									disabled={why(item) !== undefined || working[item.id] !== undefined}
-									title={why(item)}
-									onclick={() => solveInBrowser(item)}
-								>
-									Spręsti naršyklėje
-								</Button>
-							{/if}
-							<Button
-								variant="quiet"
-								loading={working[item.id] === 'resolve'}
-								disabled={working[item.id] !== undefined}
-								onclick={() => resolve(item)}
-							>
-								Išspręsta
-							</Button>
-							{#if item.browser_url && why(item) && !open}
-								<span class="text-xs text-ink-subtle">{why(item)}</span>
-							{/if}
-						</div>
+						<AttentionActions
+							id={item.id}
+							label={item.label}
+							{onchanged}
+							disabled={opening !== undefined}
+						>
+							{#snippet before(resolving)}
+								{#if inBrowser && !open}
+									<Button
+										loading={opening === item.id}
+										disabled={why(item) !== undefined || opening !== undefined || resolving}
+										title={why(item)}
+										onclick={() => solveInBrowser(item)}
+									>
+										Spręsti naršyklėje
+									</Button>
+								{/if}
+							{/snippet}
+						</AttentionActions>
+						{#if inBrowser && !open && why(item)}
+							<p class="-mt-1 text-xs text-ink-subtle">{why(item)}</p>
+						{/if}
 					</li>
 				{/each}
 			</ul>

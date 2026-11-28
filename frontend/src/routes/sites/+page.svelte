@@ -24,9 +24,10 @@
 		PageHeader,
 		Skeleton,
 		formatRelativeDate,
+		plural,
 		toast
 	} from '$lib/ui';
-	import type { BadgeTone } from '$lib/ui/types';
+	import { sourceState } from '$lib/scans/labels';
 
 	let list = $state<SiteList | null>(null);
 	let loadError = $state<unknown>(undefined);
@@ -93,16 +94,7 @@
 
 	onMount(load);
 
-	const STATE: Record<string, { label: string; tone: BadgeTone }> = {
-		on: { label: 'Tikrinama', tone: 'success' },
-		new: { label: 'Laukia skaitytuvo', tone: 'new' },
-		off: { label: 'Išjungta', tone: 'inactive' },
-		skip: { label: 'Netikrinama', tone: 'neutral' },
-		unknown: { label: 'Klaida', tone: 'error' }
-	};
 	const waiting = $derived(list?.sites.filter((s) => s.state === 'new').length ?? 0);
-	const plural = (n: number, one: string, few: string, many: string) =>
-		n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && (n % 100 < 10 || n % 100 >= 20) ? few : many;
 </script>
 
 <svelte:head>
@@ -260,16 +252,15 @@
 		<Skeleton class="h-64" />
 	{:else}
 		{#if list.errors.length > 0}
-			<Card padding="md" class="border-status-drop-line">
-				<p class="font-medium">sites.yml ir skaitytuvų sąrašas nesutampa:</p>
-				<ul class="mt-2 list-disc pl-5 text-sm">
-					{#each list.errors as error (error)}<li>{error}</li>{/each}
-				</ul>
-			</Card>
+			<ErrorNotice
+				title="sites.yml ir skaitytuvų sąrašas nesutampa"
+				message={list.errors.join('; ')}
+			/>
 		{/if}
 		<Card padding="none">
 			<ul class="divide-y divide-line">
 				{#each list.sites as site (site.url)}
+					{@const state = sourceState(site.state)}
 					<li class="flex flex-wrap items-start gap-x-4 gap-y-1 px-4 py-3">
 						<div class="min-w-0 flex-1">
 							<p class="font-medium">{site.name}</p>
@@ -281,9 +272,7 @@
 							>
 							{#if site.note}<p class="mt-1 text-sm text-ink-subtle">{site.note}</p>{/if}
 						</div>
-						<Badge tone={STATE[site.state]?.tone ?? 'neutral'}>
-							{STATE[site.state]?.label ?? site.state}
-						</Badge>
+						<Badge tone={state.tone}>{state.label}</Badge>
 					</li>
 				{/each}
 			</ul>

@@ -177,3 +177,11 @@ def test_listing_location_column_is_geography_in_wgs84():
         row = cursor.fetchone()
 
     assert row == (4326, "Point")
+
+
+def test_image_builds_leave_the_backups_out():
+    """The dumps in backups/ hold the owner's notes and home point. The Dockerfile copies the
+    whole folder into the image, so the ignore file is what keeps them out of a layer."""
+    ignored = (BACKEND / ".dockerignore").read_text().splitlines()
+
+    assert "backups/" in ignored

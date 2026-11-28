@@ -85,8 +85,8 @@
 				<span>Būsena</span>
 				<span class="text-right">Rasta</span>
 				<span class="text-right">Nauji</span>
-				<span class="text-right">Atnaujinti</span>
-				<span class="text-right">Atmesti</span>
+				<span class="text-right">Atnaujinta</span>
+				<span class="text-right">Nepriimta</span>
 				<span class="text-right">Trukmė</span>
 			</div>
 
@@ -132,7 +132,7 @@
 								<span
 									class={cx(
 										'lg:order-5 lg:pt-0.5 lg:text-right',
-										run.items_new > 0 ? 'font-medium text-status-success' : 'lg:text-ink-subtle'
+										run.items_new > 0 ? 'font-medium text-status-new' : 'lg:text-ink-subtle'
 									)}
 								>
 									<span class="mr-1 text-xs font-normal text-ink-subtle lg:hidden">Nauji</span>{formatNumber(run.items_new)}
@@ -146,7 +146,7 @@
 										run.items_dropped > 0 ? 'text-status-warning' : 'lg:text-ink-subtle'
 									)}
 								>
-									<span class="mr-1 text-xs text-ink-subtle lg:hidden">Atmesta</span>{formatNumber(run.items_dropped)}
+									<span class="mr-1 text-xs text-ink-subtle lg:hidden">Nepriimta</span>{formatNumber(run.items_dropped)}
 								</span>
 								<span class="hidden lg:order-8 lg:block lg:pt-0.5 lg:text-right lg:text-ink-muted">
 									{formatDuration(run.started_at, run.finished_at, now)}

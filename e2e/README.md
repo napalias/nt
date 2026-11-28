@@ -92,7 +92,7 @@ A test fails on any of these even if it never looks:
 
 - **Real sites.** No portal is visited; photos and tiles are stubs. Spiders have their own tests.
 - **A real mailbox or Telegram.** No channel is configured, nothing is sent: "Siųsti dabar" and
-  "Sutvarkyta, tęsti skenavimą" (which queues a scan) are never pressed.
+  "Sutvarkyta, nuskaityti" (which queues a scan) are never pressed.
 - **A real geocoder.** Address search (Nominatim) is not exercised; the suite adds areas by
   clicking the map.
 - **Sending a duplicate verdict.** It is a permanent decision with no undo in the API. Only the

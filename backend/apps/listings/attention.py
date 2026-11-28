@@ -119,7 +119,7 @@ def _mass_miss_steps(spider: str, url: str, since: date | None, property_type: s
         "Pirmiausia peržiūrėkite, kas būtų išjungta:\n"
         f"   {command} --dry-run\n"
         "   Jei sąraše tik seni skelbimai, paleiskite tą pačią komandą be --dry-run.\n"
-        "3. Tada čia paspauskite „Sutvarkyta, tęsti skenavimą“: šaltinis bus nuskaitytas iš naujo."
+        "3. Tada čia paspauskite „Sutvarkyta, nuskaityti“: šaltinis bus nuskaitytas iš naujo."
     )
 
 
@@ -141,8 +141,8 @@ def what_to_do(
             "profilis su užblokuotu puslapiu (jei ne, spauskite „Spręsti naršyklėje“).\n"
             "2. Ten išspręskite patikrą arba prisijunkite patys (programa slaptažodžių "
             "nesaugo).\n"
-            "3. Paspauskite „Uždaryti“ arba „Išspręsta“: šaltinis bus nuskaitytas iš naujo "
-            "toje pačioje naršyklėje su ta pačia sesija."
+            "3. Paspauskite „Uždaryti“ arba „Sutvarkyta, nuskaityti“: šaltinis bus nuskaitytas iš "
+            "naujo toje pačioje naršyklėje su ta pačia sesija."
         )
     if kind in SESSION_KINDS:
         where = f" ({url})" if url else ""
