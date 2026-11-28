@@ -1450,6 +1450,37 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   (`scraper_worker` stopped; scans wait and nothing is lost) so that alio, capital and
   realu are not rescanned before the rule is tightened, and sent the three shapes to the
   builder of that rule.
+- 11:50 The rule is tightened and merged (27179a7): when the stored text and the new one
+  have the same words and differ in punctuation only where a piece was cut or after the
+  last word, it is the parser's change; a contact cue left with "Nr." or "numeriu" counts
+  as a cut contact line. A punctuation change anywhere else, or a changed word, still logs
+  (tested with a real edit next to a leftover). Listings tests 1651 pass, lint clean. The
+  scan worker runs again; I read every change-log row the next scans write.
+  One thing that rule does not solve, seen in row 23: a broker's role and name at the end
+  of a longer line ("…; Pardavimų vadovė <name>") survive the filter. No saved page has
+  that shape, so no safe rule could be derived; it needs that alio page saved first.
+- 12:03 More real scans, and two more things they showed (times yours):
+
+  | Scan | Result | Walk complete | Found / new / updated / unchanged / dropped |
+  |---|---|---|---|
+  | pamario-nt houses 13:43 | ok | **yes, for the first time** | 1 / 0 / 0 / 1 / 0 |
+  | pamario-nt plots 13:44 | empty (no plots listed) | no, as before | 0 |
+  | alginosnt houses and plots 13:52 | ok | yes | 3 and 1 |
+  | capital plots 13:55 | ok | **no** | 15 / 0 / 11 / 4 / 0 |
+  | kretingosskelbimai houses 13:56 | ok | yes | 9 / 0 / 0 / 9 / 0 |
+
+  - **capital stopped being complete.** Its new rule ends a walk when the page's result count
+    is reached. On the live site it was not: 15 cards walked, the count never confirmed
+    them, the next page brought nothing new, and the walk ended "failed"; yesterday the
+    same walk counted as complete. A scan that is never complete never detects removed ads.
+    Fixed by me, tests first (6aa4d2a): capital keeps the count and otherwise infers the
+    end, as before, like skelbiu and alio. Why the count did not match needs a saved page
+    of that live list. Scrapers 820 pass.
+  - **A fourth false row, id 25 (alio), of a different kind.** The page says "Parduoda
+    savininkas, tel. <number>". The filter cut the whole line as a contact line, so the
+    fact that the owner sells went with it, and the store logged the difference. Scan
+    worker paused again; the rule's builder is making a line that says who sells keep the
+    fact and lose only the contact. 11 capital ads were rewritten quietly in the same hour.
 
 ### What you need to do after this round
 
