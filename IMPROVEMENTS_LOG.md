@@ -1651,6 +1651,37 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   it checks the diff and the screenshots at three widths; I read the diff and rerun the
   suites on `main` before it merges. Held out and still yours (D31, now narrower): a link
   from the list to the map, and filter controls on the map.
+- 18:33 **You answered: push yes, catch-ups yes, realu scan yes.** What I did, in order:
+  - **A backup first:** `backups/realestate_20261128_203812.dump`, proven by the restore
+    drill (counts match in all 52 tables; the scratch copy dropped).
+  - **Wrong pins:** 137 today (133 made by a query that named no place, 4 by an old
+    spelling of a query). The run moved 131, found 2 already where they belong, kept 2
+    old-spelling pins it cannot better, and left 2 that nothing answers. A dry run after it
+    lists those last 4 and no other. Measured against the backup copy: 122 of the 131 are
+    realu ads. They had sat on 10 points (70 on one, 45 on another), a median of 124 km
+    from where they are now, the farthest 289 km. Now they are on 51 points: 14 at street
+    level, 117 as approximate pins at their settlement or municipality, which the map
+    draws as "exact place unknown" and the daily job asks about again. **A correction:** I
+    told you these ads were left out of the list, the digest and the alerts by your
+    distance limit. They were not. No home point and no limit are set, and the list holds
+    425 properties before and after. What was wrong, and is right now, is the map.
+  - **Marks:** "seen" written on 21 listings in 17 merged groups (mark rows 176 to 189).
+    Favourites (4), hidden (2), stages (59) and notes (none) are as they were. A dry run
+    after it finds nothing left.
+  - **Old descriptions:** 3 ads no scan sees again (alio 2, skelbiu 1; one more than this
+    afternoon) lost their signature lines, 422 characters in all. No change-log row was
+    written. A dry run after it finds 0.
+  - **realu:** queued at 18:43 through the app's own task, both targets with the
+    registry's ten pages: the scan tomorrow's schedule would run. A watcher of mine only
+    reads. The result is in the next entry.
+  - **A slip of mine, undone:** to compare the pins I ran `create extension dblink` on your
+    live database. It was not in the backup copy and nothing depended on it; I dropped it
+    two minutes later and the list of extensions is what it was. The comparison was then
+    made from Python over two read-only connections, and my scratch copy
+    (`nt_pins_check_20261128`) is dropped.
+  - **Push: not yet.** The unpushed log named two of your other projects, one line each. I
+    reworded both lines (5789952), but the old wording is in the history a push publishes.
+    That is yours to decide, so I asked before pushing.
 
 ### What you need to do after this round
 
@@ -1659,21 +1690,18 @@ the live browser's move to a sandboxed Chromium (S6, see below).
 your time, a backup taken after it restored in the drill, and the catch-up of marks has
 its dry-run numbers below.)*
 
-1. **Three catch-ups of your stored data. Each is a write to your database, so each waits
-   for your word; say "run them" and I do, or run them yourself.** All three were dry-run
-   on 28 Nov and delete nothing.
-   - **Wrong pins, the one that matters:**
-     `docker compose exec backend python manage.py regeocode_listings --wrong-pins --dry-run`,
-     then without `--dry-run`. Of 514 active ads, 143 sit on a pin made by a query that named
-     no place ("k." is a taxiway at Šiauliai airport, "m." a street in Salantai). They show
-     wrong on the map and your distance limit leaves them out of the list, the digest and
-     the alerts. New ads are pinned correctly since 28 Nov; these 143 are not fixed by scans,
-     because the store keeps a stored pin when a new one is less precise.
-   - **Marks of ads merged before 27 Nov:** `reconcile_marks --dry-run`, then for real. It
-     would put "seen" on 21 copies of properties you have already looked at; no note,
-     stage, viewing time or reminder would change.
-   - **Broker signatures in ads no scan sees again:** `scrub_descriptions --dry-run`, then
-     for real: 2 inactive ads. Active ads lose theirs at their next scan.
+1. **The three catch-ups of your stored data are done** (28 Nov, on your "yes"; the entry
+   of 18:33 has the numbers). Nothing was deleted, and the backup taken just before is
+   `backups/realestate_20261128_203812.dump`.
+   - **Wrong pins:** 131 moved to where their ads are. They had shown up to 289 km away on
+     the map ("k." is a taxiway at Šiauliai airport, "m." a street in Salantai). 117 of
+     them are approximate pins now; 4 are left that the geocoder cannot settle:
+     `docker compose exec backend python manage.py regeocode_listings --wrong-pins --dry-run`
+     lists them. My earlier line that a distance limit kept these ads out of your list was
+     wrong: you have no home point and no limit set.
+   - **Marks of ads merged before 27 Nov:** "seen" is on the 21 copies of properties you
+     had already looked at.
+   - **Broker signatures in ads no scan sees again:** cut from 3 inactive ads.
 2. **Give Docker's virtual machine room** (Docker Desktop, Settings, Resources): it has 8 GB
    and no swap, and it killed processes for memory three times in two days, the third time
    taking the whole app down for 24 minutes. Swap of 2 GB or more, or more memory, either
