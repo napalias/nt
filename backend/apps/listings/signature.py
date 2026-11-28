@@ -799,9 +799,11 @@ def back_from_retired_rule(
     """Whether `incoming` is `old` (the stored text, or it less what today's filter cuts) with
     what the retired rule cut put back, words only. Every run of words `incoming` adds must be:
 
-    - inside a unit of `incoming` the retired rule cuts whole: a call-me sentence today's
-      filter keeps as a fact ("..., susisiekite, aptarsime galimybes!" after the plots on
-      offer). The stored text is then what that rule made of the sighting; beside it `old` may
+    - inside a unit of `incoming` the retired rule cuts whole, holding the call-me word it cut
+      that unit for: a call-me sentence today's filter keeps as a fact ("..., susisiekite,
+      aptarsime galimybes!" after the plots on offer). Words added elsewhere in such a unit,
+      without one, are the seller's. The stored text is then what that rule made of the
+      sighting; beside it `old` may
       lack a few short runs (at most `max_run_words` each, `max_share` of its words together),
       what the stored reading of a text joined with spaces keeps of a signature; or
     - whole lines of a text with line breaks, when `stored` holds no line with a call-me word
@@ -822,7 +824,7 @@ def back_from_retired_rule(
         keys = _word_keys(unit)
         new_words.extend(keys)
         unit_of.extend([number] * len(keys))
-    added: set[int] = set()
+    runs: list[range] = []
     deleted = 0
     matcher = SequenceMatcher(None, old_words, new_words, autojunk=False)
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
@@ -831,19 +833,22 @@ def back_from_retired_rule(
         if i2 - i1 > max_run_words:
             return False
         deleted += i2 - i1
-        added.update(range(j1, j2))
-    if not added:
+        if j2 > j1:
+            runs.append(range(j1, j2))
+    if not runs:
         return False  # nothing came back: the rules for deletions decide
+    added = {j for run in runs for j in run}
     has_lines = "\n" in incoming.strip()
     written = not any(CALL_ME.search(unit) for unit in _unit_texts(stored or ""))
     whole = {
         u for u in range(len(units)) if all(j in added for j, n in enumerate(unit_of) if n == u)
     }
     by_whole_line = False
-    for j in added:
-        if retired[unit_of[j]]:
+    for run in runs:
+        # the call-me sentence the retired rule cut its unit for, and today's filter keeps
+        if all(retired[unit_of[j]] for j in run) and any(CALL_ME.search(new_words[j]) for j in run):
             continue
-        if not (has_lines and written and unit_of[j] in whole):
+        if not (has_lines and written and all(unit_of[j] in whole for j in run)):
             return False
         by_whole_line = True
     if by_whole_line and deleted:

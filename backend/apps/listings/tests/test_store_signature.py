@@ -395,6 +395,29 @@ class TestFactsComeBack:
         listing.refresh_from_db()
         assert listing.description_clean == CLEAN
 
+    GLUED_FACTS = "Žemės ūkio naudmenų našumo balas: 45.8; Atlikti kadastriniai matavimai;"
+
+    @pytest.mark.parametrize(
+        ("incoming", "logged"),
+        [
+            (f"{GLUED_FACTS} {NEIGHBOUR_PLOTS}", []),
+            (
+                f"{GLUED_FACTS.replace('Atlikti', 'Atlikti nauji')} {NEIGHBOUR_PLOTS}",
+                ["description"],
+            ),
+        ],
+    )
+    def test_in_one_glued_sentence_only_the_call_me_coming_back_is_quiet(
+        self, settings, incoming, logged
+    ):
+        """A text joined with spaces: the plots sentence runs on from the facts before it (no
+        full stop after ";"), so the retired rule cut the whole run. Only the call-me sentence
+        coming back is the parser's; a word the seller adds to the facts is not."""
+        self.window_ends(settings, 0)
+        listing = held(self.GLUED_FACTS)
+        rescan(incoming)
+        assert [field for field, _, _ in rows(listing)] == logged
+
     def test_one_day_after_the_window_the_return_is_logged(self, settings):
         self.window_ends(settings, -1)
         listing = held(OVER_CUT)
