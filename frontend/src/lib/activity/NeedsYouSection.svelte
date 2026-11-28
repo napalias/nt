@@ -1,7 +1,7 @@
 <script lang="ts">
 	/*
 	 * "Reikia jūsų": open attention items. Each has the same two actions as on /scans
-	 * ("Sutvarkyta, nuskaityti iš naujo", "Atmesti"; lib/scans/AttentionActions). "Spręsti
+	 * ("Sutvarkyta, nuskaityti", "Atmesti"; lib/scans/AttentionActions). "Spręsti
 	 * naršyklėje" is offered only for what a browser can solve (a CAPTCHA, a check, a login):
 	 * opening the item's page in the live browser and closing it there resolves the item and
 	 * scans again. The steps of any other kind (a scan that found too few ads, say) are read on
@@ -101,11 +101,11 @@
 							{onchanged}
 							disabled={opening !== undefined}
 						>
-							{#snippet before()}
+							{#snippet before(resolving)}
 								{#if inBrowser && !open}
 									<Button
 										loading={opening === item.id}
-										disabled={why(item) !== undefined || opening !== undefined}
+										disabled={why(item) !== undefined || opening !== undefined || resolving}
 										title={why(item)}
 										onclick={() => solveInBrowser(item)}
 									>

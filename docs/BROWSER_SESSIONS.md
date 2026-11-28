@@ -12,7 +12,7 @@ When a scan meets a CAPTCHA, a bot check or a login wall, it does not fail silen
 opens an item in the **needs-attention queue**, tells you once (e-mail and/or Telegram,
 whichever is configured), stops that source's crawl politely, and, for a session source,
 opens the blocked page in the live browser for you. You solve it there and press "Uždaryti"
-(or "Išspręsta"). The source is then scanned again, in the same browser, with the same
+(or "Sutvarkyta, nuskaityti"). The source is then scanned again, in the same browser, with the same
 profile.
 
 No CAPTCHA solver is wired in, paid or free. The interface for one exists
@@ -82,7 +82,7 @@ browser opens on the screen. The message and the item point to `APP_BASE_URL/act
 
 - Close it ("Uždaryti", or close the window) and the item is resolved: the scan is queued
   again and runs in the same browser on the same profile.
-- "Išspręsta" on the item does the same, and also closes the browser opened for it.
+- "Sutvarkyta, nuskaityti" on the item does the same, and also closes the browser opened for it.
   "Atmesti" closes the item and the browser, with no scan.
 - A block session that runs out of time leaves the item open.
 - If another session already holds the screen, nothing is opened; the item and the message
@@ -279,7 +279,7 @@ Settings, all optional, in `.env` (`backend/config/settings/base.py` and
    `pnpm session <source> [url]`.
 3. Log in or pass the check yourself in that browser, like on any website. Type your
    password there only. "Visas ekranas" makes it bigger; Esc leaves full screen.
-4. Press "Uždaryti" (or close the browser window, or "Išspręsta" on the item). The item
+4. Press "Uždaryti" (or close the browser window, or "Sutvarkyta, nuskaityti" on the item). The item
    closes, and the source is queued for one scan through the same profile, in the same
    browser (`tasks.resume_after_attention` → `run_spider` → the `browser` queue). Watch it
    under "Dabar". "Atmesti" closes the item without a scan. Nothing is ever deleted.

@@ -1,7 +1,7 @@
 <script lang="ts">
 	/*
 	 * What the owner can do with one needs-attention item, the same on /scans and on /activity:
-	 * "Sutvarkyta, nuskaityti iš naujo" (queues a new scan), "Atmesti" (asks first, queues
+	 * "Sutvarkyta, nuskaityti" (queues a new scan), "Atmesti" (asks first, queues
 	 * nothing), and optionally a first action of the page's own (`before`, the live browser).
 	 */
 	import type { Snippet } from 'svelte';
@@ -15,9 +15,12 @@
 		label: string;
 		/** Called after the item was closed (or turned out to be closed already): reload the lists. */
 		onchanged: () => void;
-		/** Another action in front of the two, disabled together with them while one runs. */
-		before?: Snippet;
-		/** True while something else of the page's own is working on this item. */
+		/**
+		 * Another action in front of the two. It is called with `true` while "resolve" is
+		 * running, so it can disable itself too (the page cannot see that state).
+		 */
+		before?: Snippet<[boolean]>;
+		/** True while something else of the page's own is working on this item: disables both. */
 		disabled?: boolean;
 	}
 
@@ -63,8 +66,8 @@
 
 <!-- Resolve queues a new scan; dismiss queues nothing. -->
 <div class="flex flex-wrap items-center gap-2">
-	{@render before?.()}
-	<Button loading={resolving} {disabled} onclick={resolve}>Sutvarkyta, nuskaityti iš naujo</Button>
+	{@render before?.(resolving)}
+	<Button loading={resolving} {disabled} onclick={resolve}>Sutvarkyta, nuskaityti</Button>
 	<Button variant="quiet" disabled={resolving || disabled} onclick={() => (confirmDismiss = true)}>
 		Atmesti
 	</Button>
