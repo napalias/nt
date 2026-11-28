@@ -16,7 +16,9 @@ data cannot reach an item.
 
 A reserved object stays in the results with a "Rezervuota" sticker on its card and "Objektas
 rezervuotas" over its own photos (`.estate-swiper .reserved-sticker`, seen 2026-11-21); the
-latter goes into `_status_marks`, and the pipeline keeps the ad active and records it.
+latter goes into `_status_marks` with the page's "Statusas" row ("Aktyvus" on every saved page,
+the reserved one too), and the pipeline decides: a reserved ad stays active and is recorded, a
+sold one is dropped.
 
 Pages are numbered by the form field `page`, not by the URL; the reply's `current_page` and
 `last_page` say which page of how many it is, and the walk is complete on the last
@@ -111,7 +113,7 @@ TITLE_SIZE = re.compile(r"^[\d.,\s]+(?:a|ar\w*|ha)\b\s*", re.IGNORECASE)
 # The reservation badge over the listing's own photos ("Objektas rezervuotas"; checked live on a
 # reserved house, 2026-11-21). Scoped to the main gallery: the similar-ads cards lower on the
 # page are the index's card template, whose own "Rezervuota" sticker is `.reserved-sticker` too.
-# How realu marks a sold ad was not seen.
+# How realu marks a sold ad was not seen; the "Statusas" row goes along (`_status_marks`).
 STATUS_BADGE = ".estate-swiper .reserved-sticker"
 ESTATE_ID = re.compile(r"realu(\d+)/?$")
 ENERGY_CLASS = re.compile(r"^[A-G]\+{0,2}$")
@@ -289,7 +291,7 @@ class RealuSpider(ListingSpider):
                 "price_per_sqm": clean(response.css("h1.title .area::text").get()),
             },
             scraped_at=datetime.now(UTC).isoformat(),
-            _status_marks=mark_texts(response.css(STATUS_BADGE)),
+            _status_marks=self._status_marks(response, info),
         )
         for label, value in info.items():
             if "energ" in label.lower() and ENERGY_CLASS.match(value):
@@ -332,7 +334,7 @@ class RealuSpider(ListingSpider):
                 **plots.land_facts(purpose, None),
             },
             scraped_at=datetime.now(UTC).isoformat(),
-            _status_marks=mark_texts(response.css(STATUS_BADGE)),
+            _status_marks=self._status_marks(response, info),
         )
         map_box = response.css("#estate-location-meta-map")
         point = lt_point(map_box.attrib.get("data-latitude"), map_box.attrib.get("data-longitude"))
@@ -356,6 +358,15 @@ class RealuSpider(ListingSpider):
         if self._area_name and "sav." not in place:
             place = ", ".join(part for part in (place, self._area_name) if part)
         return place
+
+    @staticmethod
+    def _status_marks(response: Response, info: dict[str, str]) -> list[str]:
+        """The reservation badge over the photos, and the page's own "Statusas" row, as
+        capital passes its own: the pipeline decides what they mean. "Aktyvus" is the only
+        value on the saved pages (the reserved house too) and means nothing to it; what the
+        row says for a sold or reserved object was not seen."""
+        status = info.get("Statusas", "")
+        return [*mark_texts(response.css(STATUS_BADGE)), *([status] if status else [])]
 
     @staticmethod
     def _description(response: Response) -> str:

@@ -515,19 +515,45 @@ class RealuTest(SpiderMarksMixin, unittest.TestCase):
         item = self.one(REALU_RESERVED, read_fixture("realu_detail_house_reserved.html"))
         self.assertEqual(item["source_id"], "158249")
         self.assertEqual(item["price"], "210000")
-        self.assertEqual(item["raw_data"]["info"]["Statusas"], "Aktyvus")  # says nothing
-        self.assert_reserved(item, ["Objektas rezervuotas"])
+        self.assertEqual(item["raw_data"]["info"]["Statusas"], "Aktyvus")
+        # The badge says reserved; the page's own "Statusas" row is passed on too (F13), and
+        # "Aktyvus" means nothing to the pipeline.
+        self.assert_reserved(item, ["Objektas rezervuotas", "Aktyvus"])
 
     def test_an_ordinary_house_is_for_sale(self) -> None:
         item = self.one(REALU_HOUSE, read_fixture("realu_detail_house.html"))
-        self.assertEqual(item["_status_marks"], [])
+        self.assertEqual(item["_status_marks"], ["Aktyvus"])  # "Statusas: Aktyvus"
         self.assert_for_sale(item)
+
+    def test_a_house_whose_status_row_says_sold_is_dropped(self) -> None:
+        # F13: like capital, realu's "Statusas" row reaches the pipeline, which decides. Only
+        # "Aktyvus" was seen on the saved pages; a sold value is the shared vocabulary's word.
+        markup = read_fixture("realu_detail_house.html")
+        self.assertIn("<span>Aktyvus</span>", markup)
+        item = self.one(
+            REALU_HOUSE, markup.replace("<span>Aktyvus</span>", "<span>Parduotas</span>")
+        )
+        self.assert_sold(item, ["Parduotas"])
+
+    def test_a_house_whose_status_row_says_reserved_is_reserved(self) -> None:
+        markup = read_fixture("realu_detail_house.html").replace(
+            "<span>Aktyvus</span>", "<span>Rezervuotas</span>"
+        )
+        self.assert_reserved(self.one(REALU_HOUSE, markup), ["Rezervuotas"])
+
+    def test_a_plot_whose_status_row_says_sold_is_dropped(self) -> None:
+        markup = read_fixture("realu_detail_site_jokubavas.html").replace(
+            "<span>Aktyvus</span>", "<span>Parduotas</span>"
+        )
+        url = "https://www.realu.lt/parduodamas-sklypas-jokubavo-k-kretingos-r-sav-17-a-ploto-realu113612"
+        (item,) = details_of(make_spider(RealuSpider, target="plot"), make_response(url, markup))
+        self.assert_sold(item, ["Parduotas"])
 
     def test_a_reserved_similar_ad_does_not_mark_the_page(self) -> None:
         markup = read_fixture("realu_detail_house.html").replace(
             "</body>", REALU_SIMILAR_RESERVED + "</body>"
         )
-        self.assertEqual(self.one(REALU_HOUSE, markup)["_status_marks"], [])
+        self.assertEqual(self.one(REALU_HOUSE, markup)["_status_marks"], ["Aktyvus"])
 
 
 if __name__ == "__main__":
