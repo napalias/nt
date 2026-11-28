@@ -795,24 +795,24 @@ no migration drift; frontend check 0 errors (5 warnings, all in the old `/search
 | A7 | A private copy started by `wt.sh` (and the scraper tests) carries your real Telegram and e-mail settings, so a click there could message you. | yes | merged (Sonnet) |
 | A8 | No test fails when someone adds a delete path, a DELETE route, a model change without a migration, a pipeline order that stores before scrubbing, an impolite scraper default, or a spider without `async def start()`. | yes | merged (Sonnet ×2) |
 | A9 | A re-post makes an old property "new": the card's "Naujas", the newest sort and "first seen" come from the copy with the most photos, not from the first sighting. | by the builder's failing test | merged (Opus). The digest and the alerts still judge "new" per listing, so a re-post can still be announced: planned |
-| A10 | A Telegram digest goes out in parts. If a later part fails, the whole digest counts as failed and the hourly catch-up sends the first parts again. | from the report | planned |
+| A10 | A Telegram digest goes out in parts. If a later part fails, the whole digest counts as failed and the hourly catch-up sends the first parts again. | from the report | merged 28 Nov (4a8b006) |
 | A11 | A failed instant alert is only a line in the worker log. After the 6 hour window those ads are never announced and nothing tells you. | from the report | planned; the visible record needs one new column |
 | A12 | A geocode fallback query drops the municipality, is not bounded, and a hit is kept for good, so a village name that exists twice can pin an ad in another district. | plausible, not reproduced | planned, test first |
-| A13 | Smaller: no timeout or retry limit on Claude calls; a photo that timed out once is never fetched again; the first mark on an ad can collide with the "seen" batch (a 500); a few endpoints run one query per row. | from the report | planned |
+| A13 | Smaller: no timeout or retry limit on Claude calls; a photo that timed out once is never fetched again; the first mark on an ad can collide with the "seen" batch (a 500); a few endpoints run one query per row. | from the report | merged 28 Nov (e00d1f6, 493d121); two small one-query-per-row places left |
 | A14 | Making history undeletable in the database too (`PROTECT` on the foreign keys from price history and the change log). | yes | yours, D13 |
 
 **Tests and tooling**
 
 | # | Finding | Checked | State |
 |---|---|---|---|
-| B1 | Four tests can never fail in the normal run: they skip when a path or a package is missing (`classifier/tests/test_criteria.py:267`, `listings/tests/test_sites_file.py:100`, `listings/tests/test_live_browser.py:729`, `classifier/tests/test_judge_sdk.py:12`). The baseline's "2 skipped" is part of this. | from the report | planned |
-| B2 | Both project hooks have never fired. `scripts/hooks/*.sh` read `$TOOL_INPUT` and `$TOOL_OUTPUT`, which nothing sets; the hook input arrives on stdin. | yes | planned |
-| B3 | `/project:scrape` and `/project:update` pass `-a property_type=` and `-a region=`, which the spider ignores, so they run the same house crawl three times against the portal. | from the report | planned |
+| B1 | Four tests can never fail in the normal run: they skip when a path or a package is missing (`classifier/tests/test_criteria.py:267`, `listings/tests/test_sites_file.py:100`, `listings/tests/test_live_browser.py:729`, `classifier/tests/test_judge_sdk.py:12`). The baseline's "2 skipped" is part of this. | from the report | merged 28 Nov (2876eb7) |
+| B2 | Both project hooks have never fired. `scripts/hooks/*.sh` read `$TOOL_INPUT` and `$TOOL_OUTPUT`, which nothing sets; the hook input arrives on stdin. | yes | merged 28 Nov (2876eb7) |
+| B3 | `/project:scrape` and `/project:update` pass `-a property_type=` and `-a region=`, which the spider ignores, so they run the same house crawl three times against the portal. | from the report | merged 28 Nov (2876eb7) |
 | B4 | `.claude/settings.local.json` is committed, and it pre-approves `docker compose *` (so `down -v` too), `docker volume *`, `git *` and a byte dump of `.env`. | yes | yours, D12 |
 | B5 | `BUILD_PLAN.md` has 0 of 98 boxes ticked, so `/project:next` and `/project:build` always pick Phase 0; `build.md` says stop at phase boundaries, `CLAUDE.md` says never wait. | from the report | yours, D15 |
-| B6 | `wt.sh`: two checkouts whose folder names differ only in punctuation share one database and containers; nothing ever drops a checkout's database or volume; `--create-db` after a new migration is not documented. | from the report | planned |
-| B7 | The e2e suite never tests a failed request on any page, and the instant-alert switch on `/filters` is untested. | from the report | planned |
-| B8 | Small: `frontend/package.json` has a `lint` script with no eslint; `scripts/wt_shot.py` returns 0 after a console error or an HTTP 500. | from the report | planned |
+| B6 | `wt.sh`: two checkouts whose folder names differ only in punctuation share one database and containers; nothing ever drops a checkout's database or volume; `--create-db` after a new migration is not documented. | from the report | merged 28 Nov (2876eb7) |
+| B7 | The e2e suite never tests a failed request on any page, and the instant-alert switch on `/filters` is untested. | from the report | merged 28 Nov (444f701) |
+| B8 | Small: `frontend/package.json` has a `lint` script with no eslint; `scripts/wt_shot.py` returns 0 after a console error or an HTTP 500. | from the report | merged 28 Nov (2876eb7) |
 
 **Docs against code** (all merged, cdbb57f)
 
@@ -828,21 +828,21 @@ for you: `PUBLIC_API_URL` is set in `docker-compose.yml` and `prod.yml` and read
 
 | # | Page | Finding | Kind | State |
 |---|---|---|---|---|
-| U1 | triage | A plot's land purpose and utilities are never shown, so farm land looks like a building plot (`lib/triage/AdView.svelte`). | defect | planned |
+| U1 | triage | A plot's land purpose and utilities are never shown, so farm land looks like a building plot (`lib/triage/AdView.svelte`). | defect | merged 27 Nov (b8733a9) |
 | U2 | list | Eight buttons and a stage select on every card. At 1440 px "Nepatinka ši vieta" sits alone on a second row; on a phone the actions take four rows. | rule breach | the layout: planned; which buttons stay: yours, D14 |
 | U3 | list | About 405 px of header and filters before the first ad on a laptop: one and a half ads per screen. | taste | yours, D14 |
-| U4 | map | Opens on the home point at a fixed zoom. A phone shows 1 of 10 ads while the bar says "10 skelbimų". | defect | planned |
-| U5 | map | Builds its own query instead of `toFeedQuery`, so most list filters do not exist there, and it names the shared ones differently. | rule breach | planned |
-| U6 | map, list (phone) | Controls sit off-screen in a sideways scroller with no cue; the view tabs are 32 px tall (your rule is 40). | defect | planned |
-| U7 | compare, ad page | A photo that fails to load is drawn three different ways. | defect | planned |
-| U8 | ad page | No Slėpti or Atmesti, though the card has both; the note is a section and also a button. | rule breach | planned |
+| U4 | map | Opens on the home point at a fixed zoom. A phone shows 1 of 10 ads while the bar says "10 skelbimų". | defect | merged 27 Nov (b8733a9) |
+| U5 | map | Builds its own query instead of `toFeedQuery`, so most list filters do not exist there, and it names the shared ones differently. | rule breach | not built, yours: it changes which filters the map has |
+| U6 | map, list (phone) | Controls sit off-screen in a sideways scroller with no cue; the view tabs are 32 px tall (your rule is 40). | defect | merged 27 Nov (b8733a9) |
+| U7 | compare, ad page | A photo that fails to load is drawn three different ways. | defect | merged 27 Nov (b8733a9) |
+| U8 | ad page | No Slėpti or Atmesti, though the card has both; the note is a section and also a button. | rule breach | merged 27 Nov (b8733a9) |
 | U9 | ad page (phone) | The description starts about 1,750 px down; "not enough similar ads" fills a whole card. | taste | yours, D14 |
-| U10 | map | In the legend the home swatch is the same blue dot as "Naujas", and "Namas" and "Skelbimas" look identical. | defect | planned |
+| U10 | map | In the legend the home swatch is the same blue dot as "Naujas", and "Namas" and "Skelbimas" look identical. | defect | merged 27 Nov (b8733a9) |
 | U11 | list | Two blue "new" markers (the badge, and a dot with a bold title) that disappear at different moments. | taste | yours, D14 |
-| U12 | list, triage, compare, print | Days on market is worded four ways; triage says it twice on one line. | defect | planned |
-| U13 | list, triage | Plots read "Sklypas · 25 a sklypas". | defect | planned |
+| U12 | list, triage, compare, print | Days on market is worded four ways; triage says it twice on one line. | defect | merged 27 Nov (b8733a9) |
+| U13 | list, triage | Plots read "Sklypas · 25 a sklypas". | defect | merged 27 Nov (b8733a9) |
 | U14 | compare (phone) | Only 1.3 ads fit; "Pašalinti" jumps between two places. | taste | yours, D14 |
-| U15 | progress, menu | A decorative icon on the empty board; a "Pradžia" menu entry that is just Skelbimai; `DESIGN.md` describes a nav that no longer exists. | rule breach | planned |
+| U15 | progress, menu | A decorative icon on the empty board; a "Pradžia" menu entry that is just Skelbimai; `DESIGN.md` describes a nav that no longer exists. | rule breach | merged 27 Nov (b8733a9), in part |
 
 State of this table after the page work of 27 Nov, 22:25: **merged** (b8733a9) are U1, U4, U6,
 U7, U8, U10, U12, U13 and the icon in U15. An Opus that did not build them compared before
@@ -858,19 +858,19 @@ and the taste calls. Before and after screenshots: `.shots/r4-ui-a/`.
 | # | Page | Finding | Kind | State |
 |---|---|---|---|---|
 | V1 | scans, activity | A source with an open "its scan is broken" item still shows green "Veikia", and its run green "Sėkminga". | defect | planned, after I check `listings/health.py` |
-| V2 | scans | The steps of a needs-attention item are loose paragraphs; the command wraps mid-flag, cannot be copied, and the address is not a link. | defect | planned |
-| V3 | activity, scans | The same item has two sets of buttons with different words; on Veikla "Išspręsta" closes it with no steps and no confirm. | rule breach | planned |
-| V4 | shell (phone) | Touch targets under 40 px: a nav item about 33, the menu button 36, the attention pill 32. | rule breach | planned |
-| V5 | activity, sites (phone) | The pinned page header takes 244 of 844 px. | rule breach | planned |
-| V6 | settings | A disabled number field looks enabled. | defect | planned |
-| V7 | settings | Two identical switches: one waits for Išsaugoti, the Wi-Fi one applies at once. Nothing warns about unsaved changes. | defect | planned |
-| V8 | activity | "The workers do not answer" is a grey 12 px footnote, with no error notice and no retry. | rule breach | planned |
+| V2 | scans | The steps of a needs-attention item are loose paragraphs; the command wraps mid-flag, cannot be copied, and the address is not a link. | defect | merged 28 Nov (a1430b8) |
+| V3 | activity, scans | The same item has two sets of buttons with different words; on Veikla "Išspręsta" closes it with no steps and no confirm. | rule breach | merged 28 Nov (a1430b8) |
+| V4 | shell (phone) | Touch targets under 40 px: a nav item about 33, the menu button 36, the attention pill 32. | rule breach | merged 28 Nov (a1430b8) |
+| V5 | activity, sites (phone) | The pinned page header takes 244 of 844 px. | rule breach | merged 28 Nov (a1430b8) |
+| V6 | settings | A disabled number field looks enabled. | defect | merged 28 Nov (a1430b8) |
+| V7 | settings | Two identical switches: one waits for Išsaugoti, the Wi-Fi one applies at once. Nothing warns about unsaved changes. | defect | merged 28 Nov (444f701) |
+| V8 | activity | "The workers do not answer" is a grey 12 px footnote, with no error notice and no retry. | rule breach | merged 28 Nov (a1430b8) |
 | V9 | sites | English notes from `sites.yml` show in the Lithuanian page ("Off. Ads need a login."). | defect | yours: it is your file, I do not rewrite your text. Say the word and I translate the seven notes |
-| V10 | sites | The config-error card uses the price-drop green; the page has its own copy of `plural`. | rule breach | planned |
-| V11 | locations | "Keisti / Atšaukti / Grąžinti" here, "Redaguoti / Išjungti / Įjungti" on filters and keywords; "Atšaukti" means both cancel and undo. | rule breach | planned |
+| V10 | sites | The config-error card uses the price-drop green; the page has its own copy of `plural`. | rule breach | merged 28 Nov (a1430b8) |
+| V11 | locations | "Keisti / Atšaukti / Grąžinti" here, "Redaguoti / Išjungti / Įjungti" on filters and keywords; "Atšaukti" means both cancel and undo. | rule breach | merged 28 Nov (a1430b8) |
 | V12 | duplicates (phone, tablet) | The two ads stack about 550 px apart, and their differences are not highlighted. | taste | yours, D14 |
-| V13 | scans, sites | "Atnaujinti" and "Atmesti" each mean two things on one page; "Sustabdyta" and "Išjungta" for the same state. | rule breach | planned |
-| V14 | settings, duplicates, activity | Copy slips: "Kanalai: Nenustatyta", a stale page description, "(live_browser)" shown to you. | defect | planned |
+| V13 | scans, sites | "Atnaujinti" and "Atmesti" each mean two things on one page; "Sustabdyta" and "Išjungta" for the same state. | rule breach | merged 28 Nov (a1430b8) |
+| V14 | settings, duplicates, activity | Copy slips: "Kanalai: Nenustatyta", a stale page description, "(live_browser)" shown to you. | defect | merged 28 Nov (a1430b8) |
 | V15 | menu | Five of the thirteen menu entries are the old pages; "Paieška" is both a heading and a link. | defect | yours (section 8, item 10 is still open) |
 
 **Ingest, lifecycle and scan health**
@@ -880,11 +880,11 @@ and the taste calls. Before and after screenshots: `.shots/r4-ui-a/`.
 | I1 | A crawl that is killed (`pnpm stop` or `restart`, Docker quitting) leaves its row "running". Catch-up counts that row as a scan, so that day's scan never happens and nothing reports it. Catch-up is also judged per source, not per target (house, plot). (`listings/tasks.py`, `extensions.py`) | yes, in the code before the brief | merged (Opus) |
 | I2 | Health and the scan-problem message read only a source's newest finished run. The plot crawl always runs after the house crawl, so a good plot run hides a house target that comes back empty or blocked every day. This is the cause behind V1. (`listings/health.py`, `notify.py`) | yes, in the code before the brief | merged (Opus) |
 | I3 | **The nightly backup fails open.** `pg_dump … \| gzip > file` runs through a shell, so a failed dump still exits 0, leaves a 20-byte file, is logged as completed, and the rotation then removes a real dump. Seven failed nights and no backup is left. Two reviewers found it independently. (`listings/tasks.py`) | yes | merged (Opus) |
-| I4 | When an ad is re-seen "unchanged", every column outside the content hash is frozen: location and its precision, cadastral number, energy class, floors. The write path can also replace a street-level pin with a town fallback. (`listings/store.py`) | from the report | planned |
+| I4 | When an ad is re-seen "unchanged", every column outside the content hash is frozen: location and its precision, cadastral number, energy class, floors. The write path can also replace a street-level pin with a town fallback. (`listings/store.py`) | from the report | merged 28 Nov (1875f60) |
 | I5 | A field the spider failed to read is stored as if the seller removed it. A price that fails to parse writes false price-history rows and wipes the previous price; an empty description blanks the cleaned text. (`pipelines.py`, `store.py`) | mechanism confirmed by the reviewer, how often is unknown | planned, test first |
-| I6 | The README tells you to run `seed_listings` on the live database. It writes made-up ads under real source names. | from the report | planned |
-| I7 | No `EMAIL_TIMEOUT`: an SMTP server that stalls can block a database transaction or a crawl without limit. | plausible | planned |
-| I8 | Smaller: removed-ad detection compares ad addresses as raw strings; `sites.yml` is rewritten in place with no lock. | plausible | planned |
+| I6 | The README tells you to run `seed_listings` on the live database. It writes made-up ads under real source names. | from the report | merged 28 Nov (493d121) |
+| I7 | No `EMAIL_TIMEOUT`: an SMTP server that stalls can block a database transaction or a crawl without limit. | plausible | merged 28 Nov (4a8b006) |
+| I8 | Smaller: removed-ad detection compares ad addresses as raw strings; `sites.yml` is rewritten in place with no lock. | plausible | merged 28 Nov (493d121) |
 
 **Security and operations**
 
@@ -895,10 +895,10 @@ and the taste calls. Before and after screenshots: `.shots/r4-ui-a/`.
 | S3 | No origin check on the API's write routes (only the live-browser and sites routes have one). Any web page open in your browser can post to `127.0.0.1:8000`: start paid Claude calls, send the digest, queue scans, rotate the Wi-Fi key. | a web page in your browser, also ad scripts on a portal page | reviewer confirmed for routes with no body | planned (Opus); needs the phone-gateway tests, so it needs power |
 | S4 | `ALLOWED_HOSTS = ["*"]` with debug on: a DNS-rebinding page could read and write the whole API, your home point and notes included. | a web page in your browser | plausible | planned, with S3 |
 | S5 | The older session browser serves its screen with no password and no origin check. Any page could drive a Chromium that holds your portal logins, while that fallback runs. | a web page, only while the fallback runs | plausible | yours, D18 |
-| S6 | The live browser runs Chromium as root without a sandbox on third-party pages, in a container that holds every `.env` secret and write access to `backend/` and `scrapers/`. | a malicious ad page plus a browser bug | plausible | planned |
-| S7 | The photo fetcher follows a redirect to any host, private addresses included. | a malicious ad | code confirmed | planned |
-| S8 | Server-side fetches in the frontend skip the gateway header; a future page load on a phone-allowed route would run with the Mac's rights. | nobody today | confirmed by the reviewer | planned |
-| S9 | No `.dockerignore`: every image build copies `backend/backups/*.sql.gz` (your notes, your home point) into an image layer. | nobody today | confirmed by the reviewer | planned |
+| S6 | The live browser runs Chromium as root without a sandbox on third-party pages, in a container that holds every `.env` secret and write access to `backend/` and `scrapers/`. | a malicious ad page plus a browser bug | plausible | not built: D21 |
+| S7 | The photo fetcher follows a redirect to any host, private addresses included. | a malicious ad | code confirmed | merged 28 Nov (e00d1f6) |
+| S8 | Server-side fetches in the frontend skip the gateway header; a future page load on a phone-allowed route would run with the Mac's rights. | nobody today | confirmed by the reviewer | fixed 28 Nov (cf267f6) |
+| S9 | No `.dockerignore`: every image build copies `backend/backups/*.sql.gz` (your notes, your home point) into an image layer. | nobody today | confirmed by the reviewer | fixed 28 Nov (6964b82) |
 | S10 | The phone join link is the cookie itself: it never expires and cannot be taken back from one device. `prod.yml` is unsafe if it is ever used. | someone who once saw the QR | by design | yours |
 
 **Frontend code**
@@ -908,11 +908,11 @@ and the taste calls. Before and after screenshots: `.shots/r4-ui-a/`.
 | C1 | The note dialog opens with focus on its close button, not the text field. In triage, typing a note closes it at the first space and the next letters run as decisions. (`lib/ui/Dialog.svelte`, `lib/listings/NoteDialog.svelte`) | plausible, and the existing browser test `test_keys_do_nothing_while_the_note_is_typed` passes, so it needs a repro before anyone touches it | planned, with a browser test first |
 | C2 | Every opening of the list or of triage moves the visit clock. Thirty minutes after a visit began, the next opening starts a new visit, and ads you had not looked at yet leave "Nauji" and triage. | reviewer confirmed | yours, D19 |
 | C3 | Viewing and reminder dates save on every change. Editing by keyboard sends one request per keystroke in no fixed order, and clearing one part of the date sends an empty value and wipes the booked viewing. (`lib/progress/ViewingFields.svelte`) | plausible | planned, with a browser test first |
-| C4 | Unsaved edits on Nustatymai, a filter being edited and Raktažodžiai are thrown away without a word when you leave. | reviewer confirmed | planned |
-| C5 | Once Veikla has data on screen it hides every failed refresh, also after your own click on "Atnaujinti". Old state is shown as now. | reviewer confirmed | planned |
-| C6 | Address search on the current pages still uses the old client. When the geocoder is down the page says "nerasta, pabandykite tikslesnį adresą". | reviewer confirmed | planned |
-| C7 | Undo toasts last a fixed 8 seconds, do not pause on hover or focus, and on a phone sit over the bottom bars. | timer confirmed | planned |
-| C8 | Smaller: a late answer on the ad page can land on the next ad; a failed triage decision stays counted and its retry can resend one you undid; ads seen in the last half second before leaving stay unseen; map pins cannot be reached by keyboard. | mixed | planned |
+| C4 | Unsaved edits on Nustatymai, a filter being edited and Raktažodžiai are thrown away without a word when you leave. | reviewer confirmed | merged 28 Nov (22ca100) |
+| C5 | Once Veikla has data on screen it hides every failed refresh, also after your own click on "Atnaujinti". Old state is shown as now. | reviewer confirmed | merged 28 Nov (22ca100) |
+| C6 | Address search on the current pages still uses the old client. When the geocoder is down the page says "nerasta, pabandykite tikslesnį adresą". | reviewer confirmed | merged 28 Nov (444f701) |
+| C7 | Undo toasts last a fixed 8 seconds, do not pause on hover or focus, and on a phone sit over the bottom bars. | timer confirmed | merged 28 Nov (444f701) |
+| C8 | Smaller: a late answer on the ad page can land on the next ad; a failed triage decision stays counted and its retry can resend one you undid; ads seen in the last half second before leaving stay unseen; map pins cannot be reached by keyboard. | mixed | merged 28 Nov (444f701) |
 
 **Scrapers**
 
@@ -923,8 +923,8 @@ and the taste calls. Before and after screenshots: `.shots/r4-ui-a/`.
 | P3 | Descriptions keep the broker's name, licence number, web address and "call me" lines; only phones and e-mails are scrubbed (your rule 6). Confirmed for skelbiu and alio; the builder found the same gap in realu, domoplius, capital and aruodas. | yes, in the code | built and tested (7 tests failed on the old code), **held on a branch**: yours, D20 |
 | P4 | Plot sizes are parsed by four different number rules. Plots of 10 ha or more are stored a thousand times too small on capital and realu; "x ha" on a house ad a hundred times too small. | yes, in the code; 8 new tests failed on the old code. One part of the claim was wrong: realu's plot pages were read correctly, its house pages were not; "x ha" on a house ad was wrong on alginosnt, pamario-nt and meguvosbustas. No saved page shows a plot of 1000 a or more, so those strings are each site's own number format applied to a bigger value | merged (Opus): one reader, `fields.number` and `fields.plot_ares`, for all 11 listing spiders; "1,000" is read by each site's decimal mark, taken from its saved pages, and is `None` where no page settles it (kretingosskelbimai, aruodas) |
 | P5 | Both government spiders (`infostatyba`, `tpdris`) are scheduled but were never checked against the sites: no saved page, no test, guessed selectors, and a key match that can merge different permits into one row. | plausible | yours, D16 |
-| P6 | pamario-nt: when the category redirects to its single object the walk never ends, so removed-ad detection can never run for it. | reviewer confirmed | planned |
-| P7 | A broken page after page 1, or a pager selector that stops matching, counts as the natural end, so a cut walk is marked complete and removed-ad detection trusts it. | plausible | planned |
+| P6 | pamario-nt: when the category redirects to its single object the walk never ends, so removed-ad detection can never run for it. | reviewer confirmed | merged 28 Nov (6f80779) |
+| P7 | A broken page after page 1, or a pager selector that stops matching, counts as the natural end, so a cut walk is marked complete and removed-ad detection trusts it. | plausible | merged 28 Nov (6f80779) |
 | P8 | Disguise beyond D8: the `curl_cffi` handler imitates Chrome's TLS fingerprint with our user agent removed, and the recon browser says it is Chrome 131 on a Mac. `CLAUDE.md` bans fingerprint spoofing in rule 13 and names `curl_cffi` in the stack table. | reviewer confirmed | yours, with D8 |
 | P9 | `scrapy crawl test` calls httpbin.org and writes a made-up "Test Listing — Kretinga" into whichever database it is pointed at; in the containers that is the real one, and your rule 8 means it then stays. | reviewer confirmed | planned (switch the spider's write off) |
 | P10 | Smaller: skelbiu fetches every card though the card already names its district (9 of 24 fetched only to be skipped); capital never fetches house shares, which four other sources keep as houses; realu ignores its "Statusas" row; aruodas is not built on the shared base; a race in the browser-profile lock. | mixed | planned; house shares are yours |
@@ -1645,6 +1645,17 @@ restored in the drill, and the catch-up of marks has its dry-run numbers below.)
   shape; saving that alio page would let a safe rule be written.
 - **D28. Keyboard reach of map pins.** Not built. The small honest version is a visually
   hidden list of the ads in view, each a button that opens the same card as its pin.
+- **D29. Decided by me, yours to undo: for one week a description that only lost a few
+  short runs of words logs no change** (the 14:20 and 14:28 entries above say why). It ends
+  by itself after 5 Dec. To end it sooner, put `SIGNATURE_ROLLOUT_QUIET_UNTIL=` (empty) in
+  `.env` and run `pnpm restart`; to cover a source that was blocked this week and comes back
+  later, set a later date there. What you lose while it is on: a seller who only deletes a
+  short line, or only changes punctuation, is not logged that week.
+- **D30. Three sources end a list by inference, and one of them changed on the day.**
+  capital went from "ends on its result count" to "the count, else inferred" at noon,
+  because the count never confirmed the list on the real site (D22). If you would rather
+  have a capital scan read "not complete" until a saved page explains the count, set
+  `infers_last_page = False` in `capital.py`; its removed ads then stop being detected.
 
 ### The rows that were "planned" on 27 Nov, one by one
 
@@ -1654,8 +1665,8 @@ restored in the drill, and the catch-up of marks has its dry-run numbers below.)
 | A12 | Merged, twice: the 50 km rule, then the real cause found in your data (queries that name no place) with a catch-up command. The catch-up waits for you |
 | A13 | Merged: Claude call limits and the retry cap on a duplicate pair; photo retries; the first-mark collision; the keywords list in 2 queries. Left: two other one-query-per-row places (no real saving) |
 | B1, B2, B3, B6, B8 | Merged (tooling) |
-| B7 | In the last frontend batch: a failed save and the instant-alert switch are tested now |
-| C6, C7, C8, V7 | The last frontend batch (see the last entries of the log above for its state) |
+| B7 | Merged with the last frontend batch (444f701): a failed save and the instant-alert switch are tested in the browser suite now |
+| C6, C7, C8, V7 | Merged (444f701), the last frontend batch: audited by a model that did not build it, five fixes, then my read |
 | I4, I5 | Merged (store), and the gap it named (a withdrawn price) closed in the spiders the same day. Left, named: a missed "reserved" badge still logs a change; D23 |
 | I6, I8 | Merged |
 | P6, P7 | Merged; the rule that a list ends only on the site's word holds on six sources, and three infer (D22) |
