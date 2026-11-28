@@ -1765,6 +1765,25 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   which now also appends a contact to an existing line (384 more cases). The first version
   the builder handed back failed my probes (a paragraph with a phone number was still cut
   whole) and went back twice.
+- 21:10 **Every suite on the final code, then one restart.** On `main` after the filter
+  merge: backend 3664 passed; the scrapers' suite had one failure, in a test from before
+  this round. It caught a slip the builder's own test files had not: an e-mail address
+  with "agent" in it ("agent@…") made a short factual line look like a job title, and the
+  line went whole. I fixed it from that failing test and one more of my own (8c2b6ea: a
+  job-title word inside an e-mail or web address is no job title). After it, on 8c2b6ea:
+  backend 3665 passed, scrapers 823 pass with the one skip by design, lint and format
+  clean, no migration drift, and my replay of the 173 real texts unchanged. The whole
+  browser suite ran 320 tests with no failure (at b51d938; only the filter's job-title
+  check changed after it, which that suite does not run), type check 0 errors.
+  `pnpm restart` at 23:06 your time: I checked inside the scan worker and the live browser
+  that both load the new filter, with its two dates (5 Dec, 30 Nov). 11 containers up,
+  pages answer, a write from a foreign site is refused. A backup taken after the restart,
+  `backups/realestate_20261128_230711.dump`, passes the restore drill (counts match in all
+  52 tables). Left clean: no private copy running, my scratch databases dropped, the two
+  builders' worktrees and their throwaway databases removed (their branches are merged
+  and stay). **What no test can show is the first live scan on this rule: that is the
+  morning of 29 Nov, from 06:00.** The seven ads get their facts back then, ad 468 logs
+  its one known false row, and the stored phone number and names leave.
 
 ### What you need to do after this round
 
@@ -1811,7 +1830,10 @@ its dry-run numbers below.)*
 6. **Other projects' containers** on this Mac were stopped when Docker went down and I
    restarted it, at 13:20 and at 22:41 on 28 Nov. Those with a restart policy came back
    (another project's Supabase stack did); start the others when you need them.
-7. **Nothing is pushed.** `git status -sb` shows how far `main` is ahead of origin.
+7. **Nothing is pushed.** `git status -sb` shows how far `main` is ahead of origin. You said
+   yes to the push on 28 Nov; I held it for one thing you had not been told: two lines of
+   this log named two of your other projects. The lines are reworded, the old wording
+   stays in the history a push publishes. Say "push" again, knowing that, and it goes.
 8. The decisions above that are still open: D12 (the committed permission file), D13
    (`PROTECT` on history), D14 (the taste calls), D15 (the build plan), D16 (the two
    government spiders), D18 (the older session browser), D19 (what a visit is), and the
