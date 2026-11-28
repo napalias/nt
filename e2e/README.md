@@ -85,6 +85,7 @@ A test fails on any of these even if it never looks:
 | `test_list_round3.py` | `/listings` after round 3: the reserved badge and switch, land and stage filters, rejected properties, the "longest on the market" sort, the compare tray, the export and triage links, and the header (also at phone width) |
 | `test_photos.py` | `/listings/<id>`: the photo arrows, counter, arrow keys, swipe and a thumbnail strip that keeps the selected thumbnail in view |
 | `test_progress.py` | `/progress` ("Mano eiga"): the board of properties, the stage control on a card, viewing and reminder dates, and the strip of what is coming up |
+| `test_server_fetch.py` | a page the server builds for a phone-marked request is not built with the Mac's data: the frontend's server hook passes the LAN gateway's mark on to the backend |
 | `test_sites.py` | `/sites` ("Svetainės"): the owner's site list and the box to paste links into; the paste is answered in the browser, so `sites.yml` is not written |
 | `test_triage.py` | `/triage` ("Peržiūra"): the unseen ads one at a time, a decision on each, "Atgal" to undo it; the keys decide, go back and browse too |
 
