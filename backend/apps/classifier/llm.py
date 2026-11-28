@@ -66,7 +66,13 @@ def get_client() -> anthropic.Anthropic:
         raise ValueError(
             "ANTHROPIC_API_KEY is not set. Add it to your .env file to use AI classification."
         )
-    return anthropic.Anthropic(api_key=api_key)
+    # Explicit limits: the SDK defaults (600 s, 2 retries) let one hung call hold a worker
+    # for about half an hour.
+    return anthropic.Anthropic(
+        api_key=api_key,
+        timeout=settings.CLAUDE_TIMEOUT_S,
+        max_retries=settings.CLAUDE_MAX_RETRIES,
+    )
 
 
 def read_text(response: Any, purpose: str) -> str:

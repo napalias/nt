@@ -23,7 +23,10 @@
    decided first and alone use the judge's cap.
 4. Grey band (cross-portal pairs): the existing judge (Jev and Claude through judge.ask), at
    most DEDUP_MAX_PAIRS_PER_RUN pairs a run. With no ANTHROPIC_API_KEY nothing is asked: the
-   pair is recorded "unsure" and not clustered; the owner can decide it by hand.
+   pair is recorded "unsure" and not clustered; the owner can decide it by hand. A failed
+   question is asked again next run, at most DEDUP_AI_MAX_FAILURES runs in a row for one
+   content (signals["ai_failures"]); then the pair stays "unsure" for the owner
+   (signals["ai_gave_up"]) until its content changes.
 5. Every decision is a DedupPair row: the pair cache and the audit trail. A fuzzy or AI
    verdict is reused while the pair's content key is unchanged. A manual verdict is final
    and no run rescores it: "same" keeps two ads together, "different" keeps them apart for
@@ -1041,6 +1044,8 @@ class DedupReport:
     unsure: int = 0
     ai_judged: int = 0
     ai_failed: int = 0
+    # Grey-band pairs not asked because their question failed DEDUP_AI_MAX_FAILURES times.
+    ai_gave_up: int = 0
     waiting_for_ai: int = 0
     clusters_created: int = 0
     clusters_joined: int = 0
@@ -1133,12 +1138,33 @@ def _same_source_signal(row: DedupPair) -> bool:
 
 def _is_final(row: DedupPair) -> bool:
     """A cached verdict to reuse. A cross-portal fuzzy "unsure" is a pair waiting for the
-    judge; a one-portal one waits for the owner and is final while its content holds."""
+    judge; a one-portal one waits for the owner and is final while its content holds, and so
+    is a cross-portal one the judge gave up on (DEDUP_AI_MAX_FAILURES)."""
     if row.decided_by == DecidedBy.AI:
         return True
     if row.decided_by != DecidedBy.FUZZY:
         return False
-    return row.decision != Decision.UNSURE or _same_source_signal(row)
+    if row.decision != Decision.UNSURE or _same_source_signal(row):
+        return True
+    return _signals(row).get("ai_gave_up") is True
+
+
+def _ai_failures(row: DedupPair | None, key: str) -> int:
+    """How many runs in a row the judge failed on this pair's current content. New content is
+    a new question, so the count starts again from 0."""
+    if row is None or row.content_key != key or row.decided_by != DecidedBy.FUZZY:
+        return 0
+    value = _signals(row).get("ai_failures", 0)
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
+def _give_up_on_ai(signals: dict[str, Any], failures: int) -> None:
+    """Stop asking the judge about this content: the pair stays "unsure" for the owner."""
+    signals["ai_gave_up"] = True
+    signals["reasoning"] = (
+        f"AI nepavyko įvertinti šios poros {failures} kartus iš eilės, todėl ji palikta "
+        "spręsti savininkui."
+    )
 
 
 def _photo_partners(photos: PhotoIndex) -> dict[int, set[int]]:
@@ -1185,6 +1211,7 @@ def run_dedup(radius_m: float | None = None, *, rescore: bool = False) -> DedupR
         for row in DedupPair.objects.filter(listing_a_id__in=by_pk, listing_b_id__in=by_pk)
     }
     cap = settings.DEDUP_MAX_PAIRS_PER_RUN
+    max_failures = max(settings.DEDUP_AI_MAX_FAILURES, 1)
     min_confidence = settings.DEDUP_AI_MIN_CONFIDENCE
     client = None
     failures = llm.BatchResult()
@@ -1284,7 +1311,11 @@ def run_dedup(radius_m: float | None = None, *, rescore: bool = False) -> DedupR
             report.different += 1
             continue
 
-        # The grey band: the judge, unless there is no AI, the cap is reached or it fails.
+        # The grey band: the judge, unless there is no AI, the cap is reached, it failed on
+        # this content too often already, or it fails now.
+        failed_before = _ai_failures(existing.get((a.pk, b.pk)), key)
+        if failed_before:
+            signals["ai_failures"] = failed_before  # carried by every save below
         if not report.ai_available:
             save(Decision.UNSURE)
             report.unsure += 1
@@ -1297,6 +1328,11 @@ def run_dedup(radius_m: float | None = None, *, rescore: bool = False) -> DedupR
                 "reasoning": "Ankstesnis AI sprendimas",
                 "decided_by": "legacy",
             }
+        elif failed_before >= max_failures:
+            _give_up_on_ai(signals, failed_before)  # only rescore=True gets here
+            save(Decision.UNSURE)
+            report.ai_gave_up += 1
+            continue
         elif report.ai_judged >= cap:
             save(Decision.UNSURE)
             report.waiting_for_ai += 1
@@ -1309,7 +1345,11 @@ def run_dedup(radius_m: float | None = None, *, rescore: bool = False) -> DedupR
             except Exception as exc:
                 failures.add_failure(exc, context=f"dedup: compare listings {a.pk}/{b.pk}")
                 report.ai_failed += 1
-                save(Decision.UNSURE)  # a fuzzy "unsure" is judged again next run
+                signals["ai_failures"] = failed_before + 1
+                if failed_before + 1 >= max_failures:
+                    _give_up_on_ai(signals, failed_before + 1)
+                    report.ai_gave_up += 1
+                save(Decision.UNSURE)  # judged again next run, until it gives up
                 continue
 
         confidence = float(verdict["confidence"])

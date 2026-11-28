@@ -345,6 +345,59 @@ class TestDecisions:
         assert (_pair_row(a, b).decision, _pair_row(a, b).decided_by) == ("unsure", "fuzzy")
         assert any("RuntimeError" in r.getMessage() for r in caplog.records)
 
+    def test_a_pair_that_keeps_failing_is_left_to_the_owner(self, claude, settings):
+        settings.DEDUP_AI_MAX_FAILURES = 2
+        client = MagicMock()
+        client.messages.create.side_effect = RuntimeError("overloaded")
+        with patch("apps.classifier.dedup.get_client", return_value=client):
+            a, b = _grey()
+            reports = [run_dedup() for _ in range(4)]
+
+        assert client.messages.create.call_count == 2
+        assert [r.ai_failed for r in reports] == [1, 1, 0, 0]
+        assert [r.cached for r in reports] == [0, 0, 1, 1]
+        row = _pair_row(a, b)
+        assert (row.decision, row.decided_by) == ("unsure", "fuzzy")
+        assert row.signals["ai_failures"] == 2
+        assert row.signals["ai_gave_up"] is True
+        assert "savinink" in row.signals["reasoning"]
+        # Still in the owner's queue of undecided pairs.
+        assert DedupPair.objects.filter(decision="unsure", pk=row.pk).exists()
+
+    def test_the_failure_count_survives_a_run_over_the_judge_cap(self, claude, settings):
+        settings.DEDUP_AI_MAX_FAILURES = 2
+        client = MagicMock()
+        client.messages.create.side_effect = RuntimeError("overloaded")
+        with patch("apps.classifier.dedup.get_client", return_value=client):
+            a, b = _grey()
+            run_dedup()
+            settings.DEDUP_MAX_PAIRS_PER_RUN = 0
+            waiting = run_dedup()
+            settings.DEDUP_MAX_PAIRS_PER_RUN = 200
+            run_dedup()
+            run_dedup()
+
+        assert waiting.waiting_for_ai == 1
+        assert client.messages.create.call_count == 2
+        assert _pair_row(a, b).signals["ai_gave_up"] is True
+
+    def test_new_content_is_asked_again_after_giving_up(self, claude, settings):
+        settings.DEDUP_AI_MAX_FAILURES = 1
+        failing = MagicMock()
+        failing.messages.create.side_effect = RuntimeError("overloaded")
+        with patch("apps.classifier.dedup.get_client", return_value=failing):
+            a, b = _grey()
+            run_dedup()
+            run_dedup()
+        assert failing.messages.create.call_count == 1
+
+        client = claude(NOT_SAME_PAYLOAD)
+        Listing.objects.filter(pk=a.pk).update(content_hash="the seller edited the ad")
+        run_dedup()
+
+        assert client.messages.create.call_count == 1
+        assert (_pair_row(a, b).decision, _pair_row(a, b).decided_by) == ("different", "ai")
+
     def test_judge_cap_leaves_the_rest_for_the_next_run(self, claude, settings):
         settings.DEDUP_MAX_PAIRS_PER_RUN = 1
         client = claude(NOT_SAME_PAYLOAD)
