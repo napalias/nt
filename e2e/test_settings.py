@@ -65,3 +65,18 @@ class Settings(E2ETestCase):
             expect(card.get_by_text(variable, exact=True)).to_be_visible()
         # Nothing was sent by looking at it.
         self.assertEqual([], self.api.get("/digest/status")["recent"])
+
+    def test_the_cards_that_act_at_once_say_so_and_the_form_does_not(self):
+        # "Riboti atstumą" waits for Išsaugoti; the digest buttons and the Wi-Fi switch act on the
+        # spot. The two cards that act at once carry one quiet line that says it.
+        line = "Šie nustatymai įsigalioja iš karto."
+        self.open("/settings")
+        for name in ("Dienos suvestinė", "Telefonas ir kiti įrenginiai"):
+            card = self.page.get_by_role("region", name=name)
+            expect(card.get_by_text(line, exact=True)).to_have_count(1)
+        for name in ("Spindulys", "Namų taškas", "Didžiausias atstumas nuo namų"):
+            section = self.page.get_by_role("region", name=name)
+            expect(section.get_by_text(line)).to_have_count(0)
+        expect(self.page.get_by_text(line)).to_have_count(2)
+        # The pinned bar and its button stay as they were.
+        expect(self.page.get_by_role("button", name="Išsaugoti", exact=True)).to_be_visible()

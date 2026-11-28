@@ -66,6 +66,7 @@
 		palyginimą, peržiūrą ir eigą bei žymėti skelbimus. Nustatymai, filtrai, raktažodžiai,
 		nuskaitymai ir dublikatai lieka tik šiame Mac kompiuteryje.
 	</p>
+	<p class="max-w-prose text-xs text-ink-subtle">Šie nustatymai įsigalioja iš karto.</p>
 
 	{#if loadError}
 		<ErrorNotice title="Nepavyko užkrauti bendrinimo būsenos" error={loadError} onretry={load} />

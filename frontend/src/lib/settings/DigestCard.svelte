@@ -107,6 +107,7 @@
 		Kartą per dieną atsiunčia naujus skelbimus ir kainų kritimus. Tas pats skelbimas į tą patį kanalą siunčiamas tik
 		kartą.
 	</p>
+	<p class="max-w-prose text-xs text-ink-subtle">Šie nustatymai įsigalioja iš karto.</p>
 
 	{#if loadError}
 		<ErrorNotice title="Nepavyko užkrauti suvestinės būsenos" error={loadError} onretry={load} />
