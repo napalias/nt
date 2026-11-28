@@ -1548,10 +1548,14 @@ restored in the drill, and the catch-up of marks has its dry-run numbers below.)
    taking the whole app down for 24 minutes. Swap of 2 GB or more, or more memory, either
    helps. Your app uses about 2.7 GB of it; another project's Supabase stack 1.75 GB.
 3. **Four false rows in your change log** (ids 22, 23, 24, 25: three scrubbing leftovers and
-   one "Parduoda savininkas" lost with its phone number). The rule that wrote them is fixed.
-   They stay unless you remove them; removing them is yours, by your own rule. One more
-   will follow: when the ad of row 25 is scanned again, "Parduoda savininkas" comes back
-   into its text and that is logged as a change too.
+   one "Parduoda savininkas" lost with its phone number). They stay unless you remove them;
+   removing them is yours, by your own rule. One more will follow: when the ad of row 25
+   (ad 189, alio) is scanned again, "Parduoda savininkas" comes back into its text and that
+   is logged as a change too. Row 26 (a capital house marked reserved) is a real change.
+   The last entries of the log above say what was done about the cause and what the first
+   scans after it wrote. **realu and skelbiu's plots get their first scan on the new rule
+   tomorrow morning (07:10 and 06:40), with nobody watching:** if `/scans` or an ad's
+   history then shows a "description changed" you do not believe, tell me the row.
 4. **Look at `/duplicates`:** the duplicate check joined 29 new groups on 28 Nov (23 of
    plots), the effect of the corrected plot sizes. A wrong one can be split there.
 5. **Save a last page of three lists**, so their end need not be inferred:
