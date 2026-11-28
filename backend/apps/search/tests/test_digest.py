@@ -1078,6 +1078,33 @@ def test_the_rest_of_a_partial_digest_does_not_repeat_the_missed_alerts(telegram
     assert retry_texts and not any("SKUBŪS" in text for text in retry_texts)
 
 
+def test_a_partial_digest_yesterday_is_not_continued_today_but_its_alerts_are_not_recounted(
+    telegram_only,
+):
+    """Yesterday's digest arrived in part and every retry failed. Today's is a whole digest
+    (reminders and all), but the missed alerts that yesterday's first part reported are not
+    counted again."""
+    assert send_digest(NOW - 2 * DAY)["status"] == "empty"  # the last success
+    many_ads(30)
+    alert_filter(max_price=Decimal(100_000))  # the bulk ads have no price
+    ad(seen=NOW - 10 * HOUR, price=Decimal(90_000))  # missed: said in yesterday's first part
+    ListingMark.objects.create(listing=ad(seen=NOW - 10 * DAY), remind_at=NOW.date())
+    telegram_only.answers = [Ok(), Ok(), Ok(500, {"ok": False})] + [Ok(500, {"ok": False})] * 15
+    send_digest(NOW)
+    assert "SKUBŪS PRANEŠIMAI" in telegram_only.texts[0]
+    for hour in range(1, 15):
+        send_digest(NOW + hour * HOUR)
+    telegram_only.answers = []
+    before = len(telegram_only.calls)
+
+    send_digest(NOW + DAY)
+
+    today = telegram_only.texts[before:]
+    assert "(tęsinys)" not in today[0]
+    assert "PRIMINIMAI" in today[0]
+    assert not any("SKUBŪS" in text for text in today)
+
+
 def test_missed_alerts_alone_make_a_digest(email_only, mailoutbox):
     """The alert filter is not in the digest, so the missed ad is not listed; the owner still
     hears that it was not announced."""

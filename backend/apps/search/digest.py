@@ -512,14 +512,11 @@ def build_digest(now: datetime | None = None, channels: Iterable[str] | None = N
         drop_total = len(entries) - new_total
         cap = max(int(settings.DIGEST_MAX_ADS), 1)
         # Today's digest already arrived in part: this one is its rest. The reminders were at
-        # the top of what arrived, and the day's digest still lists at most the cap. The
-        # missed alerts up to that attempt were at the top too; count only those after it.
-        in_part = _arrived_in_part_today(name, since, now)
-        continues = in_part is not None
-        alerts_since = since
-        if in_part is not None:
-            arrived_count, alerts_since = in_part
-            cap = max(cap - arrived_count, 0)
+        # the top of what arrived, and the day's digest still lists at most the cap.
+        arrived_today = _arrived_in_part_today(name, since, now)
+        continues = arrived_today is not None
+        if arrived_today is not None:
+            cap = max(cap - arrived_today, 0)
         shown = entries[:cap]
         digest = ChannelDigest(
             channel=name,
@@ -529,7 +526,8 @@ def build_digest(now: datetime | None = None, channels: Iterable[str] | None = N
             drop_total=drop_total,
             more=len(entries) - len(shown),
             reminders=[] if continues else list(due_reminders),
-            missed_alerts=_missed_alerts(alerts_since, now),
+            # The missed alerts that a digest's top already said are not said again.
+            missed_alerts=_missed_alerts(_alerts_counted_until(name, since), now),
             continues=continues,
         )
         if not digest.is_empty:
@@ -545,29 +543,31 @@ def _day_start(now: datetime) -> datetime:
     return timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-def _partial_logs_today(channel: str, since: datetime, now: datetime) -> QuerySet[DigestLog]:
-    """Today's digests on `channel` that arrived only in part and have not been completed by
-    a successful one since (`since` is the last success)."""
+def _partial_logs(channel: str, since: datetime) -> QuerySet[DigestLog]:
+    """The digests on `channel` that arrived only in part since its last success (`since`)."""
     return DigestLog.objects.filter(
         channel=channel,
         status=DigestLog.Status.FAILED,
         error__startswith=PARTIAL_PREFIX,
         created_at__gt=since,
-        created_at__gte=_day_start(now),
     )
 
 
-def _arrived_in_part_today(
-    channel: str, since: datetime, now: datetime
-) -> tuple[int, datetime] | None:
+def _arrived_in_part_today(channel: str, since: datetime, now: datetime) -> int | None:
     """None when today's digest on `channel` has not arrived in part; else how many of its
-    ads did arrive (they are recorded, so they are not selected again) and when the latest
-    such attempt was made."""
-    latest = _partial_logs_today(channel, since, now).order_by("-created_at").first()
-    if latest is None:
+    ads did arrive (they are recorded, so they are not selected again). A digest that arrived
+    in part on an earlier day is not continued: today's is a whole one."""
+    today = _partial_logs(channel, since).filter(created_at__gte=_day_start(now))
+    if not today.exists():
         return None
-    arrived = DigestItem.objects.filter(digest__in=_partial_logs_today(channel, since, now))
-    return arrived.count(), latest.created_at
+    return DigestItem.objects.filter(digest__in=today).count()
+
+
+def _alerts_counted_until(channel: str, since: datetime) -> datetime:
+    """Up to when the missed alerts have been reported on `channel`: the last success, or a
+    later digest that arrived in part (its top, which says them, arrived)."""
+    latest = _partial_logs(channel, since).order_by("-created_at").first()
+    return latest.created_at if latest is not None else since
 
 
 def _missed_alerts(since: datetime, now: datetime) -> list[tuple[SavedSearch, int]]:
