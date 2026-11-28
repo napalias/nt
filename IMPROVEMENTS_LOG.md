@@ -1595,6 +1595,22 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   started running at 12:51 your time: 21 real (a seller's edit), 22 to 25 false (the
   cause is fixed), 26 real, 27 the announced echo of 25. (Rows 19 and 20 are from the
   morning's realu scans on the old code: a photo count and a reserved flag.)
+- 15:58 **You asked me to merge everything. Everything already is: all work is on
+  `main`.** I checked every branch. Of 49 local branch names, 43 are fully merged, and no
+  remote branch has anything `main` lacks. Five names are not ancestors of `main`, yet
+  their content is on it, in its final form:
+  - `worktree-agent-a2a01b4d7602c4afb` (night of 27 Nov, the scrapers' number reader and
+    the first signature filter): three of its four commits are on `main` as identical
+    patches, the fourth as its rebased copy (bfdfb13).
+  - `worktree-agent-a388fe9f08ec2bc11`, `-ae284e1b83c397c84`, `-ae2d8487a8b809c88`
+    (16 Nov): the "Dedup on Jev" commit, on `main` as an identical patch; two of them add
+    an empty checkpoint commit ("no spider code written yet").
+  - `worktree-agent-a9a61c9f8b7478664` (16 Nov): a work-in-progress checkpoint of
+    ScrapeRun v2. Its finished version (08167cf, `origin/t7-scraperun-v2`) is merged, and
+    all eight files it added are on `main`.
+  I computed the merge of each without touching a file: all five only conflict with the
+  final versions of the same files, so I merged none, and I deleted none (that is yours).
+  Not done, because "merge" is not "push": `main` is still only on this Mac.
 
 ### What you need to do after this round
 
@@ -1650,6 +1666,10 @@ its dry-run numbers below.)*
    (`agent-a1b406b7f4c6e87e7`, `agent-ab0dfb9d0820fd63b`, `agent-afd10706c6b81aa16`): the
    agent tool held them while the session ran. `git worktree remove <folder>` for each once
    it has ended; their work is on `main` and their branches stay.
+10. **`main` exists only on this Mac**, about 170 commits ahead of GitHub. Say "push" and I
+    send it; I never push on my own. The 48 branch names besides `main` (43 merged, the
+    five stale ones of the 15:58 entry) can go whenever you like: nothing on them is
+    missing from `main`.
 
 ### What is not proven
 
