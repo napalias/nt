@@ -4,9 +4,11 @@ import asyncio
 import hashlib
 import logging
 import re
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Any
 
 import django_setup
 
@@ -178,6 +180,13 @@ def _present(value: object) -> bool:
     return value is not None and value != "" and value != []
 
 
+def _says_no_price(raw: object) -> bool:
+    """The page says the ad has no price ("Kaina sutartinė", negotiable): the seller's
+    statement, not a value the spider failed to read. The same word normalize.parse_price
+    reads as no price."""
+    return isinstance(raw, str) and "sutart" in fold(raw)
+
+
 def _as_float(value: Decimal | None) -> float | None:
     """Numbers travel in the item as floats (the item contract the spiders' tests and the
     later pipelines read); the store turns them back into 2-place Decimals."""
@@ -216,9 +225,12 @@ class NormalizePipeline:
     id stable, and `address_key` is added. `land_purpose` and `utilities` become Listing codes,
     read from raw_data's shared keys only (spiders/listings/plots.py: `land_purpose`,
     `features`, `utilities`; never the description), "" and [] when the page names none; a
-    spider's own value for them is ignored. A value that cannot be used becomes None and is
-    counted in `nt/normalize/<field>_rejected`; an ad whose property or listing type is not
-    known is dropped. Coordinates outside Lithuania are removed so the geocoder runs.
+    spider's own value for them is ignored. A number that was not read (the spider gave none,
+    or a value the parser rejects, counted in `nt/normalize/<field>_rejected`) is taken out of
+    the item, so the store keeps what it holds instead of logging a removal; a price the page
+    calls negotiable ("Kaina sutartinė") stays in it as None, the seller's no-price. An ad
+    whose property or listing type is not known is dropped. Coordinates outside Lithuania are
+    removed so the geocoder runs.
 
     The content hash covers what a reader sees and what the store compares: source, URL,
     types, price, currency, area, plot, rooms, title, address, description, and a reservation
@@ -263,19 +275,9 @@ class NormalizePipeline:
                 item[field] = item[field].strip()
 
         for field, parse, stat in self.NUMBERS:
-            if field in item:
-                raw = item[field]
-                value = parse(raw)
-                if value is None and _present(raw):
-                    _rejected(spider, stat)
-                item[field] = _as_float(value)
+            self._read_number(item, spider, field, parse, stat, _as_float)
         for field, parse, stat in self.WHOLE_NUMBERS:
-            if field in item:
-                raw = item[field]
-                value = parse(raw)
-                if value is None and _present(raw):
-                    _rejected(spider, stat)
-                item[field] = value
+            self._read_number(item, spider, field, parse, stat, int)
 
         currency = normalize.normalize_currency(item.get("currency"))
         if currency is None:
@@ -300,6 +302,31 @@ class NormalizePipeline:
             item["scraped_at"] = datetime.now(UTC).isoformat()
         item["_content_hash"] = self._compute_hash(item)
         return item
+
+    @staticmethod
+    def _read_number(
+        item: ListingItem,
+        spider: Spider,
+        field: str,
+        parse: Callable[[object], Decimal | int | None],
+        stat: str,
+        convert: Callable[[Any], float | int],
+    ) -> None:
+        """One number field as the store takes it: the parsed value; None for a price the page
+        calls negotiable; otherwise not read, so the field is taken out (a value the parser
+        rejected is counted). A field the spider never set stays out."""
+        if field not in item:
+            return
+        raw = item[field]
+        value = parse(raw)
+        if value is not None:
+            item[field] = convert(value)
+        elif field == "price" and _says_no_price(raw):
+            item[field] = None
+        else:
+            if _present(raw):
+                _rejected(spider, stat)
+            del item[field]
 
     @staticmethod
     def _types(item: ListingItem, spider: Spider) -> None:
@@ -576,52 +603,72 @@ class DjangoWritePipeline:
         log("%s listing %s: %s", outcome.capitalize(), listing.pk, listing.title[:60])
         return item
 
-    @staticmethod
-    def fields(item: ListingItem) -> dict:
-        """The item as Listing column values, cut to their column sizes."""
+    # Number columns: passed when NormalizePipeline read a value (it takes out what it did not).
+    NUMBER_COLUMNS = ("area_sqm", "plot_area_ares", "rooms", "floor", "total_floors", "year_built")
+    # Text columns and their sizes: passed when not blank. A blank is what a spider gives when
+    # its selector misses as well as when the page has nothing, so it cannot say the seller
+    # removed a value; the store keeps the stored one.
+    TEXT_COLUMNS = (
+        ("building_type", "building_type", 16),
+        ("heating_type", "heating_type", 64),
+        ("energy_class", "energy_class", 8),
+        ("cadastral_number", "cadastral_number", 64),
+        ("city", "city", 100),
+        ("municipality", "municipality", 100),
+        ("district", "district", 100),
+        ("address_key", "address_key", 200),
+        ("land_purpose", "land_purpose", 16),
+        ("description_raw", "description", None),
+    )
+
+    @classmethod
+    def fields(cls, item: ListingItem) -> dict:
+        """The item as Listing column values, cut to their column sizes.
+
+        A field the spider did not read is left out, and the store keeps what it holds for a
+        field it is not given (store.save_scraped). Always passed: the identity, the hashed
+        title, address and types, the pin, the sighting and the reserved flag. The price when
+        NormalizePipeline kept it (None is the page's "Kaina sutartinė"), the other numbers
+        when read, texts and photos when not blank, utilities when the page had a feature
+        field, the new-build flag when a spider or Jev set it."""
 
         def s(val, maxlen=None):
             v = str(val or "").strip()
             return v[:maxlen] if maxlen else v
 
-        return {
+        fields = {
             "source": s(item["source"], 32),
             "source_id": s(item["source_id"], 64),
             "source_url": item["url"][:500],
             "content_hash": s(item.get("_content_hash"), 64),
             "title": s(item.get("title"), 500),
-            "description_raw": item.get("description") or "",
             "property_type": s(item["property_type"], 16),
             "listing_type": s(item["listing_type"], 8),
-            "price": item.get("price"),
             "currency": s(item.get("currency") or "EUR", 3),
-            "area_sqm": item.get("area_sqm"),
-            "plot_area_ares": item.get("plot_area_ares"),
-            "rooms": item.get("rooms"),
-            "floor": item.get("floor"),
-            "total_floors": item.get("total_floors"),
-            "year_built": item.get("year_built"),
-            "building_type": s(item.get("building_type"), 16),
-            "heating_type": s(item.get("heating_type"), 64),
-            "energy_class": s(item.get("energy_class"), 8),
-            "is_new_construction": bool(item.get("is_new_construction", False)),
             "address_raw": s(item.get("address"), 500),
-            "address_key": s(item.get("address_key"), 200),
-            "city": s(item.get("city"), 100),
-            "municipality": s(item.get("municipality"), 100),
-            "district": s(item.get("district"), 100),
             "location": Point(float(item["longitude"]), float(item["latitude"]), srid=4326),
             "location_precision": s(item.get("location_precision"), 8),
-            "cadastral_number": s(item.get("cadastral_number"), 64),
-            "photo_urls": list(item.get("photo_urls") or []),
-            # Decided by AvailabilityPipeline and NormalizePipeline: always passed, so a
-            # reservation that ends writes False.
+            # Decided by AvailabilityPipeline: always passed, so a reservation that ends
+            # writes False.
             "is_reserved": bool(item.get("is_reserved")),
-            "land_purpose": s(item.get("land_purpose"), 16),
-            "utilities": list(item.get("utilities") or []),
             "scraped_at": datetime.fromisoformat(item["scraped_at"]),
             "raw_data": scrub_raw_data(dict(item.get("raw_data") or {})),
         }
+        if "price" in item:
+            fields["price"] = item["price"]
+        for name in cls.NUMBER_COLUMNS:
+            if item.get(name) is not None:
+                fields[name] = item[name]
+        for column, field, size in cls.TEXT_COLUMNS:
+            if text := s(item.get(field), size):
+                fields[column] = text
+        if photos := list(item.get("photo_urls") or []):
+            fields["photo_urls"] = photos
+        if normalize.has_structured_features(item.get("raw_data")):
+            fields["utilities"] = list(item.get("utilities") or [])
+        if isinstance(item.get("is_new_construction"), bool):
+            fields["is_new_construction"] = item["is_new_construction"]
+        return fields
 
 
 class PlanningWritePipeline:
