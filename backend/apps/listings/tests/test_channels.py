@@ -244,6 +244,128 @@ def test_failure_on_a_later_part_says_which(telegram_on, post):
     assert "part 2 of 2" in result
 
 
+# --- deliver(): how much of the text arrived ---------------------------------------------------
+
+
+def _numbered(count: int, width: int = 100) -> str:
+    return "\n".join(f"{i:03d} " + "y" * width for i in range(count)) + "\n"
+
+
+def test_deliver_says_all_of_it_arrived(email_on, telegram_on, post, mailoutbox):
+    text = _numbered(90)  # three Telegram parts
+
+    result = channels.deliver("Tema", text)
+
+    assert result["email"] == channels.Delivery(delivered=len(text))
+    assert result["telegram"] == channels.Delivery(delivered=len(text))
+    assert result["telegram"].outcome == "sent"
+    assert len(post.calls) == 3
+
+
+def test_deliver_counts_the_parts_before_a_failed_one(telegram_on, post):
+    text = _numbered(90)
+    post.answers = [FakeResponse(), FakeResponse(500, {"ok": False, "description": "Oops"})]
+
+    delivery = channels.deliver("Tema", text)["telegram"]
+
+    assert len(post.calls) == 2  # nothing is tried after the failed part
+    arrived = text[: delivery.delivered]
+    assert 0 < delivery.delivered < len(text)
+    assert arrived.endswith("\n")  # always a whole line
+    first_part_lines = [line for line in post.texts[0].split("\n") if line[:3].isdigit()]
+    assert arrived.splitlines() == first_part_lines
+    assert "Oops" in delivery.error and "part 2 of 3" in delivery.error
+    assert delivery.unconfirmed is False
+    assert delivery.outcome == f"error: {delivery.error}"
+
+
+def test_deliver_counts_nothing_when_the_first_part_fails(telegram_on, post):
+    post.answers = [requests.ConnectionError("no route")]
+
+    delivery = channels.deliver("Tema", _numbered(90))["telegram"]
+
+    assert delivery.delivered == 0
+    assert "no route" in delivery.error
+    assert len(post.calls) == 1
+
+
+def test_a_read_timeout_counts_the_part_as_arrived_and_stops(telegram_on, post):
+    """Telegram may have shown a part whose answer never came. Counting it as arrived means a
+    retry never posts it again; the delivery says it was not confirmed."""
+    text = _numbered(90)
+    post.answers = [FakeResponse(), requests.exceptions.ReadTimeout("read timed out")]
+
+    delivery = channels.deliver("Tema", text)["telegram"]
+
+    assert len(post.calls) == 2  # the third part is not tried
+    second_part_lines = [line for line in post.texts[1].split("\n") if line[:3].isdigit()]
+    assert text[: delivery.delivered].splitlines()[-1] == second_part_lines[-1]
+    assert delivery.unconfirmed is True
+    assert "ReadTimeout" in delivery.error and "part 2 of 3" in delivery.error
+
+
+def test_a_read_timeout_on_the_only_part_counts_it_but_send_still_says_error(telegram_on, post):
+    post.answers = [requests.exceptions.ReadTimeout("read timed out")]
+
+    delivery = channels.deliver("Tema", "Tekstas\n")["telegram"]
+
+    assert delivery.delivered == len("Tekstas\n") and delivery.unconfirmed
+    post.answers = [requests.exceptions.ReadTimeout("read timed out")]
+    assert channels.send("Tema", "Tekstas")["telegram"] == "error: ReadTimeout: read timed out"
+
+
+def test_a_connect_timeout_counts_nothing(telegram_on, post):
+    post.answers = [requests.exceptions.ConnectTimeout("connect timed out")]
+
+    delivery = channels.deliver("Tema", "Tekstas\n")["telegram"]
+
+    assert delivery.delivered == 0 and not delivery.unconfirmed
+
+
+def test_a_cut_line_counts_only_when_all_its_pieces_arrived(telegram_on, post):
+    long_line = "&" * 10_000  # cut into several parts
+    text = f"pradžia\n{long_line}\npabaiga\n"
+    post.answers = [FakeResponse(), FakeResponse(500, {"ok": False})]
+
+    delivery = channels.deliver("", text)["telegram"]
+
+    assert text[: delivery.delivered] == "pradžia\n"
+
+
+def test_trailing_blank_lines_count_as_arrived(telegram_on, post):
+    text = "Tekstas\n\n\n"
+
+    assert channels.deliver("Tema", text)["telegram"].delivered == len(text)
+
+
+def test_a_failed_email_counts_nothing(email_on, monkeypatch):
+    def smtp_down(self, fail_silently=False):
+        raise smtplib.SMTPException("down")
+
+    monkeypatch.setattr(EmailMultiAlternatives, "send", smtp_down)
+
+    delivery = channels.deliver("Tema", "Tekstas\n")["email"]
+
+    assert delivery == channels.Delivery(delivered=0, error="SMTPException: down")
+
+
+def test_deliver_reports_unconfigured_and_unknown_channels(post, mailoutbox):
+    result = channels.deliver("Tema", "Tekstas", channels=["email", "fax"])
+
+    assert result["email"] == channels.Delivery(delivered=0, error="not configured")
+    assert result["fax"] == channels.Delivery(delivered=0, error="unknown channel")
+    assert post.calls == [] and mailoutbox == []
+
+
+def test_the_parts_are_the_same_as_before(telegram_on, post):
+    """`telegram_parts` is what `deliver` posts, part for part."""
+    text = _numbered(90)
+
+    channels.deliver("Tema & co", text)
+
+    assert post.texts == channels.telegram_parts("Tema & co", text)
+
+
 # --- The token never leaks ---------------------------------------------------------------------
 
 
