@@ -1551,6 +1551,44 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   `agent-a1b406b7f4c6e87e7` (this session runs inside it), `agent-ab0dfb9d0820fd63b` and
   `agent-afd10706c6b81aa16` (locked by the agent tool while this session lives). The five
   older folders (26 Nov) and their databases are yours and untouched.
+- 15:08 **alio's first full scan on the final rule (17:06 to 17:08 yours), started by the
+  app's own catch-up: ok and complete.** 37 found, 13 rewritten, 24 unchanged, none
+  dropped, no worker error. **One new row, id 27, the one announced above:** ad 189 got
+  "Parduoda savininkas" back at the end of its text. The other 12 rewritten ads logged
+  nothing. alio wrote three of the four false rows earlier today, so this is the live
+  evidence that the cause is closed there.
+- 15:10 **Where every source stands.** First scan on today's filter done: domoplius,
+  skelbiu, alio, capital, meguvosbustas, pamario-nt, alginosnt, kretingosskelbimai (every
+  target each has). **Not yet: realu, 217 active ads, houses and plots.** Its last scans
+  were this morning at 08:00 and 09:41, before the filter; the next is tomorrow at 07:10,
+  with nobody watching. The rule was proven on realu's saved pages, never on its live
+  ones. capital's plots read "not complete" once more in the list (the 13:55 scan ran
+  before its fix); tomorrow's scan is the first on the fixed code.
+- 15:15 **A trap found before you could step into it, and fixed (8a50951).** I asked,
+  read-only, what the next scans will do to the texts stored today, with this morning's
+  12:39 backup restored into a scratch database of its own (dropped afterwards). Two
+  questions. *Will another ad get a "Parduoda savininkas" line back, as ad 189 did?* None
+  will. *What if you ran `scrub_descriptions --all`?* On 37 active ads (skelbiu 24,
+  domoplius 11, alio 1, capital 1) the next scan would have logged a false change: the
+  command reads a line such as "Visą platesnę informaciją suteiksiu telefonu." as what the
+  scrub left of a contact line and cuts it; the page has no number there, so the scan keeps
+  the line and would have put it back as "added". Fix, tests first (two failed): two
+  descriptions that are equal once the filter has read both are no change, whichever text
+  has the piece. The same simulation after the fix: 0 of 37. This rule is permanent, not
+  part of the rollout week. The scan worker and the live browser were restarted, idle, to
+  load it, and the worker was asked whether it has it.
+- 15:20 **The final rule replayed on today's real rewrites.** For each of the 120 active
+  ads whose text changed today (alio 25, capital 21, domoplius 17, skelbiu 57): the text
+  from the 12:39 backup against the text stored now, through the store's own comparison.
+  119 are quiet, the ads of rows 22 to 25 among them. The one still logged is ad 198, whose
+  text its seller really changed today ("renovuotas 2010" became "2021"): that is row 21,
+  written at 12:56. On your real data the final rule logs the one true edit and nothing
+  else.
+- 15:30 **End state.** Suites on the last code commit (8a50951): whole backend 3,595 pass,
+  scrapers 822, listings 1,670, lint clean, migrations in step; the browser suite's result
+  on it is in the next line. Nothing is pushed. The scan worker, the scheduler and every
+  other container run the final code. Change-log rows written today: 21 real (a seller's
+  edit), 22 to 25 false (the cause is fixed), 26 real, 27 the announced echo of 25.
 
 ### What you need to do after this round
 
@@ -1580,13 +1618,15 @@ its dry-run numbers below.)*
    helps. Your app uses about 2.7 GB of it; another project's Supabase stack 1.75 GB.
 3. **Four false rows in your change log** (ids 22, 23, 24, 25: three scrubbing leftovers and
    one "Parduoda savininkas" lost with its phone number). They stay unless you remove them;
-   removing them is yours, by your own rule. One more will follow: when the ad of row 25
-   (ad 189, alio) is scanned again, "Parduoda savininkas" comes back into its text and that
-   is logged as a change too. Row 26 (a capital house marked reserved) is a real change.
-   The last entries of the log above say what was done about the cause and what the first
-   scans after it wrote. **realu and skelbiu's plots get their first scan on the new rule
-   tomorrow morning (07:10 and 06:40), with nobody watching:** if `/scans` or an ad's
-   history then shows a "description changed" you do not believe, tell me the row.
+   removing them is yours, by your own rule. Row 27 is their echo: when the ad of row 25
+   (ad 189, alio) was scanned again, "Parduoda savininkas" came back into its text and
+   that was logged too. Row 26 (a capital house marked reserved) is a real change. The
+   last entries of the log above say what was done about the cause; alio's full scan after
+   it wrote no other row. **realu (217 ads, houses and plots) gets its first scan on the
+   new rule tomorrow at 07:10, with nobody watching:** if an ad's history then shows a
+   "description changed" you do not believe, tell me the row. Or say "scan realu now" and I
+   start it with `pnpm scrape realu` and read what it writes; I do not start portal scans
+   on my own.
 4. **Look at `/duplicates`:** the duplicate check joined 29 new groups on 28 Nov (23 of
    plots), the effect of the corrected plot sizes. A wrong one can be split there.
 5. **Save a last page of three lists**, so their end need not be inferred:
@@ -1620,10 +1660,16 @@ its dry-run numbers below.)*
   gateway in the browser suite and probed on your live app at `127.0.0.1`. No real phone
   on your Wi-Fi was used.
 - **Scans on the real sites.** Seen on 28 Nov with the merged code: domoplius, skelbiu,
-  meguvosbustas, pamario-nt, alginosnt, kretingosskelbimai and capital (plots). What the
-  later scans of alio and realu did is in the last entry of the log above. Never seen on
-  any real or saved page: a negotiable price ("Kaina sutartinė"); the tests rewrite a
-  saved page for it.
+  meguvosbustas, pamario-nt, alginosnt, kretingosskelbimai, capital and alio. Only alio
+  (and capital's houses) scanned on the final description rule; the others scanned on the
+  rule as it stood at their hour and have nothing left to rewrite. **Not seen on any
+  version of it: realu**, whose first such scan is tomorrow at 07:10. The final rule is
+  proven on 22 saved pages, on alio's live scan and by the replay of today's 120 real
+  rewrites (texts of the 12:39 backup against the texts stored now); realu's live texts
+  were in none of the three. Never
+  seen on any real or saved page: a negotiable price ("Kaina sutartinė"); the tests
+  rewrite a saved page for it. Tomorrow's scans are also the first for capital's plots on
+  the fixed end-of-list rule.
 - **Pins.** The parser and the catch-up are proven by tests built from the queries found
   in your geocode cache; the catch-up itself has only been dry-run on your data, and the
   guessed name endings ("Kluonalių k." becomes "Kluonaliai") were never checked against
