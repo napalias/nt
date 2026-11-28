@@ -25,7 +25,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from apps.classifier.fuzzy import distance_m
-from apps.geo.lt_address import Candidates
+from apps.geo.lt_address import Candidates, is_place_query
 from apps.geo.models import GeocodeCache
 from apps.listings.textnorm import fold
 
@@ -248,6 +248,11 @@ def geocode(queries: Sequence[str]) -> GeocodeHit | None:
     anchor = queries.anchor if isinstance(queries, Candidates) else ""
     seen: set[str] = set()
     for query in queries:
+        if not is_place_query(query):
+            # Only a kind of place, a street kind or a number ("k.", "m., Kretingos", "5"):
+            # Nominatim answers it with a taxiway or a shop. Refused before the cache is read,
+            # so such an answer cached earlier is never used again (and is not deleted).
+            continue
         key = cache_key(query)
         if not key or key in seen:
             continue
