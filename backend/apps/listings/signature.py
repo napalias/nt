@@ -322,8 +322,19 @@ CONTACT_LEAD = re.compile(
 LEAD_REST_MIN_WORDS = 8
 
 
+def _outside_addresses(text: str) -> str:
+    """`text` without its e-mail and web addresses. A job-title word inside one
+    ("agent@example.lt", "www.brokeriai.lt") is part of a contact, not a job title: the stored
+    text never had the address, so a title read from it would part the two readings."""
+    return WEB_ADDRESS.sub(" ", EMAIL_RE.sub(" ", text))
+
+
 def _names_someone(sentence: str) -> bool:
-    if ROLE_WORD.search(sentence) or AGENCY_MARK.search(sentence) or CONTACT_WORD.search(sentence):
+    if (
+        ROLE_WORD.search(_outside_addresses(sentence))
+        or AGENCY_MARK.search(sentence)
+        or CONTACT_WORD.search(sentence)
+    ):
         return True
     if PHONE_RE.search(sentence) or EMAIL_RE.search(sentence) or WEB_ADDRESS.search(sentence):
         return True
@@ -418,8 +429,11 @@ def _cuts_call_me(sentence: str) -> bool:
 def _cuts_signature(sentence: str) -> bool:
     """A job title with an agency or a contact beside it and no measure: the signature block a
     spider that joins its lines glued into one sentence ('NT brokeriai UAB "Pavyzdys" el. p.:
-    ...'). A short one on its own line is a ROLE_LINE already."""
-    if not ROLE_WORD.search(sentence) or MEASURE.search(sentence) or _says_who_sells(sentence):
+    ...'). A short one on its own line is a ROLE_LINE already. A title word that is only part
+    of an address ("agent@example.lt") is no job title."""
+    if not ROLE_WORD.search(_outside_addresses(sentence)):
+        return False
+    if MEASURE.search(sentence) or _says_who_sells(sentence):
         return False
     contact = PHONE_RE.search(sentence) or EMAIL_RE.search(sentence) or WEB_ADDRESS.search(sentence)
     return bool(AGENCY_MARK.search(sentence) or CONTACT_WORD.search(sentence) or contact)
@@ -554,12 +568,18 @@ def _is_role_line(line: str) -> bool:
     """A short job-title line, measured without its contact (the page has the number, the
     stored text not). When the title is part of a name with its title (NAME_WITH_ROLE) and
     other text is left beside it, the line is a fact with a signature glued on ("Šildymas
-    dujinis. e.l.; Pardavimų vadovė Vardenė Pavardenė"): that phrase goes inline instead."""
-    if not ROLE_LINE.search(line) or WHO_SELLS.search(line):
+    dujinis. e.l.; Pardavimų vadovė Vardenė Pavardenė"): that phrase goes inline instead.
+
+    The title is looked for in the line without its contact too: "agent@example.lt" holds
+    "agent", and an address is a contact, not the line's job title (the stored text never had
+    it, so the two readings would part)."""
+    bare = _without_contacts(line)
+    titled = _outside_addresses(bare)
+    if not ROLE_LINE.search(titled) or WHO_SELLS.search(line):
         return False
-    if len(_without_contacts(line)) >= ROLE_LINE_MAX_CHARS:
+    if len(bare) >= ROLE_LINE_MAX_CHARS:
         return False
-    rest = NAME_WITH_ROLE.sub("", line)
+    rest = NAME_WITH_ROLE.sub("", titled)
     return not any(c.isalpha() for c in rest) or bool(ROLE_LINE.search(rest))
 
 

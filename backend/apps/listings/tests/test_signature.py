@@ -601,6 +601,15 @@ class TestAManagerIsAJobTitle:
         line = "Vadovaujantis detaliuoju planu, sklype galima statyti namą."
         both_cut_to(["Namas su sodu.", line], f"Namas su sodu.\n{line}")
 
+    def test_a_title_word_inside_an_e_mail_address_is_not_a_job_title(self):
+        # "agent@..." holds "agent". The address is a contact, not the line's job title: the
+        # line keeps its fact and loses the number and the address, on the page and as stored
+        # (scrapers/tests/test_listing_text.py pins the page side of the same line).
+        line = "Namas Kretingoje, +370 600 00000, arba agent@example.invalid, geras."
+        for kept in (clean_lines([line]), strip_signature(scrub_text(line))):
+            assert "Namas Kretingoje" in kept and "geras" in kept, kept
+            assert "370" not in kept and "@" not in kept, kept
+
 
 class TestALoneNameBesideATitleOrContact:
     """Item 4: a name line of two or three words, Title Case or capitals, directly above or
