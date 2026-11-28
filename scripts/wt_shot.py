@@ -4,6 +4,8 @@ Run through `bash scripts/wt.sh shot <path> <name.png> [--mobile] [--tablet] [--
 it runs inside the scrapers image (which has Playwright and Chromium) in the frontend
 container's network, so the page is http://localhost:5173<path>. The PNG lands in .shots/.
 Console errors and failed requests are printed, because a blank screenshot usually has one.
+The exit code is 1 when the page answered with an error status or the console logged an error
+(a failed request alone is only listed), 0 otherwise.
 """
 
 from __future__ import annotations
@@ -49,9 +51,27 @@ def main() -> int:
         page.screenshot(path=str(out), full_page=args.full)
         browser.close()
 
-    print(f"{out} ({size[0]}x{size[1]}), HTTP {response.status if response else '?'}")
+    status = response.status if response else None
+    print(f"{out} ({size[0]}x{size[1]}), HTTP {status if status is not None else '?'}")
     for line in problems[:20]:
         print("  " + line)
+    return exit_code(status, problems)
+
+
+def exit_code(status: int | None, problems: list[str]) -> int:
+    """1 when the page answered with an error status (4xx, 5xx) or the console logged an error
+    (a `console error` or an uncaught `page error`), and says which on stderr; 0 otherwise.
+    A failed request alone (an image or a tile that did not load) is listed but is not a
+    failure. The screenshot is written either way."""
+    reasons = []
+    if status is not None and status >= 400:
+        reasons.append(f"the page answered HTTP {status}")
+    errors = [p for p in problems if p.startswith(("console error", "page error"))]
+    if errors:
+        reasons.append(f"{len(errors)} console error(s), listed above")
+    if reasons:
+        print("FAILED: " + "; ".join(reasons), file=sys.stderr)
+        return 1
     return 0
 
 
