@@ -126,6 +126,24 @@ out=$(stack restore-check "$WORK/nightly.sql.gz" 2>&1); rc=$?
 check "restore-check: nightly .sql.gz restores (exit 0)" test "$rc" -eq 0
 has "$out" "Counts match in all" && echo "PASS  restore-check: nightly counts match" || { echo "FAIL  nightly counts"; FAILS=$((FAILS + 1)); echo "$out"; }
 
+echo "== restore-check, a nightly file written by a newer pg_dump than the server"
+# The real nightly files come from the backend image's pg_dump, which is newer than the Postgres
+# container. Such a dump opens with \restrict, sets transaction_timeout and closes with
+# \unrestrict; the server's own psql and an older server reject all three. Made here by adding
+# those lines to the container's own dump, where the newer pg_dump puts them.
+gzip -dc "$WORK/nightly.sql.gz" | awk '
+  !opened && /^-- PostgreSQL database dump$/ { print; getline; print; print ""; print "\\restrict Ab3dEf6hIj"; opened = 1; next }
+  !timed && /^SET idle_in_transaction_session_timeout = 0;$/ { print; print "SET transaction_timeout = 0;"; timed = 1; next }
+  { print }
+  END { print "\\unrestrict Ab3dEf6hIj"; print "" }' | gzip >"$WORK/nightly_newer.sql.gz"
+check "newer pg_dump: the test file holds the three lines" test "$(gzip -dc "$WORK/nightly_newer.sql.gz" | grep -cE '^(\\(un)?restrict Ab3dEf6hIj|SET transaction_timeout = 0;)$')" -eq 3
+out=$(stack restore-check "$WORK/nightly_newer.sql.gz" 2>&1); rc=$?
+check "newer pg_dump: the nightly file restores (exit 0)" test "$rc" -eq 0
+has "$out" "Counts match in all" && echo "PASS  newer pg_dump: counts match" || { echo "FAIL  newer pg_dump: counts match"; FAILS=$((FAILS + 1)); echo "$out" | tail -12; }
+has "$out" "Left out 3 lines" && echo "PASS  newer pg_dump: says what it left out" || { echo "FAIL  newer pg_dump: says what it left out"; FAILS=$((FAILS + 1)); }
+has "$out" "| grep -avE '" && echo "PASS  newer pg_dump: the printed restore steps leave the same lines out" || { echo "FAIL  newer pg_dump: printed restore steps"; FAILS=$((FAILS + 1)); }
+check "newer pg_dump: scratch database dropped afterwards" test -z "$(scratch_dbs)"
+
 echo "== restore-check of a dump made with --create, comment and settings (must not reach the dump's own database)"
 psql_pg -d postgres -qc "COMMENT ON DATABASE \"$LIVE\" IS 'original comment'; ALTER DATABASE \"$LIVE\" SET work_mem = '7MB'"
 docker exec "$PG" pg_dump -U postgres -d "$LIVE" -Fc --create >"$WORK/withcreate.dump"
