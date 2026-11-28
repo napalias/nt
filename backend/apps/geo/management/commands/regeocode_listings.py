@@ -114,12 +114,27 @@ def _wrong_kind(location: Point, queries: Candidates) -> str | None:
 def recheck_wrong_pins(*, dry_run: bool) -> dict[str, int]:
     """Find active listings, at any precision, pinned on a cached geocode hit the geocoder
     would no longer use (_wrong_kind: junk, stale, far). Without `dry_run` each one is
-    geocoded again with today's candidates and moves to the answer, or, with none, to its
-    municipality's point as "city" precision, which the daily run asks again; with neither
-    it is left where it is and counted unresolved. Only `location` and `location_precision`
-    are written. Returns the counts."""
+    geocoded again with today's candidates.
+
+    A junk or far pin is known to be wrong: it moves to the answer, or, with none, to its
+    municipality's point as "city" precision, which the daily run asks again; with neither it
+    is left where it is and counted unresolved. A stale pin is not known to be wrong (it may
+    be right, made by an old spelling of its query): it moves only to an answer at least as
+    precise as the one it has, and otherwise stays and is counted "kept". A dry run asks
+    nothing, so it cannot tell which stale pins would be kept. Only `location` and
+    `location_precision` are written. Returns the counts."""
     counts = dict.fromkeys(
-        ("checked", "junk", "stale", "far", "moved", "unchanged", "unresolved", "geocoder_down"),
+        (
+            "checked",
+            "junk",
+            "stale",
+            "far",
+            "moved",
+            "unchanged",
+            "kept",
+            "unresolved",
+            "geocoder_down",
+        ),
         0,
     )
     rows = Listing.objects.filter(is_active=True, location__isnull=False).values_list(
@@ -136,7 +151,13 @@ def recheck_wrong_pins(*, dry_run: bool) -> dict[str, int]:
             if dry_run:
                 continue
             hit = geocode(queries)
-            target = hit or (anchor_point(queries.anchor) if queries.anchor else None)
+            if kind == "stale":
+                if hit is None or is_better(precision, hit.precision):  # less precise
+                    counts["kept"] += 1
+                    continue
+                target = hit
+            else:
+                target = hit or (anchor_point(queries.anchor) if queries.anchor else None)
         except GeocoderUnavailable:
             counts["geocoder_down"] += 1
             continue
@@ -191,7 +212,7 @@ class Command(BaseCommand):
             suffix = " (dry run, nothing written)" if options["dry_run"] else ""
             self.stdout.write(
                 "wrong pins: checked {checked}, junk {junk}, stale {stale}, far {far}; "
-                "moved {moved}, unchanged {unchanged}, unresolved {unresolved}, "
+                "moved {moved}, unchanged {unchanged}, kept {kept}, unresolved {unresolved}, "
                 "geocoder down {geocoder_down}".format(**counts)
                 + suffix
             )

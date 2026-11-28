@@ -38,8 +38,9 @@ ROZALIMAS_CEMETERY = ("55.8800", "23.3500")
 PAKRUOJIS_DISTRICT = ("55.9700", "23.8500")
 KLUONALIAI = ("55.8724", "21.2694")
 KRETINGA = ("55.8835", "21.2420")
+VYDMANTAI = ("55.8600", "21.3200")
 ZERO = {"checked": 0, "junk": 0, "stale": 0, "far": 0, "moved": 0, "unchanged": 0}
-ZERO |= {"unresolved": 0, "geocoder_down": 0}
+ZERO |= {"kept": 0, "unresolved": 0, "geocoder_down": 0}
 
 
 def point(lat_lon: tuple[str, str]) -> Point:
@@ -135,6 +136,24 @@ class TestStaleAndFarPins:
         assert run(street, dry_run=False) == ZERO | {"checked": 1, "stale": 1, "moved": 1}
         assert where(listing) == at(NEAR, "street")
 
+    def test_a_stale_pin_with_no_answer_today_keeps_its_point_and_precision(self):
+        """Pinned right by an old spelling of its query (the genitive the parser sent before
+        it learned "k."): not known to be wrong, so it never falls to the district centre."""
+        cached("Vydmantų, Kretingos rajono savivaldybė", VYDMANTAI, precision="city")
+        cached(MUNICIPALITY, KRETINGA, precision="city")
+        listing = pinned(VYDMANTAI, ", Kretingos r. sav., Vydmantų k.", "city", city="Vydmantai")
+
+        assert run(dry_run=False) == ZERO | {"checked": 1, "stale": 1, "kept": 1}
+        assert where(listing) == at(VYDMANTAI, "city")
+
+    def test_a_stale_pin_is_not_traded_for_a_less_precise_answer(self):
+        cached("Žinių, Stančiai", NEAR)
+        listing = pinned(NEAR, ADDRESS, precision="street")
+        village = {f"Stančiai, {MUNICIPALITY}": [result(*KRETINGA, rank=19, name="Stančiai")]}
+
+        assert run(village, dry_run=False) == ZERO | {"checked": 1, "stale": 1, "kept": 1}
+        assert where(listing) == at(NEAR, "street")
+
     def test_a_far_fallback_pin_is_still_found(self):
         cached(FALLBACK, FAR)
         cached(MUNICIPALITY, ("55.8835", "21.2420"), precision="city")
@@ -188,7 +207,7 @@ class TestCommand:
             call_command("regeocode_listings", "--wrong-pins", "--dry-run", stdout=out)
 
         assert out.getvalue().strip() == (
-            "wrong pins: checked 1, junk 1, stale 0, far 0; moved 0, unchanged 0, "
+            "wrong pins: checked 1, junk 1, stale 0, far 0; moved 0, unchanged 0, kept 0, "
             "unresolved 0, geocoder down 0 (dry run, nothing written)"
         )
 
