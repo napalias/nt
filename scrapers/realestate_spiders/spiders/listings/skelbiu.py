@@ -9,8 +9,11 @@ browser, no JavaScript.
     https://www.skelbiu.lt/paieska/namai-kretingoje/2     page 2, 3, ...
 
 The start URL is a keyword search, not a category: it returns timber, roofing, flats, plots and
-houses outside Kretinga alongside the houses. The index cards carry no category, so a listing
-is judged on its own page and skipped (counted in `nt/details_skipped`) unless it
+houses outside Kretinga alongside the houses. A card names its place (`.second-line`, the
+listing page's location format), so a card that names a place outside the scan area is counted
+as seen and never fetched; a card whose place cannot be read is fetched. The cards carry no
+category, so a fetched listing is judged on its own page and skipped (counted in
+`nt/details_skipped`) unless it
 - sits under the "Namai" category breadcrumb,
 - is in Kretinga district (the location text starts with the scan area's municipality), and
 - is not priced per month.
@@ -43,6 +46,7 @@ from datetime import UTC, datetime
 from urllib.parse import urlsplit, urlunsplit
 
 from apps.listings.sources import SCAN_AREA
+from scrapy import Selector
 from scrapy.http import Response
 
 from realestate_spiders.availability import CardMarks, mark_texts
@@ -70,6 +74,8 @@ CARD_STATUS = ".reserved-icon"
 # `/skelbimai/<slug>-87188154.html`: the one shape of a listing link.
 LISTING_PATH = re.compile(r"^/skelbimai/[^/]+-(?P<id>\d+)\.html$")
 HOUSE_CATEGORY = "/skelbimai/nekilnojamasis-turtas/namai/"
+# A card's date where its place would be: "prieš 3 d.", "šiandien 10:33", "vakar".
+CARD_DATE = re.compile(r"^(?:prieš|šiandien|vakar)\b", re.IGNORECASE)
 # Settlement kind abbreviations after the name: "Kumponų vs.", "Bruzdeilyno k.".
 SETTLEMENT_KIND = re.compile(r"\s+(?:k|vs|m|mstl|gyv)\.$", re.IGNORECASE)
 # Genitive -> nominative endings for place names, longest first ("Kumponų" -> "Kumponai").
@@ -137,7 +143,19 @@ class SkelbiuSpider(ListingSpider):
             if LISTING_PATH.match(parts.path):
                 url = urlunsplit(parts._replace(query="", fragment=""))
                 self._card_marks.remember(url, mark_texts(card.css(CARD_STATUS)))
-                yield IndexLink(url)
+                yield IndexLink(url, self._card_may_be_in_area(card))
+
+    def _card_may_be_in_area(self, card: Selector) -> bool:
+        """Whether a card is worth fetching: its place line (`.second-line`, "Klaipėdos r.,
+        Bruzdeilyno k., Skrydžio g., lapkričio 09 d.") is in the format of the listing page's
+        location, so the page's own scan-area rule applies to it. A card whose place cannot be
+        read (no line, only a date, a first part with a digit in it) is fetched, and its page
+        decides as before."""
+        line = " ".join(" ".join(card.css(".second-line ::text").getall()).split())
+        place = line.split(",")[0].strip()
+        if not place or any(char.isdigit() for char in place) or CARD_DATE.match(place):
+            return True
+        return self._in_scan_area(line)
 
     def parse_detail(self, response: Response):
         source_id = LISTING_PATH.match(urlsplit(response.url).path)
