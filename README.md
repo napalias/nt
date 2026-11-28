@@ -97,7 +97,7 @@ A phone, tablet or another computer on the same Wi-Fi as the Mac can open the li
 
 **How it works.** The `lan_gateway` container (nginx, `lan_gateway/`) is the only way in from the network. Before it passes on any request it asks the backend, which checks three things: sharing is on, the device holds the sign-in cookie from the current link, and the page or API call is on the allowlist in `backend/apps/personal/lan.py`. Everything else is refused, so a page or API route added later stays Mac-only until it is added there. Hot reload is off for devices, so after a code change reload the page on the phone.
 
-Optional fake data: `docker compose exec backend python manage.py seed_listings 20`
+Your real database needs no fake data, and never gets any: `seed_listings` (made-up ads under real portal names) refuses to run anywhere but a private test copy of the app (`bash scripts/wt.sh up`, then `bash scripts/wt.sh app python manage.py seed_listings 20`). Nothing is ever deleted, so fake ads in the real database would stay in your list, the digest and the alerts for good.
 
 ## Scanning websites
 
@@ -141,7 +141,7 @@ Run them as `docker compose exec backend python manage.py <command>`. Add `--hel
 | `regeocode_listings [--limit N]` | Geocodes again the active ads that only have a city-level or blank pin. Default limit is `REGEOCODE_BATCH_SIZE`. Also runs daily from beat. |
 | `regeocode_listings --far-pins [--dry-run]` | Finds active ads that the geocoder pinned more than `GEOCODE_FALLBACK_MAX_KM` (50 km) from the municipality their address names, a same-named village in another district. Without `--dry-run` it moves each one to a pin near that municipality (or to the municipality itself, shown as approximate). Run it once with `--dry-run` first. Never deletes anything. |
 | `import_jar_dump <file> [--no-geocode] [--dry-run]` | Imports developers from a JAR open-data dump (CSV or JSON). |
-| `seed_listings [count]` | Adds fake listings around Kretinga (default 20). |
+| `seed_listings [count]` | Adds fake listings around Kretinga (default 20), only in a private test copy started by `bash scripts/wt.sh up` (run it there with `bash scripts/wt.sh app python manage.py seed_listings`). It refuses your real database and a restored copy of it. |
 | `dump_unclassified [--limit N] [--city C]` | Dumps unclassified active ads as JSON for evaluation with Claude Code. |
 | `save_evaluation [--data JSON] [--listing-id N --verdict V --score S --summary T]` | Saves a listing evaluation from Claude Code (JSON on stdin or `--data`). |
 
