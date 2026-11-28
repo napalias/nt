@@ -20,6 +20,7 @@ from scrapy import Request
 from scrapy.http import HtmlResponse
 from scrapy.utils.project import get_project_settings
 from scrapy.utils.test import get_crawler
+from spider_helpers import split_requests, walk_ends
 
 from realestate_spiders.pipelines import NormalizePipeline, ScrubPipeline, ValidatePipeline
 from realestate_spiders.spiders.listings.base import ListingSpider
@@ -175,6 +176,53 @@ class IndexTest(unittest.TestCase):
         details = [r for r in requests if r.callback == self.spider.parse_detail]
         self.assertEqual(len(details), 19)
         self.assertNotIn("8816944", " ".join(r.url for r in details))
+
+    def page_two(self, current_page=2, last_page=2) -> str:
+        """Page 2 of the saved walk: other ads, and the pagination block the site sends."""
+        data = page_data(self.markup)
+        for prop in data["props"]["properties"]:
+            prop["url"] = prop["url"].replace(".html", "-2.html")
+        data["props"]["pagination"].update(current_page=current_page, last_page=last_page)
+        return with_page_data(data)
+
+    def test_the_last_page_by_its_pagination_ends_the_walk(self) -> None:
+        # F7: `pagination` says page 1 of 2, then 2 of 2; only then is the walk complete.
+        _, pages = split_requests(self.spider, self.parse())
+        self.assertEqual([r.meta["page"] for r in pages], [2])
+        self.assertEqual(walk_ends(self.spider), {})
+        details, pages = split_requests(self.spider, self.parse(self.page_two(), page=2))
+        self.assertEqual((len(details), pages), (20, []))
+        self.assertEqual(walk_ends(self.spider), {"ended": 1})
+
+    def test_a_page_without_its_data_after_the_first_is_not_complete(self) -> None:
+        # F7: a 200 page with no `div#app[data-page]` (an error page, a redesign) is not the end.
+        self.parse()
+        self.assertEqual(self.parse("<html><body>Klaida</body></html>", page=2), [])
+        self.assertEqual(walk_ends(self.spider), {"failed": 1})
+
+    def test_page_one_served_again_for_page_two_is_not_complete(self) -> None:
+        self.parse()
+        self.assertEqual(self.parse(page=2), [])  # same ads, pagination says page 1 of 2
+        self.assertEqual(walk_ends(self.spider), {"failed": 1})
+
+    def test_a_page_whose_pagination_names_another_page_is_not_the_last(self) -> None:
+        self.parse()
+        self.parse(self.page_two(current_page=1, last_page=1), page=2)
+        self.assertNotIn("ended", walk_ends(self.spider))
+
+    def test_without_pagination_the_walk_goes_on_and_is_not_complete(self) -> None:
+        data = page_data(self.markup)
+        del data["props"]["pagination"]
+        _, pages = split_requests(self.spider, self.parse(with_page_data(data)))
+        self.assertEqual([r.meta["page"] for r in pages], [2])
+        self.assertEqual(walk_ends(self.spider), {})
+
+    def test_the_saved_plots_page_is_page_one_of_two(self) -> None:
+        sp = make_spider(target="plot")
+        markup = read_fixture("domoplius_index_plots_kretinga_p1.html")
+        _, pages = split_requests(sp, self.parse(markup, spider=sp))
+        self.assertEqual(len(pages), 1)
+        self.assertEqual(walk_ends(sp), {})
 
     def test_a_page_of_only_rentals_does_not_end_the_walk(self) -> None:
         data = page_data(self.markup)

@@ -17,6 +17,7 @@ from spider_helpers import (
     read_fixture,
     run_pipelines,
     split_requests,
+    walk_ends,
 )
 
 from realestate_spiders.spiders.listings.base import ListingSpider
@@ -38,9 +39,38 @@ def spider(**kwargs) -> KretingosskelbimaiSpider:
     return make_spider(KretingosskelbimaiSpider, **kwargs)
 
 
-def parse_index(sp, fixture, url, page=1):
-    response = make_response(url, read_fixture(fixture), index_url=url, page=page)
+def parse_index(sp, fixture, url, page=1, markup=None):
+    markup = markup or read_fixture(fixture)
+    response = make_response(url, markup, index_url=url, page=page)
     return list(sp.parse_index(response))
+
+
+CATEGORY_FIXTURE = "kretingosskelbimai_index_category_p1.html"  # 4 of its 25 ads kept
+PAGE_ONE_PAGER = (
+    '<div id="pager"><span>1</span><a href="/skelbimai/nekilnojamas-turtas/2.html">2</a>'
+)
+
+
+def padded(markup: str, cards: int = 25) -> str:
+    """`markup` with house ads added until it holds `cards` ads, as a full page of the board."""
+    have = markup.count('<div class="sk-item ')
+    extra = "".join(
+        f'<div class="sk-item "><a class="t" href="/skelbimas/90000{n}-parduodamas-namas.html">'
+        "Parduodamas namas</a></div>"
+        for n in range(cards - have)
+    )
+    return markup.replace("</body>", extra + "</body>")
+
+
+def category_page_nine() -> str:
+    """The saved category page with its pager as on page 9 of 9: the current page is the
+    `<span>`, links go to earlier pages only, no "»"."""
+    links = "".join(
+        f'<a href="/skelbimai/nekilnojamas-turtas/{n}.html">{n}</a>' for n in range(1, 9)
+    )
+    markup = read_fixture(CATEGORY_FIXTURE)
+    start = markup.index('<div id="pager">')
+    return markup[:start] + f'<div id="pager">{links}<span>9</span></div></body></html>'
 
 
 def detail_items(mutate=None):
@@ -138,6 +168,24 @@ class IndexTest(unittest.TestCase):
         self.assertEqual(stats.get_value("nt/links_seen"), 12)
         self.assertEqual(stats.get_value("nt/links_skipped"), 3)
         self.assertEqual(pages, [])  # a sub-category of one page has no pager
+        # 12 ads, fewer than the board's 25 a page, and no pager: the one page is the list.
+        self.assertEqual(walk_ends(sp), {"ended": 1})
+
+    def test_a_full_page_without_a_pager_is_not_the_last(self) -> None:
+        # F7: 25 ads and no pager is not a shape the board draws (a full page has a pager):
+        # read it as a pager that stopped matching, not as the end.
+        markup = padded(read_fixture("kretingosskelbimai_index_namai.html"))
+        sp = spider()
+        _, pages = split_requests(sp, parse_index(sp, None, NAMAI_URL, markup=markup))
+        self.assertEqual(sp.crawler.stats.get_value("nt/links_seen"), 25)
+        self.assertEqual(walk_ends(sp), {})
+        self.assertEqual([r.meta["page"] for r in pages], [2])
+
+    def test_a_short_page_after_the_first_without_a_pager_is_not_the_last(self) -> None:
+        sp = spider()
+        fixture = "kretingosskelbimai_index_namai.html"
+        parse_index(sp, fixture, NAMAI_URL, page=2)
+        self.assertNotIn("ended", walk_ends(sp))
 
     def test_detail_urls_are_absolute(self) -> None:
         sp = spider()
@@ -156,11 +204,31 @@ class IndexTest(unittest.TestCase):
         self.assertEqual(sp.crawler.stats.get_value("nt/links_skipped"), 4)
 
     def test_the_last_page_has_no_successor(self) -> None:
-        # The saved pager links 2 to 9; asked as page 9 it has no "10.html" to follow.
+        # Page 9 of 9: the pager's current page is 9 and it links no later page. Complete.
         sp = spider()
-        fixture = "kretingosskelbimai_index_category_p1.html"
-        _, pages = split_requests(sp, parse_index(sp, fixture, CATEGORY_URL, page=9))
+        markup = category_page_nine()
+        _, pages = split_requests(sp, parse_index(sp, None, CATEGORY_URL, page=9, markup=markup))
         self.assertEqual(pages, [])
+        self.assertEqual(walk_ends(sp), {"ended": 1})
+
+    def test_page_one_is_not_the_last_and_its_pager_must_match_the_page(self) -> None:
+        self.assertIn(PAGE_ONE_PAGER, read_fixture(CATEGORY_FIXTURE))  # the saved pager shape
+        sp = spider()
+        parse_index(sp, CATEGORY_FIXTURE, CATEGORY_URL)
+        self.assertEqual(walk_ends(sp), {})
+        # Page 1's pager served for page 9 (the site ignoring the page): not the last page.
+        sp = spider()
+        parse_index(sp, CATEGORY_FIXTURE, CATEGORY_URL, page=9)
+        self.assertNotIn("ended", walk_ends(sp))
+
+    def test_a_category_page_whose_pager_stopped_matching_is_not_the_last(self) -> None:
+        # F7: the 25-ad category page with its pager gone (a redesign) walks on, not complete.
+        markup = read_fixture(CATEGORY_FIXTURE)
+        markup = padded(markup[: markup.index('<div id="pager">')] + "</body></html>")
+        sp = spider()
+        _, pages = split_requests(sp, parse_index(sp, None, CATEGORY_URL, markup=markup))
+        self.assertEqual([r.meta["page"] for r in pages], [2])
+        self.assertEqual(walk_ends(sp), {})
 
     def test_max_pages_stops_the_walk(self) -> None:
         sp = spider(max_pages="1")

@@ -282,7 +282,7 @@ class CapitalPlotTest(PlotItemChecks):
         self.assertEqual(len(details), 14)
         # One plot card's slug says "namai"; the page decides, not the slug.
         self.assertTrue(any("namai" in r.url for r in details))
-        self.assertEqual([r.url for r in pages], [CAPITAL_INDEX + "?page=2"])
+        self.assertEqual(pages, [])  # "Rezultatai (14)" and 14 cards: no ?page=2 (F7)
 
     def test_the_house_scan_follows_none_of_them(self) -> None:
         sp = make_spider(CapitalSpider)

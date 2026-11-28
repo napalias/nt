@@ -2,9 +2,10 @@
 
 The houses page for the district (`.../nekilnojamas-turtas/pirkti/kretingos-r-sav/namai`) lists
 every result on one page: `a.realty-item` cards, each linking to the house's own page ("rezultatai
-(12)" in the page header, no pager). `?page=2` returns an empty list, which ends the walk through
-`base.ListingSpider` ("no new links"), so a district that outgrew one page would need a different
-paging scheme; the walk would stop quietly at page 1 rather than loop.
+(12)" in the page header, no pager). The walk is complete once it has seen as many cards as that
+count (`is_last_page`), so no request goes to `?page=2`. A district that outgrew one page would
+need a paging scheme nobody has seen here: the walk then tries `?page=2` (empty on 2026-11-16),
+stops there and is not complete, so removed-ad detection waits rather than guess.
 
 A house page has a facts table (`tr.realty-info-line`, plus a header/cell row for area, floors,
 rooms, heating), the description, and a `gallery = [...]` JSON with the photos. It also carries a
@@ -108,6 +109,13 @@ class CapitalSpider(ListingSpider):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._card_marks = CardMarks()
+
+    def is_last_page(self, response: Response) -> bool:
+        """The page header's result count ("rezultatai (12)" on the houses page, "Rezultatai
+        (14)" on the plots page, each with exactly that many cards): the list is complete once
+        this walk has seen that many cards. Without the count nothing says it is the last."""
+        count = " ".join(response.css(".results-count ::text").getall())
+        return self.count_reached(response, number(count, decimal_mark=DECIMAL_MARK))
 
     def index_links(self, response: Response) -> Iterator[IndexLink]:
         for card in response.css("a.realty-item[href]"):

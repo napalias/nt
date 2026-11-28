@@ -14,6 +14,7 @@ from spider_helpers import (
     read_fixture,
     run_pipelines,
     split_requests,
+    walk_ends,
 )
 
 from realestate_spiders.spiders.listings.alginosnt import AlginosntSpider
@@ -70,8 +71,29 @@ class IndexTest(unittest.TestCase):
             sorted(r.url for r in details),
             [LISTING_ROOT + "11845", LISTING_ROOT + "12026", LISTING_ROOT + "12083"],
         )
-        self.assertEqual(pages, [])  # no pager: one page
+        self.assertEqual(pages, [])  # an empty pager: one page
         self.assertEqual(sp.crawler.stats.get_value("nt/links_seen"), 3)
+        self.assertEqual(walk_ends(sp), {"ended": 1})  # the site's empty pager: complete
+
+    def test_a_page_without_its_pager_is_not_the_last(self) -> None:
+        # F7: no `div.pagination` at all is a redesign, not the site's one-page list.
+        markup = read_fixture("alginosnt_index_kretingos_r.html").replace(
+            '<div class="pagination">', '<div class="other">'
+        )
+        sp = spider()
+        _, pages = split_requests(sp, parse_index(sp, markup))
+        self.assertEqual([r.meta["page"] for r in pages], [2])
+        self.assertEqual(walk_ends(sp), {})
+
+    def test_page_one_served_again_for_page_two_is_not_complete(self) -> None:
+        markup = read_fixture("alginosnt_index_kretingos_r.html").replace(
+            '<div class="pagination">',
+            '<div class="pagination"><a href="/search?region=25&amp;page=2">2</a>',
+        )
+        sp = spider()
+        parse_index(sp, markup)
+        self.assertEqual(parse_index(sp, markup, page=2), [])
+        self.assertEqual(walk_ends(sp), {"failed": 1})
 
     def test_next_page_comes_from_the_pager(self) -> None:
         markup = read_fixture("alginosnt_index_kretingos_r.html").replace(
@@ -90,6 +112,7 @@ class IndexTest(unittest.TestCase):
         sp = spider()
         _, pages = split_requests(sp, parse_index(sp, markup, page=2))
         self.assertEqual(pages, [])  # the pager only links back to page 2
+        self.assertEqual(walk_ends(sp), {"ended": 1})
 
     def test_max_pages_stops_the_walk(self) -> None:
         markup = read_fixture("alginosnt_index_kretingos_r.html").replace(

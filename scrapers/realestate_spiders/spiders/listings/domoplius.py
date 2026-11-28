@@ -14,8 +14,9 @@ passed on as the mark "reserved" in `_status_marks`. How domoplius marks a sold 
 (its `status` was "active" everywhere, and no live check is made: decision D3), so nothing
 here reads one.
 
-Index pages are `<start url>?page=N` (page 1 is the bare URL). The walk, registry args and
-stats are in `base.ListingSpider`. Start URL and args: the `domoplius` entry in
+Index pages are `<start url>?page=N` (page 1 is the bare URL); `props.pagination` says which
+page of how many it is, and the walk is complete on the last (`is_last_page`). The walk,
+registry args and stats are in `base.ListingSpider`. Start URL and args: the `domoplius` entry in
 `apps/listings/sources.py`.
 
 Two targets. `house` (the default) reads houses. `plot` walks `/skelbimai/sklypai/kretinga`
@@ -41,7 +42,11 @@ from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 from realestate_spiders.items import ListingItem
 from realestate_spiders.lt_address import STREET_SUFFIXES
 from realestate_spiders.spiders.listings import plots
-from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
+from realestate_spiders.spiders.listings.base import (
+    IndexLink,
+    ListingSpider,
+    numbered_page_is_last,
+)
 from realestate_spiders.spiders.listings.fields import plot_ares
 from realestate_spiders.spiders.listings.text import clean_lines
 
@@ -111,6 +116,17 @@ class DomopliusSpider(ListingSpider):
             "https": DOWNLOAD_HANDLERS_BASE["https"],
         },
     }
+
+    def is_last_page(self, response: Response) -> bool:
+        """`props.pagination` says "page `current_page` of `last_page`" (1 of 2 on both saved
+        index pages, 2026-11-15 and 2026-11-21): the last page is the one where they meet. A
+        page without the block, or one numbered other than asked, is not the last."""
+        pagination = embedded_json(response).get("pagination")
+        if not isinstance(pagination, dict):
+            return False
+        return numbered_page_is_last(
+            pagination.get("current_page"), pagination.get("last_page"), response.meta["page"]
+        )
 
     def index_links(self, response: Response) -> Iterator[IndexLink]:
         # The index mixes sales and rentals ("pardavimas ir nuoma"), and `?action_type=1` is

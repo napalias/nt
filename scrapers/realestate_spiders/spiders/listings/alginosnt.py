@@ -3,7 +3,8 @@
 The nationwide houses list is 15 pages, so the start URL is the site's own filter for the
 district: `/search?itemType=namas&region=25` (25 is "Kretingos r." in the municipality select).
 A text search (`search=Kretinga`) also matches Kretingale, which is in Klaipeda district.
-Pages are `&page=N`; the pager links are read, so a one-page result makes one request.
+Pages are `&page=N`; the pager links are read, so a one-page result (an empty `div.pagination`)
+makes one request and is complete. How the pager looks with several pages was not saved.
 
 Cards (`div.item.desktop2`, each with a `mobile2` twin) are not links: the target sits in an
 `onclick="location='.../nekilnojamas-turtas/skelbimas/<id>'"`. The listing page has a label/value
@@ -71,14 +72,19 @@ class AlginosntSpider(ListingSpider):
             if match:
                 yield IndexLink(match.group(1))
 
-    def has_next_page(self, response: Response) -> bool:
+    def is_last_page(self, response: Response) -> bool:
+        """The site's pager container (`div.pagination`, empty on both saved one-page results)
+        is there and no link on the page goes to a later `page=N`. Without the container
+        (a redesign) nothing says it is the last, and the walk goes on to `&page=2`."""
         page = int(response.meta.get("page") or 1)
+        if not response.css("div.pagination"):
+            return False
         pages = [
             int(m.group(1))
             for href in response.css("a::attr(href)").getall()
             if (m := PAGE_PARAM.search(href))
         ]
-        return any(p > page for p in pages)
+        return not any(p > page for p in pages)
 
     # --- detail --------------------------------------------------------------------
     def parse_detail(self, response: Response):

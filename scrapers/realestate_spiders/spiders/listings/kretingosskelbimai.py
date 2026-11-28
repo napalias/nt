@@ -16,7 +16,9 @@ in `div.sk_contacts`, of which only the location tag is read, and the descriptio
 block is dropped by `clean_lines`.
 
 Pages: the board lists 25 ads a page with a `div#pager` ("/skelbimai/nekilnojamas-turtas/N.html").
-A sub-category with one page has no pager and makes one request.
+A sub-category with one page has no pager and makes one request. The walk is complete on the
+page the pager shows as current with no later page linked, or on a first page without a pager
+that holds fewer than 25 ads (`is_last_page`).
 
 Usage:
     scrapy crawl kretingosskelbimai
@@ -69,6 +71,10 @@ PLOT = re.compile(
 )
 YEAR = re.compile(r"statybos\s+metai\D{0,6}((?:19|20)\d\d)", re.IGNORECASE)
 ROOMS = re.compile(r"(\d+)\s*(?:-\s*)?(?:kambari|kamb\.)", re.IGNORECASE)
+# The board's page size: 25 ads on the saved category page 1, the one that has a pager.
+ADS_PER_PAGE = 25
+# A pager link: "/skelbimai/nekilnojamas-turtas/9.html".
+PAGER_PAGE = re.compile(r"/(\d+)\.html$")
 
 
 def is_house_for_sale(title: str, text: str = "") -> bool:
@@ -100,9 +106,26 @@ class KretingosskelbimaiSpider(ListingSpider):
         base = start_url.rstrip("/")
         return start_url if page <= 1 else f"{base}/{page}.html"
 
-    def has_next_page(self, response: Response) -> bool:
+    def is_last_page(self, response: Response) -> bool:
+        """The pager (`div#pager`) shows the current page as a `<span>` and links the others
+        (`<span>1</span>`, links to 2-9 and "»" on the saved category page): the last page is
+        the current one when it is the page asked for and nothing later is linked. Without a
+        pager, page 1 is the whole list when it holds fewer ads than a full page (the Namai
+        sub-category: 12 ads, no pager). A full page without a pager is not a shape the board
+        draws, so it says nothing."""
         page = int(response.meta.get("page") or 1)
-        return bool(response.css(f"div#pager a[href$='/{page + 1}.html']"))
+        pager = response.css("div#pager")
+        if not pager:
+            ads = len(response.css("div.sk-item"))
+            return page == 1 and 0 < ads < ADS_PER_PAGE
+        if pager.xpath("./span/text()").get("").strip() != str(page):
+            return False
+        later = [
+            int(match.group(1))
+            for href in pager.css("a::attr(href)").getall()
+            if (match := PAGER_PAGE.search(href))
+        ]
+        return not any(number > page for number in later)
 
     def index_links(self, response: Response) -> Iterator[IndexLink]:
         for card in response.css("div.sk-item"):

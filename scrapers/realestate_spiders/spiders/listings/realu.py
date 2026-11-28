@@ -18,8 +18,10 @@ A reserved object stays in the results with a "Rezervuota" sticker on its card a
 rezervuotas" over its own photos (`.estate-swiper .reserved-sticker`, seen 2026-11-21); the
 latter goes into `_status_marks`, and the pipeline keeps the ad active and records it.
 
-Pages are numbered by the form field `page`, not by the URL. The walk, registry args and stats
-are in `base.ListingSpider`. Start URL and args: the `realu` entry in `apps/listings/sources.py`.
+Pages are numbered by the form field `page`, not by the URL; the reply's `current_page` and
+`last_page` say which page of how many it is, and the walk is complete on the last
+(`is_last_page`). The walk, registry args and stats are in `base.ListingSpider`. Start URL
+and args: the `realu` entry in `apps/listings/sources.py`.
 
 robots.txt (checked 2026-11-16) has no rule for the endpoint or the listing pages.
 
@@ -50,7 +52,12 @@ from realestate_spiders.availability import mark_texts
 from realestate_spiders.items import ListingItem
 from realestate_spiders.lt_address import STREET_SUFFIXES
 from realestate_spiders.spiders.listings import plots
-from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
+from realestate_spiders.spiders.listings.base import (
+    IndexLink,
+    ListingSpider,
+    WalkEnd,
+    numbered_page_is_last,
+)
 from realestate_spiders.spiders.listings.fields import lt_point, number, plot_ares, whole_number
 from realestate_spiders.spiders.listings.text import clean_lines
 
@@ -173,6 +180,7 @@ class RealuSpider(ListingSpider):
                 form.get("op"),
                 form.get("estate_type"),
             )
+            self._end_walk(start_url, WalkEnd.FAILED)
             return
         # The district's name, for plot pages whose heading names only the village.
         self._area_name = clean(
@@ -191,11 +199,32 @@ class RealuSpider(ListingSpider):
             meta={"index_url": start_url, "page": page},
         )
 
-    def index_links(self, response: Response) -> Iterator[IndexLink]:
+    def is_last_page(self, response: Response) -> bool:
+        """The endpoint says "page `current_page` of `last_page`" (1 of 4 on both saved
+        replies): the last page is the one where they meet. A reply that is not that JSON (an
+        HTML error page), or one numbered other than asked, is not the last."""
+        payload = self._payload(response)
+        return numbered_page_is_last(
+            payload.get("current_page"), payload.get("last_page"), response.meta["page"]
+        )
+
+    @staticmethod
+    def _payload(response: Response) -> dict:
+        """The endpoint's JSON object, or {} when the reply is not one."""
         try:
-            view = json.loads(response.text).get("view") or ""
+            payload = json.loads(response.text)
         except (ValueError, AttributeError):
+            return {}
+        return payload if isinstance(payload, dict) else {}
+
+    def index_links(self, response: Response) -> Iterator[IndexLink]:
+        payload = self._payload(response)
+        if not payload:
             self.logger.warning("Results endpoint did not return JSON: %s", response.url)
+            return
+        view = payload.get("view") or ""
+        if not isinstance(view, str):
+            self.logger.warning("Results endpoint sent no card list: %s", response.url)
             return
         for card in Selector(text=view).css("div.card-product[data-estate-id]"):
             href = card.css("a.info::attr(href)").get()

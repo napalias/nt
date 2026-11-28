@@ -18,6 +18,7 @@ from scrapy.http import HtmlResponse
 from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 from scrapy.utils.project import get_project_settings
 from scrapy.utils.test import get_crawler
+from spider_helpers import walk_ends
 
 from realestate_spiders.pipelines import NormalizePipeline, ScrubPipeline, ValidatePipeline
 from realestate_spiders.spiders.listings.capital import CapitalSpider
@@ -100,7 +101,9 @@ class IndexTest(unittest.TestCase):
         response = make_response(INDEX_URL, markup or self.markup, index_url=INDEX_URL, page=page)
         return list((spider or self.spider).parse_index(response))
 
-    def test_one_detail_request_per_house_and_a_next_page(self) -> None:
+    def test_one_detail_request_per_house_and_no_page_after_the_count(self) -> None:
+        # "rezultatai (12)" and 12 cards: the count is reached, the walk is complete (F7) and
+        # no request goes to a ?page=2 that would only come back empty.
         requests = self.parse()
         details = [r for r in requests if r.callback == self.spider.parse_detail]
         pages = [r for r in requests if r.callback == self.spider.parse_index]
@@ -111,7 +114,36 @@ class IndexTest(unittest.TestCase):
                 request.url, r"^https://www\.capital\.lt/lt/parduodamas-namas-.+-p\d+$"
             )
             self.assertFalse(request.meta.get("playwright"))
+        self.assertEqual(pages, [])
+        self.assertEqual(walk_ends(self.spider), {"ended": 1})
+
+    def test_the_saved_plots_page_reaches_its_count(self) -> None:
+        # "Rezultatai (<span class="results-counter">14</span>)" and 14 cards.
+        spider = make_spider(target="plot")
+        markup = read_fixture("capital_index_plots_kretinga.html")
+        pages = [r for r in self.parse(markup, spider=spider) if r.callback == spider.parse_index]
+        self.assertEqual(pages, [])
+        self.assertEqual(walk_ends(spider), {"ended": 1})
+
+    def test_a_count_above_the_cards_asks_for_a_next_page(self) -> None:
+        markup = self.markup.replace("rezultatai (12)", "rezultatai (30)")
+        pages = [r for r in self.parse(markup) if r.callback == self.spider.parse_index]
         self.assertEqual([r.url for r in pages], [INDEX_URL + "?page=2"])
+        self.assertEqual(walk_ends(self.spider), {})
+
+    def test_an_empty_second_page_before_the_count_is_not_complete(self) -> None:
+        # F7: 30 results, a ?page=2 that comes back empty: the paging scheme is unknown past
+        # one page, so the walk is cut short, not complete.
+        self.parse(self.markup.replace("rezultatai (12)", "rezultatai (30)"))
+        page_two = "<html><body><h1>Parduodami namai</h1>rezultatai (30)</body></html>"
+        self.assertEqual(self.parse(page_two, page=2), [])
+        self.assertEqual(walk_ends(self.spider), {"failed": 1})
+
+    def test_a_page_without_the_count_is_not_complete(self) -> None:
+        markup = self.markup.replace('<div class="results-count">rezultatai (12)</div>', "")
+        pages = [r for r in self.parse(markup) if r.callback == self.spider.parse_index]
+        self.assertEqual(len(pages), 1)  # nothing says it is the last: the walk goes on
+        self.assertEqual(walk_ends(self.spider), {})
 
     def test_a_part_of_a_house_is_seen_but_not_followed(self) -> None:
         # The fixture's last card is "parduodama-namo-dalis-..." (a house share, not a house).
@@ -120,14 +152,11 @@ class IndexTest(unittest.TestCase):
         self.assertEqual(stats.get_value("nt/links_seen"), 12)
         self.assertEqual(stats.get_value("nt/links_skipped"), 1)
 
-    def test_the_empty_second_page_ends_the_walk(self) -> None:
-        page_two = "<html><body><h1>Parduodami namai</h1>rezultatai (12)</body></html>"
-        self.parse()
-        self.assertEqual(self.parse(page_two, page=2), [])
-
     def test_stops_when_a_page_repeats_the_same_links(self) -> None:
-        self.parse()
-        self.assertEqual(self.parse(page=2), [])
+        markup = self.markup.replace("rezultatai (12)", "rezultatai (30)")
+        self.parse(markup)
+        self.assertEqual(self.parse(markup, page=2), [])
+        self.assertEqual(walk_ends(self.spider), {"failed": 1})
 
     def test_max_pages_stops_the_walk(self) -> None:
         spider = make_spider(max_pages="1")

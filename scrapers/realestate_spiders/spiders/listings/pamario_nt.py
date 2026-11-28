@@ -8,7 +8,9 @@ a single listing the site redirects straight to its page (`/lt/nta/<id>-namas-kr
 the "index" response is already the detail page and `parse_index` reads it as one. With more
 objects the page is a list of `a.paieska_nt_inline` cards (shape taken from the agency's
 Klaipeda houses page, which has five); the list shows "Rasti: N objektai" and no page links
-were seen, so a next page is requested only when N is more than the cards on the page.
+were seen, so a next page is requested only when N is more than the cards on the page. The
+walk is complete when the redirect leads to a readable object page, or when it has seen N
+objects; anything else (no count, a `?page=2` that brings nothing new) is not complete.
 
 The agency keeps sold objects online under the same "pardavimui" heading, with a "Parduotas"
 badge over the photos (`div.btn_parduotas_vidus`). The spider passes the badge text on in
@@ -112,15 +114,21 @@ class PamarioNtSpider(ListingSpider):
             if "/lt/nta/" in href:
                 yield IndexLink(response.urljoin(href))
 
-    def has_next_page(self, response: Response) -> bool:
+    def is_last_page(self, response: Response) -> bool:
+        """The count "Rasti: N objektai" (`span.paieska_filter_blue`; 5, with 5 cards, on the
+        Klaipeda houses page): the list is complete once this walk has seen N objects. More objects
+        than that asks for `?page=2`, a scheme never seen here; it then ends the walk only if
+        it brings the rest. No count, nothing says it is the last."""
         total = number(response.css("span.paieska_filter_blue::text").get())
-        cards = len(response.css("a.paieska_nt_inline"))
-        more = bool(total and total > cards)
-        if more:
+        if self.count_reached(response, total):
+            return True
+        if total:
             self.logger.warning(
-                "Page lists %d of %d objects; the paging scheme is unverified", cards, int(total)
+                "%d of %d objects seen; the paging scheme is unverified",
+                self.links_on_walk(response),
+                int(total),
             )
-        return more
+        return False
 
     @staticmethod
     def _is_detail(response: Response) -> bool:

@@ -17,6 +17,7 @@ from spider_helpers import (
     read_fixture,
     run_pipelines,
     split_requests,
+    walk_ends,
 )
 
 from realestate_spiders.spiders.listings.base import ListingSpider
@@ -35,6 +36,24 @@ def parse_index(sp, markup=None, page=1):
     markup = markup or read_fixture("meguvosbustas_index_p1.html")
     response = make_response(INDEX_URL, markup, index_url=INDEX_URL, page=page)
     return list(sp.parse_index(response))
+
+
+def pager_page(active: int) -> str:
+    """The saved page 1 with its pager as the site draws it on page `active` of 3 (page 1's
+    pager names every page and marks the current one `li.active`)."""
+    items = "".join(
+        f"<li class='active'><a href=''>{n}</a></li>"
+        if n == active
+        else f"<li><a href='http://meguvosbustas.lt/paieska{'' if n == 1 else f'/puslapis-{n}'}'>"
+        f"{n}</a></li>"
+        for n in (1, 2, 3)
+    )
+    markup = read_fixture("meguvosbustas_index_p1.html")
+    return re.sub(r"(<ul[^>]*class='pagination'>).*?(</ul>)", rf"\g<1>{items}\g<2>", markup)
+
+
+def page_three() -> str:
+    return pager_page(3)
 
 
 def detail_item(fixture="meguvosbustas_detail_house.html", url=VILLAGE_URL):
@@ -100,12 +119,37 @@ class IndexTest(unittest.TestCase):
         self.assertEqual(pages[0].meta["page"], 2)
 
     def test_last_page_has_no_next_page(self) -> None:
-        markup = read_fixture("meguvosbustas_index_p1.html")
-        markup = re.sub(r"<li><a href='[^']*puslapis-2'>2</a></li>", "", markup)
+        # Page 3 of 3: the pager marks 3 active and names no later page. Complete (F7).
         sp = spider()
-        details, pages = split_requests(sp, parse_index(sp, markup))
+        details, pages = split_requests(sp, parse_index(sp, page_three(), page=3))
         self.assertEqual(len(details), 3)
         self.assertEqual(pages, [])
+        self.assertEqual(walk_ends(sp), {"ended": 1})
+
+    def test_page_one_is_not_the_last(self) -> None:
+        sp = spider()
+        parse_index(sp)
+        self.assertEqual(walk_ends(sp), {})
+
+    def test_a_page_without_the_pager_is_not_the_last(self) -> None:
+        # F7: a pager redesign must not read as "no next page": the walk goes on to page 2.
+        markup = re.sub(r"<ul[^>]*class='pagination'>.*?</ul>", "", pager_page(1))
+        sp = spider()
+        _, pages = split_requests(sp, parse_index(sp, markup))
+        self.assertEqual([r.meta["page"] for r in pages], [2])
+        self.assertEqual(walk_ends(sp), {})
+
+    def test_page_one_served_again_for_page_two_is_not_complete(self) -> None:
+        # The pager still marks page 1 active: not page 2, so not the site saying "last".
+        sp = spider()
+        parse_index(sp)
+        parse_index(sp, page=2)  # the same nine cards again
+        self.assertEqual(walk_ends(sp), {"failed": 1})
+
+    def test_the_active_page_must_be_the_page_asked_for(self) -> None:
+        sp = spider()
+        parse_index(sp, page_three(), page=2)
+        self.assertNotIn("ended", walk_ends(sp))
 
     def test_max_pages_stops_the_walk(self) -> None:
         sp = spider(max_pages="1")
