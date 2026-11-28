@@ -833,7 +833,7 @@ for you: `PUBLIC_API_URL` is set in `docker-compose.yml` and `prod.yml` and read
 | U2 | list | Eight buttons and a stage select on every card. At 1440 px "Nepatinka ši vieta" sits alone on a second row; on a phone the actions take four rows. | rule breach | the layout: planned; which buttons stay: yours, D14 |
 | U3 | list | About 405 px of header and filters before the first ad on a laptop: one and a half ads per screen. | taste | yours, D14 |
 | U4 | map | Opens on the home point at a fixed zoom. A phone shows 1 of 10 ads while the bar says "10 skelbimų". | defect | merged 27 Nov (b8733a9) |
-| U5 | map | Builds its own query instead of `toFeedQuery`, so most list filters do not exist there, and it names the shared ones differently. | rule breach | not built, yours: D31 |
+| U5 | map | Builds its own query instead of `toFeedQuery`, so most list filters do not exist there, and it names the shared ones differently. | rule breach | merged 28 Nov (faaafad); what stays yours is D31 |
 | U6 | map, list (phone) | Controls sit off-screen in a sideways scroller with no cue; the view tabs are 32 px tall (your rule is 40). | defect | merged 27 Nov (b8733a9) |
 | U7 | compare, ad page | A photo that fails to load is drawn three different ways. | defect | merged 27 Nov (b8733a9) |
 | U8 | ad page | No Slėpti or Atmesti, though the card has both; the note is a section and also a button. | rule breach | merged 27 Nov (b8733a9) |
@@ -850,7 +850,8 @@ U7, U8, U10, U12, U13 and the icon in U15. An Opus that did not build them compa
 and after screenshots at the three widths (its report asked for one fix, a note link 37 px
 wide, and ten small ones; all went in), and I looked at the phone and tablet shots at full
 size myself. Still open: U5 (the map builds its own query; aligning it changes old map
-links, so it is yours), the rest of U15 (with the shell batch), U2's lone "Nepatinka ši
+links, so it is yours; *built on the evening of 28 Nov with the old links kept, faaafad*),
+the rest of U15 (with the shell batch), U2's lone "Nepatinka ši
 vieta" row (it cannot be fixed by spacing alone, and which actions the card keeps is D14),
 and the taste calls. Before and after screenshots: `.shots/r4-ui-a/`.
 
@@ -1711,6 +1712,24 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   day's 173 real pairs and run the suites before it merges; then the scan worker restarts,
   and tomorrow morning's scans put the facts back. Until then those seven ads show a
   shorter description here; the original ad behind each link is whole.
+- 19:25 **The map row (U5) is merged** (faaafad). Sonnet built it in its own worktree. An
+  Opus that did not build it read the diff and the screenshots at three widths and said
+  "merge after fixes": with both types ticked the map would have shown more than the list;
+  a click on an option already selected reloaded the pins and closed the open ad; focus
+  was lost after "Valyti"; a mistyped type narrowed the map silently. My own read added
+  one: the new redirect read `url.hash` inside `load`, which SvelteKit forbids in the dev
+  server, so a link inside the app to such an address would have shown an error page. All
+  five went back to the builder, each shown by a failing test first. I read the fix pass,
+  ran the branch at its final commit myself (the map's 30 browser tests and the type
+  check), merged, and probed your live app: `/map` answers, `/map?types=plot` is rewritten
+  to `/map?type=plot`, the list and triage answer, the dev server shows no error.
+- 19:38 On `main` after it: type check 0 errors, build done, and the whole browser suite
+  ran 320 tests with one error. The error was in the setup of an older camera test, not in
+  the app: it paused the page's clock "10 ms from now", and on a busy machine (the filter
+  builder's tests ran beside it) the command arrived later than that. The test now takes
+  the instant from the page's own clock and tries again (b64cd4d). After that it ran clean
+  five times alone, and the whole map file ran clean (30 tests). A whole run with no error
+  is still owed; it comes after the filter fix merges, on the final code.
 
 ### What you need to do after this round
 
@@ -1855,14 +1874,15 @@ its dry-run numbers below.)*
   because the count never confirmed the list on the real site (D22). If you would rather
   have a capital scan read "not complete" until a saved page explains the count, set
   `infers_last_page = False` in `capital.py`; its removed ads then stop being detected.
-- **D31. The map keeps its own query (review row U5), the one page row not built.** The
-  map knows five filters under its own names (`view`, `saved`, `type`, `hidden`,
-  `inactive`); the list knows fourteen (`types`, price, living area, plot size, distance,
-  land purpose, utilities, stage, text, ...), so a filtered list opened on the map shows
-  more ads than the list did. Making the map read the list's address parameters through
-  `toFeedQuery` is small and I would do it, keeping the old names working. Whether the map
-  then also shows the list's filter controls is a page decision, which is why I left the
-  row for you: say "map like the list" and I build the first step.
+- **D31. Whether the list should open on the map, and whether the map should show the
+  list's filter controls.** The rule breach behind it (review row U5) is fixed since the
+  evening of 28 Nov (faaafad): the map builds its query with the list's own mapping, a map
+  address takes every filter of the list under the list's names, the map's older names
+  (`type`, `hidden`, `inactive`, `saved`, `view`) keep working, and a filter the map has
+  no control for is told in one quiet row, "Sąrašo filtrai: N", with "Valyti". Nothing in
+  the app writes such an address yet. Two page decisions are left, both yours: a link on
+  the list that opens the same filters on the map, and filter controls on the map itself.
+  Say "map link" or "map filters" and I build that one.
 - **D32. A real broker's contact details are in the public repository's history.** The
   repository on GitHub is public. The saved realu page
   `scrapers/tests/fixtures/realu_detail_site_vydmantai.html`, on GitHub since a commit of
