@@ -1682,6 +1682,35 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   - **Push: not yet.** The unpushed log named two of your other projects, one line each. I
     reworded both lines (5789952), but the old wording is in the history a push publishes.
     That is yours to decide, so I asked before pushing.
+- 18:55 **realu's first scan on the new rule, read.** Both targets closed complete: houses
+  20:43 to 20:49 your time (102 found, 22 updated, 1 dropped), plots to 20:55 (101 found, 2
+  new, 41 updated). realu has 218 active ads now: two new plots, one house switched off. 50
+  stored descriptions changed. Replayed through the store's rule against the backup copy,
+  49 are quiet and one was logged: row 28, ad 465.
+- 19:10 **Row 28 is false, and it showed a real defect in the description filter.** The
+  seller of ad 465 changed nothing. The filter cut the sentence saying the neighbouring
+  plots can be bought too (1.6188 ha), because it ends "susisiekite, aptarsime galimybes!".
+  The rule cuts every whole line that holds a call-me word (kreiptis, skambinkite,
+  susisiekite, teiraukitės), and on a real page such a line can be a factual sentence or a
+  whole paragraph. So I read every run of words the filter cut today, in all 173 ads whose
+  text changed (the morning backup against the live text). Signatures, contact lines and
+  agency pitches are almost all of it, as meant. But six more ads lost facts, and no row
+  showed it, because the store takes whatever the filter cuts for the parser's change:
+  - ad 263: a 233-word paragraph. It opens "SKAMBINKIT, DERĖKIMĖS…" and then describes the
+    homestead: fruit trees, outbuildings, the well, the renovation.
+  - ad 356: its utilities line. "Reikia kreiptis į Kretingos savivaldybę" is about the
+    municipality, not about calling the seller.
+  - ads 493 and 391: "Namas bus priduotas 100 proc."
+  - ad 239: that the price is negotiable and that the owner sells.
+  - ad 465: the neighbouring plots, above.
+  The three inactive ads cleaned tonight lost signature lines only. **What is being done:**
+  an Opus builder fixes the rule test-first on those real sentences. A call-me is judged
+  by the sentence, a fact that happens to hold such a word stays, and no contact or
+  person's name comes back. The store gets one more rollout rule, so the text that returns
+  at the next scan is not logged as the seller's change. I read the diff, replay it on the
+  day's 173 real pairs and run the suites before it merges; then the scan worker restarts,
+  and tomorrow morning's scans put the facts back. Until then those seven ads show a
+  shorter description here; the original ad behind each link is whole.
 
 ### What you need to do after this round
 
