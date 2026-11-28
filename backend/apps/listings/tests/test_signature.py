@@ -1,7 +1,12 @@
 """apps/listings/signature.py on stored texts: what `strip_signature` cuts, and when
 `without_cut_signature` calls a difference the parser's. Pure Python, no database."""
 
-from apps.listings.signature import clean_lines, strip_signature, without_cut_signature
+from apps.listings.signature import (
+    clean_lines,
+    only_short_cuts,
+    strip_signature,
+    without_cut_signature,
+)
 
 FACTS = "Parduodamas namas su 12 a sklypu.\nŠildymas dujinis."
 # A signature as the old spiders stored it: the phone numbers are gone (the scrub took them),
@@ -165,3 +170,50 @@ class TestWhoSellsWithAContact:
             "PARDUODATE? Kreipkitės dėl nemokamos konsultacijos.",
         ):
             assert clean_lines(["Namas.", line]) == "Namas."
+
+
+class TestOnlyShortCuts:
+    """The rollout quiet rule's test: the sighting is the stored text with a few short runs
+    of words deleted, nothing added, replaced or moved (words only: punctuation never counts)."""
+
+    LIMITS = {"max_run_words": 25, "max_share": 0.5}
+    TEXT = (
+        "Parduodamas namas su 12 a sklypu ir papildomais pastatais. Šildymas dujinis. "
+        "Daugiau informacijos Kretingos centre, šalia mokyklos ir parduotuvės."
+    )
+
+    def short(self, stored: str, incoming: str, **limits) -> bool:
+        return only_short_cuts(stored, incoming, **{**self.LIMITS, **limits})
+
+    def test_the_four_live_rows_shapes(self):
+        """Rows 22 to 25 as the change log showed them (excerpts, so a description body in
+        front, as the full texts had)."""
+        body = "Parduodamas namas Kretingoje su 12 a sklypu, šildymas dujinis, vanduo miesto. "
+        for stored, incoming in (
+            ("…ir papildomais pastatais!,.", "…ir papildomais pastatais!"),
+            ("Pardavimų vadovė Vardenė Pavardenė.", "Pardavimų vadovė Vardenė Pavardenė"),
+            (
+                "NEDOMINA. PARDUODA SAVININKAS. Daugiau informacijos telefonu Nr.",
+                "NEDOMINA. PARDUODA SAVININKAS.",
+            ),
+            (
+                "Atminimo vieta, koplytėlės, kryžiai. Parduoda savininkas,",
+                "Atminimo vieta, koplytėlės, kryžiai.",
+            ),
+        ):
+            assert self.short(body + stored, body + incoming), stored
+
+    def test_a_leftover_lost_from_the_middle_of_one_paragraph(self):
+        stored = "Namas su sodu. Daugiau informacijos Šildymas dujinis, vanduo miesto."
+        assert self.short(stored, "Namas su sodu. Šildymas dujinis, vanduo miesto.")
+
+    def test_refusals(self):
+        assert not self.short(self.TEXT, self.TEXT + " Naujas stogas.")  # a word added
+        assert not self.short(self.TEXT, self.TEXT.replace("12 a", "15 a"))  # replaced
+        assert not self.short(self.TEXT, "Šildymas dujinis.", max_run_words=5)  # run too long
+        assert not self.short(self.TEXT, "Šildymas dujinis.", max_share=0.2)  # share too big
+        moved = (
+            "Šildymas dujinis. Parduodamas namas su 12 a sklypu ir papildomais pastatais. "
+            "Daugiau informacijos Kretingos centre, šalia mokyklos ir parduotuvės."
+        )
+        assert not self.short(self.TEXT, moved)  # a sentence moved

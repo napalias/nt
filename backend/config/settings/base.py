@@ -217,6 +217,15 @@ PRICE_DROP_BADGE_DAYS = 30
 # part around what changed), and how much unchanged text is kept on each side of a change.
 LISTING_CHANGE_TEXT_MAX = 300
 LISTING_CHANGE_TEXT_CONTEXT = 40
+# Signature rollout (apps/listings/signature.only_short_cuts, store._changes): until this ISO
+# date (inclusive) a description that only lost a few short runs of words is the parser's
+# change, not the seller's: the scrubbed leftover of a contact line the spiders now cut whole
+# ("Daugiau informacijos" of "Daugiau informacijos tel. +370 ..."). Empty switches it off;
+# after the date the code path is dead. Each run at most MAX_CUT_WORDS words, all of them at
+# most MAX_CUT_SHARE of the stored text's words.
+SIGNATURE_ROLLOUT_QUIET_UNTIL = env("SIGNATURE_ROLLOUT_QUIET_UNTIL", default="2026-12-05")
+SIGNATURE_ROLLOUT_MAX_CUT_WORDS = env.int("SIGNATURE_ROLLOUT_MAX_CUT_WORDS", default=25)
+SIGNATURE_ROLLOUT_MAX_CUT_SHARE = env.float("SIGNATURE_ROLLOUT_MAX_CUT_SHARE", default=0.5)
 
 # --- Geocoding (apps/geo/geocoder.py) ---
 # A "not found" answer is trusted this long, then the geocoder is asked again.
