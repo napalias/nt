@@ -225,3 +225,24 @@ class TestScrubbingLeftovers:
         listing = held("Namas su sklypu. Šildymas dujinis. nt-pliusas.lt")
         rescan("Namas su sklypu! Šildymas dujinis.")
         assert [field for field, _, _ in rows(listing)] == ["description"]
+
+
+def test_who_sells_left_by_the_scrub_against_todays_reading_is_no_change():
+    """Row 25: the page's "Parduoda savininkas, tel. <number>", stored as the scrub left it
+    and read today by the spiders' filter."""
+    facts = "Atminimo vieta, koplytėlės, kryžiai."
+    listing = held(f"{facts}\nParduoda savininkas,")
+    incoming = clean_lines([facts, "Parduoda savininkas, tel. +370 600 00000"])
+    assert incoming == f"{facts}\nParduoda savininkas"
+
+    rescan(incoming)
+
+    assert rows(listing) == []
+    listing.refresh_from_db()
+    assert listing.description_clean == CLEAN
+
+
+def test_who_sells_in_the_middle_of_the_text_is_no_change_either():
+    listing = held("Namas.\nParduoda savininkas,\nŠildymas dujinis.")
+    rescan(clean_lines(["Namas.", "Parduoda savininkas, tel. +370 600 00000", "Šildymas dujinis."]))
+    assert rows(listing) == []

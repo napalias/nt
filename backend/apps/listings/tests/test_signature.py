@@ -136,3 +136,32 @@ class TestLeftoverPunctuation:
         assert without_cut_signature(stored, incoming) == incoming
         elsewhere = "Namas su sklypu! Šildymas dujinis! Garažas."
         assert without_cut_signature(stored, elsewhere) != elsewhere
+
+
+class TestWhoSellsWithAContact:
+    """A line saying who sells loses its contact and keeps the fact (row 25 of the live scans)."""
+
+    def test_the_spiders_filter_keeps_the_fact(self):
+        for line in (
+            "Parduoda savininkas, tel. +370 600 00000",
+            "Parduoda savininkas telefonu +370 600 00000.",
+            "Savininkas parduoda be tarpininkų, el. p. agent@example.invalid",
+        ):
+            kept = clean_lines(["Namas.", line])
+            assert kept.split("\n")[0] == "Namas."
+            assert "600" not in kept and "@" not in kept and "tel" not in kept.lower()
+            assert kept.split("\n")[1].rstrip(".").endswith(("savininkas", "tarpininkų"))
+
+    def test_the_stored_reading_cuts_the_same_leftover(self):
+        assert strip_signature("Namas.\nParduoda savininkas,") == "Namas.\nParduoda savininkas"
+        assert strip_signature("Namas.\nParduoda savininkas telefonu") == (
+            "Namas.\nParduoda savininkas"
+        )
+
+    def test_a_pure_contact_line_and_the_agency_pitch_are_still_cut_whole(self):
+        for line in (
+            "Daugiau informacijos tel. +370 600 00000",
+            "Skambinkite +370 600 00000",
+            "PARDUODATE? Kreipkitės dėl nemokamos konsultacijos.",
+        ):
+            assert clean_lines(["Namas.", line]) == "Namas."
