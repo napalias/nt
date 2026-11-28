@@ -113,8 +113,9 @@ class SettingsUnsaved(_Asks, E2ETestCase):
         self.page.keyboard.press("ControlOrMeta+A")
         self.page.keyboard.type("5")
         expect(self.page.get_by_text("Yra neišsaugotų pakeitimų.")).to_be_visible()
-        self.page.close(run_before_unload=True)
-        self.page.wait_for_timeout(1000)  # the prompt arrives a moment after close() returns
+        # The prompt arrives a moment after close() returns: wait for it, not for a time.
+        with self.page.expect_event("dialog"):
+            self.page.close(run_before_unload=True)
         self.assertEqual(["beforeunload"], prompts)
         self.assertFalse(self.page.is_closed())
 
@@ -146,7 +147,9 @@ class FilterUnsaved(_Asks, E2ETestCase):
         expect(self.page).to_have_url(re.compile(r"/filters$"))
         self.assertEqual(before, len(self.api.get("/searches?include_inactive=true")))
 
-    def test_cancel_on_a_changed_filter_asks_and_on_an_untouched_one_does_not(self):
+    def test_the_cancel_button_closes_the_filter_form_without_asking(self):
+        # "Atšaukti" is the owner saying discard: no second question, changed or not.
+        before = len(self.api.get("/searches?include_inactive=true"))
         self.open("/filters?new")
         self.assertFalse(self.browser_prompt_is_armed())
         self.page.get_by_role("button", name="Atšaukti").click()
@@ -154,9 +157,11 @@ class FilterUnsaved(_Asks, E2ETestCase):
         self.page.get_by_role("link", name="Naujas filtras").first.click()
         expect(self.page).to_have_url(re.compile(r"/filters\?new$"))
         self.page.get_by_label("Pavadinimas").fill("x")
+        self.assertTrue(self.browser_prompt_is_armed())
         self.page.get_by_role("button", name="Atšaukti").click()
-        expect(self.asked()).to_be_visible()
-        self.stay()
+        expect(self.page).to_have_url(re.compile(r"/filters$"))
+        expect(self.asked()).to_have_count(0)
+        self.assertEqual(before, len(self.api.get("/searches?include_inactive=true")))
 
     def test_editing_a_saved_filter_asks_only_after_a_change(self):
         name = f"E2E redaguojamas {int(time.time())}"
@@ -254,10 +259,122 @@ class KeywordUnsaved(_Asks, E2ETestCase):
         )
         self.assertNotIn("ezer", rule["terms"])
 
-    def test_a_form_closed_by_saving_or_cancelling_does_not_ask_later(self):
+    def test_the_cancel_button_closes_a_changed_rule_form_without_asking(self):
         self.open("/keywords")
         self.edit_button(self.SEEDED).click()
+        stems = self.page.get_by_label("Žodžių kamienai")
+        stems.fill("ežer")
+        stems.press("Enter")
+        self.assertTrue(self.browser_prompt_is_armed())
         self.page.get_by_role("button", name="Atšaukti").click()
+        expect(self.page.get_by_role("heading", name="Redaguoti taisyklę")).to_have_count(0)
+        expect(self.asked()).to_have_count(0)
+        self.assertFalse(self.browser_prompt_is_armed())
+        rule = next(
+            r for r in self.api.get("/keywords/?include_inactive=true") if r["label"] == self.SEEDED
+        )
+        self.assertNotIn("ezer", rule["terms"])
+
+    def test_a_saved_rule_form_does_not_ask_when_the_page_is_left(self):
+        label = f"Šulinys išsaugotas {int(time.time())}"
+        self.open("/keywords")
+        self.page.get_by_role("button", name="Nauja taisyklė").click()
+        self.page.get_by_label("Pavadinimas").fill(label)
+        stems = self.page.get_by_label("Žodžių kamienai")
+        stems.fill("zzqxw")
+        stems.press("Enter")
+        self.assertTrue(self.browser_prompt_is_armed())
+        self.page.get_by_role("button", name="Išsaugoti taisyklę").click()
+        expect(self.toast("Taisyklė išsaugota")).to_be_visible()
+        for rule in self.api.get("/keywords/?include_inactive=true"):
+            if rule["label"] == label:  # rules are never deleted: switch it off
+                self.addCleanup(
+                    self.api.call, "PATCH", f"/keywords/{rule['id']}", {"is_active": False}
+                )
         self.assertFalse(self.browser_prompt_is_armed())
         self.nav("Skelbimai").click()
         expect(self.page).to_have_url(re.compile(r"/listings"))
+        expect(self.asked()).to_have_count(0)
+
+
+class GuardNavigation(_Asks, E2ETestCase):
+    """What confirming the question does to the history and to links that leave the app."""
+
+    def follow(self, href: str) -> None:
+        """Click a link the SvelteKit router follows (not a reload), so Back and Forward are
+        steps inside the app."""
+        self.page.evaluate(
+            """href => { document.querySelectorAll('#follow-me').forEach(e => e.remove());
+                const a = document.createElement('a'); a.href = href;
+                a.id = 'follow-me'; a.textContent = 'x'; document.body.append(a); }""",
+            href,
+        )
+        self.page.locator("#follow-me").click()
+
+    def radius(self):
+        return self.page.get_by_role("spinbutton", name="Spindulys")
+
+    def test_confirming_back_goes_back_one_step_not_forward_to_a_copy(self):
+        self.open("/listings")
+        self.follow("/keywords")
+        expect(self.page).to_have_url(re.compile(r"/keywords$"))
+        self.follow("/settings")
+        expect(self.page).to_have_url(re.compile(r"/settings$"))
+        self.radius().fill("5")
+        self.page.go_back()
+        expect(self.asked()).to_be_visible()
+        self.leave()
+        expect(self.page).to_have_url(re.compile(r"/keywords$"))
+        # One more Back lands on the page before /keywords, not on /settings again.
+        self.page.go_back()
+        expect(self.page).to_have_url(re.compile(r"/listings"))
+        self.assertEqual(3000, self.api.get("/me/settings")["default_dislike_radius_m"])
+
+    def test_confirming_forward_goes_forward_and_the_history_stays_whole(self):
+        self.open("/listings")
+        self.follow("/settings")
+        expect(self.page).to_have_url(re.compile(r"/settings$"))
+        self.follow("/keywords")
+        expect(self.page).to_have_url(re.compile(r"/keywords$"))
+        self.page.go_back()
+        expect(self.page).to_have_url(re.compile(r"/settings$"))
+        self.radius().fill("5")
+        self.page.go_forward()
+        expect(self.asked()).to_be_visible()
+        expect(self.page).to_have_url(re.compile(r"/settings$"))
+        self.leave()
+        expect(self.page).to_have_url(re.compile(r"/keywords$"))
+        self.page.go_back()
+        expect(self.page).to_have_url(re.compile(r"/settings$"))
+        self.page.go_back()
+        expect(self.page).to_have_url(re.compile(r"/listings"))
+
+    def test_confirming_on_a_link_to_another_site_leaves_with_no_second_prompt(self):
+        away = "https://example.invalid/away"
+        # The harness fails a test that reaches an outside host: answer the navigation here.
+        self.page.route(
+            away,
+            lambda route: route.fulfill(
+                status=200, content_type="text/html", body="<html><body>left</body></html>"
+            ),
+        )
+        prompts: list[str] = []
+        self.page.on("dialog", lambda dialog: (prompts.append(dialog.type), dialog.accept()))
+        self.open("/settings")
+        self.radius().fill("5")
+        self.follow(away)
+        expect(self.asked()).to_be_visible()
+        expect(self.page).to_have_url(re.compile(r"/settings$"))
+        self.leave()
+        expect(self.page).to_have_url(away)
+        self.assertEqual([], prompts, "the browser asked a second time")
+        self.assertEqual(3000, self.api.get("/me/settings")["default_dislike_radius_m"])
+
+    def test_a_link_to_the_page_he_is_on_does_not_ask(self):
+        self.open("/settings")
+        self.radius().fill("5")
+        self.follow("/settings")
+        self.page.wait_for_timeout(500)
+        expect(self.asked()).to_have_count(0)
+        expect(self.page).to_have_url(re.compile(r"/settings$"))
+        expect(self.radius()).to_have_value("5")  # nothing was thrown away either
