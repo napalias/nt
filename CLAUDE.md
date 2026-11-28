@@ -275,8 +275,16 @@ bash scripts/wt.sh scrapers python -m unittest discover -s tests       # scraper
 bash scripts/wt.sh frontend pnpm check                                 # type check
 bash scripts/wt.sh frontend pnpm build
 bash scripts/wt.sh backend python manage.py makemigrations --check --dry-run
+bash scripts/wt.sh backend pytest -q --create-db                       # once after a branch adds a migration
 bash scripts/wt.sh up && bash scripts/wt.sh e2e && bash scripts/wt.sh down   # browser smoke suite
+bash scripts/wt.sh clean                                               # when a worktree is finished
 ```
+
+- **After a branch adds a migration, run `bash scripts/wt.sh backend pytest -q --create-db` once.** `--reuse-db` keeps the old `test_realestate_<slug>` schema, so tests fail on a missing column until it is rebuilt; then go back to `--reuse-db`.
+- **`bash scripts/wt.sh clean` when a worktree is finished** (after `down`): it stops this checkout's containers, drops `realestate_<slug>` and `test_realestate_<slug>` and removes its `nt_wt_node_modules_<slug>` volume, and prints what it removed. It only touches what carries this checkout's path (or no path), and refuses the owner's `realestate`, `realestate_restored*`, `realestate_restorecheck*` and `realestate_drilltest*` names. Without it every worktree leaves two databases and a volume behind.
+- **Two folders can flatten to one slug** (`feat-x` and `feat_x` are both `feat_x`). `wt.sh` labels every container and volume it starts with the checkout's absolute path and stores that path as the comment of each database it creates, and refuses (naming both paths) when a name it needs carries another path. Rename one folder when it says so. `bash scripts/test_wt.sh` proves the refusals and `clean` against throwaway names of its own.
+- **A skipped test fails the run.** `backend/conftest.py` fails the session when a test skips that is not in `ALLOWED_SKIPS` (each entry with its reason). Fix why it cannot run: `wt.sh` mounts the two repo files outside `backend/` that tests read (`.claude/commands/evaluate.md`, `sites.yml`) read-only, and never the repository root or `.env`; a check that needs the scrapers package belongs in `scrapers/tests/`. Run these tests through `wt.sh`: with only `./backend` mounted they fail on a missing file.
+- `bash scripts/test_hooks.sh` tests the two Claude Code hooks (below) with hook-shaped JSON; `bash scripts/test_wt.sh` tests `wt.sh`; both need no setup beyond the running Postgres for the second.
 
 - Frontend smoke tests live in `e2e/` (stdlib `unittest` + Playwright, run in the scrapers image, no new dependency). `bash scripts/wt.sh e2e` reseeds the private database from `e2e/seed.py` (it refuses to run without the `NT_PRIVATE_APP=1` marker that only `wt.sh up` sets on the private backend, on any database not named `realestate_<slug>`, and on a restored copy's name) and exits non-zero on a failure. Run it after a frontend change that touches a page flow, and update the test when you change a flow on purpose.
 
