@@ -34,7 +34,7 @@
 					<p><span class="text-ink-muted">Sutampa:</span> {why.agree}</p>
 				{/if}
 				{#if why.differ}
-					<p><span class="text-ink-muted">Skiriasi:</span> {why.differ}</p>
+					<p><span class="text-ink-muted">Skiriasi arba nežinoma:</span> {why.differ}</p>
 				{/if}
 			{/if}
 		</div>

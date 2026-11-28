@@ -26,9 +26,16 @@ export interface Reasons {
 	differ: string[];
 	/** Hard reasons the matcher gave for "different" (Lithuanian labels from the server). */
 	vetoes: string[];
+	/**
+	 * The same two lists as bare things ("adresas", "kaina 12 %"), for a view that puts its own
+	 * "Sutampa:" / "Skiriasi arba nežinoma:" in front, so the verb is not said twice.
+	 */
+	agreeShort: string[];
+	differShort: string[];
 }
 
-type Reason = { agree: boolean; text: string };
+/** One finding: `text` is a sentence part, `short` the bare thing for a labelled line. */
+type Reason = { agree: boolean; text: string; short: string };
 
 /**
  * What an address match means, as what agrees and what differs. A partial match is both, said
@@ -38,39 +45,43 @@ type Reason = { agree: boolean; text: string };
 function addressText(signal: Json): Reason[] {
 	switch (signal.match) {
 		case 'full':
-			return [{ agree: true, text: 'adresas sutampa' }];
+			return [{ agree: true, text: 'adresas sutampa', short: 'adresas' }];
 		case 'street':
 			return [
-				{ agree: true, text: 'gatvė ta pati' },
-				{ agree: false, text: 'namo numeris nesutampa arba nenurodytas' }
+				{ agree: true, text: 'gatvė ta pati', short: 'gatvė' },
+				{ agree: false, text: 'namo numeris nesutampa arba nenurodytas', short: 'namo numeris' }
 			];
 		case 'settlement':
 			return [
-				{ agree: true, text: 'gyvenvietė ta pati' },
-				{ agree: false, text: 'gatvė nesutampa arba nenurodyta' }
+				{ agree: true, text: 'gyvenvietė ta pati', short: 'gyvenvietė' },
+				{ agree: false, text: 'gatvė nesutampa arba nenurodyta', short: 'gatvė' }
 			];
 		case 'settlement_differs':
-			return [{ agree: false, text: 'gyvenvietės skiriasi' }];
+			return [{ agree: false, text: 'gyvenvietės skiriasi', short: 'gyvenvietė' }];
 		case 'street_differs':
-			return [{ agree: false, text: 'gatvės skiriasi' }];
+			return [{ agree: false, text: 'gatvės skiriasi', short: 'gatvė' }];
 		default:
 			return [];
 	}
 }
 
+/** A compared number: the same within a hair, or off by some share ("kaina 12 %"). */
 function ratioText(
 	signal: Json,
+	subject: string,
 	same: string,
 	differs: (percent: string) => string
-): { agree: boolean; text: string } | null {
+): Reason | null {
 	const diff = num(signal.diff);
 	if (diff === null) return null;
-	return diff <= SAME_WITHIN ? { agree: true, text: same } : { agree: false, text: differs(percent(diff)) };
+	return diff <= SAME_WITHIN
+		? { agree: true, text: same, short: subject }
+		: { agree: false, text: differs(percent(diff)), short: `${subject} ${percent(diff)}` };
 }
 
 /** Split a pair's or a group's signals into what agrees and what differs. */
 export function readReasons(signals: unknown): Reasons {
-	const out: Reasons = { agree: [], differ: [], vetoes: [] };
+	const out: Reasons = { agree: [], differ: [], vetoes: [], agreeShort: [], differShort: [] };
 	if (!isObject(signals)) return out;
 
 	if (Array.isArray(signals.vetoes)) {
@@ -87,24 +98,29 @@ export function readReasons(signals: unknown): Reasons {
 	const put = (item: Reason | Reason[] | null) => {
 		for (const one of Array.isArray(item) ? item : item ? [item] : []) {
 			(one.agree ? out.agree : out.differ).push(one.text);
+			(one.agree ? out.agreeShort : out.differShort).push(one.short);
 		}
 	};
 	const part = (key: string): Json | null => (isObject(parts[key]) ? (parts[key] as Json) : null);
 
 	const cadastral = part('cadastral');
-	if (cadastral) out.agree.push('kadastro numeris sutampa');
+	if (cadastral) put({ agree: true, text: 'kadastro numeris sutampa', short: 'kadastro numeris' });
 
 	const address = part('address');
 	if (address) put(addressText(address));
-	else out.differ.push('adreso palyginti nepavyko');
+	else put({ agree: false, text: 'adreso palyginti nepavyko', short: 'adresas (palyginti nepavyko)' });
 
 	const distance = part('distance');
 	const meters = distance ? num(distance.meters) : null;
 	if (meters !== null) {
 		put(
 			meters <= 50
-				? { agree: true, text: 'taškai žemėlapyje sutampa' }
-				: { agree: meters <= 250, text: `taškai žemėlapyje ${Math.round(meters)} m vienas nuo kito` }
+				? { agree: true, text: 'taškai žemėlapyje sutampa', short: 'taškai žemėlapyje' }
+				: {
+						agree: meters <= 250,
+						text: `taškai žemėlapyje ${Math.round(meters)} m vienas nuo kito`,
+						short: `taškai žemėlapyje (${Math.round(meters)} m vienas nuo kito)`
+					}
 		);
 	}
 
@@ -113,24 +129,34 @@ export function readReasons(signals: unknown): Reasons {
 		const matches = num(photo.matches) ?? 0;
 		put(
 			matches > 0
-				? { agree: true, text: matches === 1 ? 'viena nuotrauka sutampa' : `${matches} nuotraukos sutampa` }
-				: { agree: false, text: 'nuotraukos nesutampa' }
+				? {
+						agree: true,
+						text: matches === 1 ? 'viena nuotrauka sutampa' : `${matches} nuotraukos sutampa`,
+						short: matches === 1 ? 'viena nuotrauka' : `${matches} nuotraukos`
+					}
+				: { agree: false, text: 'nuotraukos nesutampa', short: 'nuotraukos' }
 		);
 	}
 
 	const price = part('price');
-	if (price) put(ratioText(price, 'kaina ta pati', (p) => `kaina skiriasi ${p}`));
+	if (price) put(ratioText(price, 'kaina', 'kaina ta pati', (p) => `kaina skiriasi ${p}`));
 	const area = part('area');
-	if (area) put(ratioText(area, 'plotas toks pats', (p) => `plotas skiriasi ${p}`));
+	if (area) put(ratioText(area, 'plotas', 'plotas toks pats', (p) => `plotas skiriasi ${p}`));
 	const plot = part('plot');
-	if (plot) put(ratioText(plot, 'sklypo dydis toks pats', (p) => `sklypo dydis skiriasi ${p}`));
+	if (plot) {
+		put(ratioText(plot, 'sklypo dydis', 'sklypo dydis toks pats', (p) => `sklypo dydis skiriasi ${p}`));
+	}
 
 	const rooms = part('rooms');
 	if (rooms) {
 		const a = num(rooms.a);
 		const b = num(rooms.b);
 		if (a !== null && b !== null) {
-			put(a === b ? { agree: true, text: 'kambarių skaičius toks pats' } : { agree: false, text: `kambarių ${a} ir ${b}` });
+			put(
+				a === b
+					? { agree: true, text: 'kambarių skaičius toks pats', short: 'kambarių skaičius' }
+					: { agree: false, text: `kambarių ${a} ir ${b}`, short: `kambarių skaičius (${a} ir ${b})` }
+			);
 		}
 	}
 	const year = part('year');
@@ -138,7 +164,11 @@ export function readReasons(signals: unknown): Reasons {
 		const a = num(year.a);
 		const b = num(year.b);
 		if (a !== null && b !== null) {
-			put(a === b ? { agree: true, text: 'statybos metai tokie patys' } : { agree: false, text: `statybos metai ${a} ir ${b}` });
+			put(
+				a === b
+					? { agree: true, text: 'statybos metai tokie patys', short: 'statybos metai' }
+					: { agree: false, text: `statybos metai ${a} ir ${b}`, short: `statybos metai (${a} ir ${b})` }
+			);
 		}
 	}
 	return out;
@@ -216,9 +246,11 @@ const listed = (parts: string[]) => (parts.length ? `${parts.join(', ')}.` : '')
 /**
  * The "why unsure" reading of a waiting pair as two lines, so what agrees and what differs are
  * never one sentence. A pair the owner sent back to the queue carries no score of its own (a
- * manual row), so the breakdown is taken from the latest earlier state that had one. `agree` ("adresas sutampa, taškai žemėlapyje sutampa.") and `differ` ("kaina
- * skiriasi 12 %."). Either is '' when empty; both are '' when the matcher left nothing to
- * quote, and `fallback` says so.
+ * manual row), so the breakdown is taken from the latest earlier state that had one. The
+ * items are bare things, because the view puts the label in front: `agree` ("adresas, taškai
+ * žemėlapyje.", after "Sutampa:") and `differ` ("kaina 12 %.", after "Skiriasi arba
+ * nežinoma:"). Either is '' when empty; both are '' when the matcher left nothing to quote, and
+ * `fallback` says so.
  */
 export function pairReasonLines(pair: DedupPair): { agree: string; differ: string; fallback: string } {
 	let signals: unknown = pair.signals;
@@ -228,10 +260,10 @@ export function pairReasonLines(pair: DedupPair): { agree: string; differ: strin
 			.map((entry) => entry.signals)
 			.find(hasBreakdown);
 	}
-	const { agree, differ, vetoes } = readReasons(signals);
+	const { agreeShort, differShort, vetoes } = readReasons(signals);
 	const lines = {
-		agree: listed(agree),
-		differ: listed([...differ, ...vetoes.map((v) => v.toLowerCase())]),
+		agree: listed(agreeShort),
+		differ: listed([...differShort, ...vetoes.map((v) => v.toLowerCase())]),
 		fallback: ''
 	};
 	if (!lines.agree && !lines.differ) lines.fallback = hesitationLine(null);
