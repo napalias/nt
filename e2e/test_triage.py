@@ -190,13 +190,17 @@ class Triage(E2ETestCase):
 
         self.mark_writes: list[dict] = []
         self.marks_ok = False
+        self.hold_marks = False  # once marks are ok: keep the writes until released
+        self.held_marks: list = []
 
         def handler(route) -> None:
             if route.request.method != "PUT":
                 route.fallback()
                 return
             self.mark_writes.append(json.loads(route.request.post_data or "{}"))
-            if self.marks_ok:
+            if self.marks_ok and self.hold_marks:
+                self.held_marks.append(route)
+            elif self.marks_ok:
                 route.fallback()
             else:
                 route.fulfill(status=500, json={"detail": "boom"})
@@ -248,6 +252,39 @@ class Triage(E2ETestCase):
         self.assertEqual(1, len(likes), f"the undone like was sent again: {writes}")
         self.assertFalse(self.detail(first)["is_favourite"])
         expect(retry).to_have_count(0)
+
+    def test_back_while_the_retry_is_in_flight_undoes_what_the_retry_saves(self):
+        a, b = self.ids[:2]
+        self.set_unseen([a, b])
+        self.refuse_marks()
+        self.open("/triage")
+        expect(self.counter(1, 2)).to_be_visible()
+        first = self.title()
+        self.button("Patinka").click()
+        retry = self.page.get_by_role("button", name="Bandyti dar kartą")
+        expect(retry).to_be_visible()
+        # The server is back, but its answer to the retry is held ...
+        self.marks_ok = True
+        self.hold_marks = True
+        retry.click()
+        self.retry(lambda: self.assertEqual(1, len(self.held_marks)), "the retry reaching the page")
+        # ... and he presses Back meanwhile: Back waits for that write.
+        self.button("Atgal").click()
+        self.hold_marks = False
+        with self.page.expect_response(lambda r: r.url.endswith("/mark") and r.status == 200):
+            self.held_marks[0].continue_()  # the retry lands on the server
+        expect(self.counter(1, 2)).to_be_visible()
+        self.assertEqual(first, self.title())
+        self.page.wait_for_load_state("networkidle")  # Back's own write, if it sends one, is done
+        # What the screen says is what the server holds: the like was saved, then taken back.
+        self.assertFalse(
+            self.detail(first)["is_favourite"],
+            "the server keeps a like the screen says was undone",
+        )
+        self.button("Praleisti").click()
+        self.button("Praleisti").click()
+        expect(self.page.get_by_role("heading", name="Peržiūra baigta")).to_be_visible()
+        self.assertRegex(self.summary(), r"0\s+Patiko\s+2\s+Praleista\s+0\s+Atmesta")
 
     def test_the_retry_of_a_failed_decision_saves_it_and_counts_it_once(self):
         a, b = self.ids[:2]

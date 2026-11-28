@@ -64,7 +64,9 @@ export class TriageSession {
 	rejected = $state(0);
 	placesHidden = $state(0);
 
-	history = $state<Entry[]>([]);
+	// Raw on purpose: an entry is shared with the write that outlives it (its failure, its retry), and
+	// a deep $state copy would not see a flag set on the other side. Replaced, never mutated in place.
+	history = $state.raw<Entry[]>([]);
 
 	#page = $state(0);
 	#pages = $state(1);
@@ -257,7 +259,7 @@ export class TriageSession {
 			if (entry.abandoned) return Promise.resolve();
 			return send().then(
 				() => {
-					if (entry.abandoned || !entry.failed) return;
+					if (!entry.failed) return; // also while Back is taking it back: it landed, so Back undoes it
 					entry.failed = false;
 					count(1);
 					if (kind === 'like') this.patch(item.id, { is_favourite: true });
@@ -281,7 +283,7 @@ export class TriageSession {
 			);
 		};
 		entry.pending = run();
-		this.history.push(entry);
+		this.history = [...this.history, entry];
 		this.#advance();
 	}
 
@@ -298,14 +300,17 @@ export class TriageSession {
 						: i
 				);
 				this.placesHidden++;
-				this.history.push({
-					kind: 'place',
-					index,
-					id: item.id,
-					before: { favourite: item.is_favourite, stage: item.stage },
-					pending: Promise.resolve(),
-					location
-				});
+				this.history = [
+					...this.history,
+					{
+						kind: 'place',
+						index,
+						id: item.id,
+						before: { favourite: item.is_favourite, stage: item.stage },
+						pending: Promise.resolve(),
+						location
+					}
+				];
 				if (this.index === index) this.#advance();
 			},
 			onundone: (location) => {
@@ -364,7 +369,7 @@ export class TriageSession {
 				toast.success('Vieta vėl rodoma');
 			}
 			if (entry.toastId !== undefined) toast.dismiss(entry.toastId);
-			this.history.pop();
+			this.history = this.history.slice(0, -1);
 			this.index = entry.index;
 		} catch (e) {
 			entry.abandoned = false; // everything stays as it was, the retry too

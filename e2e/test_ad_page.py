@@ -486,7 +486,6 @@ class AdPageLateAnswers(AdPageCase):
         expect(self.page.get_by_role("heading", level=1)).to_contain_text(PLOT)
 
     def test_a_slow_load_of_an_ad_he_left_is_dropped(self):
-        farm = self.api.listing_id(FARM)
         plot = self.api.listing_id(PLOT)
         kurmaiciai = self.api.listing_id(KURMAICIAI)
         self.open_ad(FARM)
@@ -495,8 +494,14 @@ class AdPageLateAnswers(AdPageCase):
         self.retry(lambda: self.assertEqual(1, len(held)), "the load of the plot reaching the page")
         self.follow(f"/listings/{kurmaiciai}")  # the next ad answers at once
         expect(self.page.get_by_role("heading", level=1)).to_contain_text("Kurmaičiuose")
-        held[0].continue_()  # the answer for the ad he left arrives late
-        self.page.wait_for_timeout(800)
+        # The late answer arrives; wait until the page has dealt with it (the response is done,
+        # the network quiet, two frames drawn) before judging that nothing changed.
+        with self.page.expect_response(lambda r: r.url.endswith(f"/api/listings/{plot}")):
+            held[0].continue_()
+        self.page.wait_for_load_state("networkidle")
+        self.page.evaluate(
+            "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+        )
         expect(self.page.get_by_role("heading", level=1)).to_contain_text("Kurmaičiuose")
         self.assertIn(str(kurmaiciai), self.page.url)
-        self.assertNotEqual(farm, plot)
+        self.assertNotIn("Jakubavų", self.page.get_by_role("heading", level=1).inner_text())

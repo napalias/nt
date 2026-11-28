@@ -69,14 +69,20 @@ class Settings(E2ETestCase):
     def test_the_cards_that_act_at_once_say_so_and_the_form_does_not(self):
         # "Riboti atstumą" waits for Išsaugoti; the digest buttons and the Wi-Fi switch act on the
         # spot. The two cards that act at once carry one quiet line that says it.
+        # (The digest card has no setting to change, its values come from .env: its line names
+        # its two buttons instead.)
         line = "Šie nustatymai įsigalioja iš karto."
+        digest_line = "„Peržiūrėti“ ir „Siųsti dabar“ veikia iš karto."
         self.open("/settings")
-        for name in ("Dienos suvestinė", "Telefonas ir kiti įrenginiai"):
-            card = self.page.get_by_role("region", name=name)
-            expect(card.get_by_text(line, exact=True)).to_have_count(1)
+        digest = self.page.get_by_role("region", name="Dienos suvestinė")
+        expect(digest.get_by_text(digest_line, exact=True)).to_have_count(1)
+        expect(digest.get_by_text(line)).to_have_count(0)
+        wifi = self.page.get_by_role("region", name="Telefonas ir kiti įrenginiai")
+        expect(wifi.get_by_text(line, exact=True)).to_have_count(1)
         for name in ("Spindulys", "Namų taškas", "Didžiausias atstumas nuo namų"):
             section = self.page.get_by_role("region", name=name)
             expect(section.get_by_text(line)).to_have_count(0)
-        expect(self.page.get_by_text(line)).to_have_count(2)
+            expect(section.get_by_text(digest_line)).to_have_count(0)
+        expect(self.page.get_by_text(line)).to_have_count(1)
         # The pinned bar and its button stay as they were.
         expect(self.page.get_by_role("button", name="Išsaugoti", exact=True)).to_be_visible()

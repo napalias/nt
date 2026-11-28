@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { bottomBars } from './bars.svelte';
+	import { isTyping } from './typing';
 	import Icon, { type IconName } from './Icon.svelte';
 	import { toast, type ToastTone } from './toast.svelte';
 	import { cx } from './cx';
@@ -28,6 +29,8 @@
 	// The key is read by its position (`code`), since Alt changes the letter on a Mac.
 	function onwindowkeydown(e: KeyboardEvent) {
 		if (e.code !== 'KeyZ' || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+		// Not while he types: Option+Z there is his, never an undo.
+		if (isTyping(e.target)) return;
 		const buttons = document.querySelectorAll<HTMLElement>('[data-toast-action]');
 		const target = buttons[buttons.length - 1];
 		if (!target) return;

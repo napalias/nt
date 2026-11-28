@@ -138,8 +138,18 @@ class MapCameraInTheUrl(E2ETestCase):
         self.page.mouse.move(canvas["x"] + canvas["width"] / 2, canvas["y"] + canvas["height"] / 2)
         self.page.mouse.wheel(0, -400)
         self.retry(lambda: self.assertNotEqual(first, self.at()), "the camera write after a zoom")
-        self.page.wait_for_timeout(600)  # the zoom settles; the last write is the final camera
-        return self.at()
+        # The zoom settles when the camera stops: the last write is the final one. Read until two
+        # reads, a camera write apart (300 ms), agree.
+        last = [self.at()]
+
+        def settled() -> None:
+            self.page.wait_for_timeout(400)
+            now = self.at()
+            previous, last[0] = last[0], now
+            self.assertEqual(previous, now, "the camera is still moving")
+
+        self.retry(settled, "the zoom settling", 30)
+        return last[0]
 
     def test_a_chip_keeps_the_camera_it_was_clicked_at(self):
         camera = self.move_the_camera()

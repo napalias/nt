@@ -94,6 +94,18 @@ class ToastKeyboard(E2ETestCase):
         expect(toast).to_have_count(0)
         expect(before).to_be_focused()
 
+    def test_alt_z_leaves_a_text_field_alone(self):
+        self.open("/ui")
+        self.page.get_by_role("button", name=UNDO_BUTTON).click()
+        toast = self.toast("Vieta paslėpta")
+        expect(toast).to_be_visible()
+        field = self.page.get_by_role("textbox").first
+        field.focus()
+        self.page.keyboard.press("Alt+KeyZ")
+        # Option+Z while typing is his: focus stays in the field and the undo is not reached.
+        expect(field).to_be_focused()
+        expect(toast.get_by_role("button", name="Atšaukti")).not_to_be_focused()
+
     def test_alt_z_does_nothing_when_no_toast_offers_an_action(self):
         self.open("/ui")
         self.page.get_by_role("button", name="Toast: pavyko").click()
