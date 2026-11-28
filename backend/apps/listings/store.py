@@ -7,15 +7,26 @@ Rules:
 - An ad is one row per (source, source_id). Rows are never deleted.
 - Every sighting sets last_seen_at, scraped_at and makes the row active again (missed_scans,
   inactive_since and inactive_reason reset): an ad that comes back is active.
+- A field the sighting does not carry was not read this time (the pipelines leave out a price
+  the parser rejected or the page did not give, an empty description, a None number, empty
+  photos and the like). A held row keeps its value, and nothing is logged for it. A field
+  that is present is the seller's value, None and "" included. A new row takes the column's
+  default for an absent field.
 - Every observed price is a PriceChange row: the first one on create, then one per change
-  (a price appearing or disappearing counts). The old price is never overwritten silently.
+  (a price appearing, or disappearing because the sighting says so, counts). The old price is
+  never overwritten silently, and a price that was not read writes no row.
 - Only the scraped columns are written (SCRAPED_FIELDS). The owner's marks, keyword scores,
   validity-check results and anything else on the row are left alone.
-- `is_reserved`, `land_purpose` and `utilities` are what the pipeline decided for this
-  sighting (AvailabilityPipeline, NormalizePipeline): a reservation that ends writes False.
-- A sighting is "unchanged" only when the content hash, the price, and every tracked column
-  the hash does not cover (UNHASHED_FIELDS: the reserved flag, land purpose, utilities, build
-  year, photo count) match the stored row, so an unchanged sighting never leaves one stale.
+- `is_reserved` is what AvailabilityPipeline decided for this sighting: a reservation that
+  ends writes False. `land_purpose` and `utilities` are NormalizePipeline's reading, passed
+  when the page had the field.
+- A sighting is "unchanged" only when the content hash, the price, every tracked column the
+  hash does not cover (UNHASHED_FIELDS: the reserved flag, land purpose, utilities, build year,
+  photo count), the quiet columns (QUIET_FIELDS) and the pin match the stored row, so an
+  unchanged sighting never leaves one stale. A quiet column or the pin is the parser's
+  reading, never logged: a better reading takes the write path and records nothing.
+- A pin never gets less precise for the same address (_pin): a stored point is kept when the
+  sighting's is less precise (geocoder.is_better), unless the address changed.
 - Every rewrite of a held ad records one ListingChange per changed CHANGE_LOG_FIELDS column, in
   the same transaction, linked to the run (see _changes for the comparison and the format).
   The first save records nothing, and neither does a change of formatting only, nor a
@@ -45,6 +56,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from apps.geo.geocoder import is_better
 from apps.listings.models import Listing, ListingChange, PriceChange, ScrapeRun
 from apps.listings.normalize import (
     LAND_PURPOSES,
@@ -174,6 +186,66 @@ def _unhashed_differs(row: Listing, data: Mapping[str, Any]) -> bool:
         for name in UNHASHED_FIELDS
         if name in data
     )
+
+
+# Scraped columns that neither the content hash, nor UNHASHED_FIELDS, nor the change log
+# cover: facts about the building, the place and the parcel that the scrapers read, or learn
+# to read better (a spider that starts reading the cadastral number, a better city reading, a
+# Jev new-build verdict). A sighting brings its reading of them whatever its hash; it is the
+# parser's, not the seller's, so it is written and never logged. The pin (`location` with
+# `location_precision`) is compared apart, by _pin. Not here: `raw_data` (rewritten whenever
+# the row is, compared never: it would rewrite rows for page noise), and the identity and
+# sighting columns.
+QUIET_FIELDS = (
+    "floor",
+    "total_floors",
+    "building_type",
+    "heating_type",
+    "energy_class",
+    "is_new_construction",
+    "city",
+    "municipality",
+    "district",
+    "address_key",
+    "cadastral_number",
+)
+
+
+def _quiet_changes(row: Listing, data: Mapping[str, Any]) -> dict[str, Any]:
+    """The QUIET_FIELDS columns the sighting carries a different value for."""
+    return {
+        name: data[name]
+        for name in QUIET_FIELDS
+        if name in data and getattr(row, name) != data[name]
+    }
+
+
+def _same_place(row: Listing, data: Mapping[str, Any]) -> bool:
+    """Whether the sighting's address is the stored one: by address key when both rows have
+    one, else by the address text without formatting. An absent field was not read, so it
+    counts as the stored one."""
+    key = data.get("address_key", row.address_key)
+    if key and row.address_key:
+        return key == row.address_key
+    return _comparable(data.get("address_raw", row.address_raw)) == _comparable(row.address_raw)
+
+
+def _pin(row: Listing | None, data: Mapping[str, Any]) -> dict[str, Any]:
+    """The location columns to write for this sighting: its point and precision, unless the
+    stored pin is more precise (geocoder.is_better) and the address is the same, as when the
+    geocoder is down and the pipeline falls back to the town centre. Then nothing: the stored
+    pin stays. Also nothing when the sighting's pin is the stored one. A new address takes its
+    own pin, even a less precise one: the old point belongs to the old address."""
+    point = data["location"]
+    precision = data.get("location_precision", "")
+    if row is None:
+        return {"location": point, "location_precision": precision}
+    stored = row.location_precision or ""
+    if is_better(stored, precision) and _same_place(row, data):
+        return {}
+    if row.location is not None and row.location.coords == point.coords and stored == precision:
+        return {}
+    return {"location": point, "location_precision": precision}
 
 
 _SPACE_BEFORE_MARK = re.compile(r" ([,.;:!?])")
@@ -421,33 +493,39 @@ def save_scraped(fields: Mapping[str, Any], *, run_id: int | None) -> tuple[List
     """Save one scraped ad and say what happened: "created", "updated" or "unchanged".
 
     `fields` are Listing column names (SCRAPED_FIELDS), values already normalised (the
-    scrapers' NormalizePipeline). `run_id` is the ScrapeRun the crawl is filling in, or None
-    for a hand-started crawl. Raises ValueError for a field dict that breaks the contract."""
+    scrapers' NormalizePipeline). A column left out was not read: a held row keeps it (see
+    the module docstring). `run_id` is the ScrapeRun the crawl is filling in, or None for a
+    hand-started crawl. Raises ValueError for a field dict that breaks the contract."""
     _check(fields)
     data = dict(fields)
     for name in _DECIMAL_FIELDS:
         if name in data:
             data[name] = _decimal(data[name])
-    data.setdefault("price", None)
+    price_read = "price" in data
+    description_read = "description_raw" in data
     raw_description = data.pop("description_raw", "") or ""
     # What the change log compares: the scraped columns, the portal's text as "description".
-    sighted = {**data, "description": raw_description} if "description_raw" in fields else data
+    sighted = {**data, "description": raw_description} if description_read else data
     now = timezone.now()
 
     with transaction.atomic():
         row = _existing(data)
         sighting = _sighting(data, now)
+        pin = _pin(row, data)
+        quiet = _quiet_changes(row, data) if row is not None else {}
 
-        # Same content, price and unhashed tracked columns as the stored, active row: only
-        # record the sighting. An inactive row always takes the write path, so its return
-        # shows as an update.
+        # Same content, price, unhashed tracked columns, quiet columns and pin as the stored,
+        # active row: only record the sighting. An inactive row always takes the write path,
+        # so its return shows as an update.
         if (
             row is not None
             and row.is_active
             and row.content_hash == data["content_hash"]
-            and _decimal(row.price) == data["price"]
+            and (not price_read or _decimal(row.price) == data["price"])
             and row.source_id == data["source_id"]
             and not _unhashed_differs(row, data)
+            and not quiet
+            and not pin
         ):
             Listing.objects.filter(pk=row.pk).update(**sighting)
             for name, value in sighting.items():
@@ -466,24 +544,29 @@ def save_scraped(fields: Mapping[str, Any], *, run_id: int | None) -> tuple[List
             and bool(row.description_clean)
             and (
                 row.description_raw == raw_description
-                or ("description_raw" in fields and not description_logged)
+                or (description_read and not description_logged)
             )
         )
         text = {"description_raw": raw_description}
         if not clean_is_current:
             text["description"] = raw_description
             text["description_clean"] = ""
+        if row is not None and not description_read:
+            text = {}  # not read: the portal's text and the AI-cleaned one stay as stored
+        # The pin is written as _pin decided, never straight from the sighting.
+        scraped = {k: v for k, v in data.items() if k not in ("location", "location_precision")}
 
         if row is None:
-            listing = Listing(**{**data, **text, **sighting})
+            listing = Listing(**{**scraped, **pin, **text, **sighting})
             listing.save()
             if listing.price is not None:
                 _record_price(listing, None, listing.price, now, run_id)
             return listing, "created"
 
         old_price = _decimal(row.price)
-        changes = {**data, **text, **sighting}
-        if old_price != data["price"]:
+        price_changed = price_read and old_price != data["price"]
+        changes = {**scraped, **pin, **text, **sighting}
+        if price_changed:
             changes["previous_price"] = old_price
             changes["price_changed_at"] = now
         for name, value in changes.items():
@@ -491,7 +574,7 @@ def save_scraped(fields: Mapping[str, Any], *, run_id: int | None) -> tuple[List
         # update_fields: only the scraped columns (plus the derived price per m²) are
         # written, so the rest of the row is never overwritten from a stale read.
         row.save(update_fields=[*changes, "price_per_sqm"])
-        if old_price != data["price"]:
+        if price_changed:
             _record_price(row, old_price, data["price"], now, run_id)
         _record_changes(row, logged, now, run_id)
         return row, "updated"
