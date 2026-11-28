@@ -339,6 +339,7 @@ bash scripts/wt.sh clean                                               # when a 
 12. **Code, comments and commit messages are English; UI text is Lithuanian.**
 13. **No evasion in scrapers.** No stealth plugins, fingerprint spoofing, user-agent rotation, paid unblocker or CAPTCHA solver (`.claude/agent-rules.md`). A CAPTCHA or login wall goes to the needs-attention queue for the owner (`docs/BROWSER_SESSIONS.md`).
 14. **In zsh never name a shell variable `path`.** `path` is tied to `PATH` in zsh: assigning to it overwrites the command search path, and later commands fail with "command not found". Use another name (`p`, `file_path`).
+15. **In zsh a command kept in a variable is not split into words.** `C="docker compose -f x.yml"; $C ps` runs nothing and says "no such file or directory" (on 28 Nov a watcher written that way left the scan worker off for two hours while its author reported it running). Use a function (`dc() { docker compose -f x.yml "$@"; }`) or a `bash` script, and after any start or stop read the container's state (`docker compose ps`) before saying what it is.
 
 ## Known gotchas
 
