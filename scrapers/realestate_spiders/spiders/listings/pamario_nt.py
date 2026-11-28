@@ -41,7 +41,7 @@ from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 from realestate_spiders.availability import mark_texts
 from realestate_spiders.items import ListingItem
 from realestate_spiders.spiders.listings import plots
-from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
+from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider, WalkEnd
 from realestate_spiders.spiders.listings.fields import number, plot_ares
 from realestate_spiders.spiders.listings.text import clean_lines
 
@@ -86,12 +86,26 @@ class PamarioNtSpider(ListingSpider):
     # --- index ---------------------------------------------------------------------
     def parse_index(self, response: Response):
         if self._is_detail(response):
-            # A category with one object redirects to it: this response is the listing.
-            self.crawler.stats.inc_value("nt/links_seen")
-            self.logger.info("Start URL redirected to one listing: %s", response.url)
-            yield from self.parse_detail(response)
+            yield from self._parse_one_object(response)
             return
         yield from super().parse_index(response)
+
+    def _parse_one_object(self, response: Response):
+        """A category with one object redirects to it: this response is the listing, and the
+        whole list. The walk ends here, complete, only when the site redirected the category
+        and the page reads as an object page; anything else is not the end of a list."""
+        start_url = response.meta["index_url"]
+        readable = bool(response.css("span.obj_title"))
+        if readable and response.url not in self._seen_links:
+            self._seen_links.add(response.url)
+            self.crawler.stats.inc_value("nt/links_seen")
+        self.logger.info("Start URL redirected to one listing: %s", response.url)
+        yield from self.parse_detail(response)
+        if readable and response.meta.get("redirect_urls"):
+            self._end_walk(start_url, WalkEnd.ENDED)
+        else:
+            self.logger.warning("Index %s answered %s, not an object list", start_url, response.url)
+            self._end_walk(start_url, WalkEnd.FAILED)
 
     def index_links(self, response: Response) -> Iterator[IndexLink]:
         for href in response.css("a.paieska_nt_inline::attr(href)").getall():

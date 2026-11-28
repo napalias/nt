@@ -9,6 +9,7 @@ list shape comes from the agency's Klaipeda houses page (see tests/fixtures/READ
 import unittest
 
 from apps.listings.sources import get_source
+from scrapy import signals
 from spider_helpers import (
     PLACEHOLDERS,
     collect_start,
@@ -31,6 +32,12 @@ LIST_URL = "https://www.pamario-nt.lt/lt/klaipeda/klpnamai"
 
 def spider(**kwargs) -> PamarioNtSpider:
     return make_spider(PamarioNtSpider, **kwargs)
+
+
+def opened(sp: PamarioNtSpider) -> PamarioNtSpider:
+    """The spider after its crawl opened: the walk count is set on spider_opened."""
+    sp.crawler.signals.send_catch_log(signals.spider_opened, spider=sp)
+    return sp
 
 
 def detail_markup() -> str:
@@ -103,12 +110,38 @@ class IndexTest(unittest.TestCase):
     def test_a_single_object_redirect_is_read_as_the_listing(self) -> None:
         # /lt/kretinga/namai--- answers with the one house's own page.
         sp = spider()
-        response = make_response(DETAIL_URL, detail_markup(), index_url=START_URL, page=1)
+        response = make_response(
+            DETAIL_URL, detail_markup(), index_url=START_URL, page=1, redirect_urls=[START_URL]
+        )
         out = list(sp.parse_index(response))
         self.assertEqual(len(out), 1)
         self.assertIsInstance(out[0], ListingItem)
         self.assertEqual(out[0]["url"], DETAIL_URL)
         self.assertEqual(sp.crawler.stats.get_value("nt/links_seen"), 1)
+
+
+class OneObjectWalkTest(unittest.TestCase):
+    """F6: the category redirected to its one object is the whole list, so the walk ends there
+    (complete), and the object counts as seen for removed-ad detection."""
+
+    def redirected(self, markup=None, **meta):
+        sp = opened(spider())
+        meta = {"index_url": START_URL, "page": 1, "redirect_urls": [START_URL], **meta}
+        response = make_response(DETAIL_URL, markup or detail_markup(), **meta)
+        return sp, list(sp.parse_index(response))
+
+    def test_the_walk_ends_naturally_on_the_one_object(self) -> None:
+        sp, _ = self.redirected()
+        stats = sp.crawler.stats
+        self.assertEqual(stats.get_value("nt/walks_started"), 1)
+        self.assertEqual(stats.get_value("nt/walks_ended"), 1)
+        self.assertEqual(sp.index_link_urls, {DETAIL_URL})
+
+    def test_an_unreadable_object_page_is_not_the_end(self) -> None:
+        sp, out = self.redirected("<html><body>Klaida</body></html>")
+        self.assertEqual(out, [])
+        self.assertIsNone(sp.crawler.stats.get_value("nt/walks_ended"))
+        self.assertEqual(sp.crawler.stats.get_value("nt/walks_failed"), 1)
 
 
 class DetailTest(unittest.TestCase):
