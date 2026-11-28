@@ -45,6 +45,15 @@ class OneStartUrlSpider(ListingSpider):
         return []
 
 
+class InferringSpider(OneStartUrlSpider):
+    """A source whose site states nothing about its last page (alio, skelbiu)."""
+
+    infers_last_page = True
+
+    def is_last_page(self, response: Response) -> bool:
+        return False
+
+
 class TwoStartUrlSpider(OneStartUrlSpider):
     name = "kretingosskelbimai"  # Namai and Sodybos: two start URLs in the registry
 
@@ -287,6 +296,87 @@ class DroppedIndexRequestTest(unittest.TestCase):
         self._drop(Request(_abs("/a/1")))
         self.assertIs(_complete(self.sp), False)  # page 2 still outstanding
         self.assertEqual(self.sp.crawler.stats.get_value("nt/walks_failed"), None)
+
+
+class InferredEndTest(unittest.TestCase):
+    """A spider that declares its site gives no word about the last page ends its walk the
+    way every walk did before F7: on a later page with no new links, or a redirect back to a
+    walked page. The log says the end was inferred."""
+
+    def setUp(self) -> None:
+        self.sp = _open(InferringSpider)
+        self.start = self.sp.start_urls[0]
+
+    def test_an_empty_later_page_ends_the_walk_by_inference(self) -> None:
+        _index(self.sp, self.start, 1, "/a/1")
+        with self.assertLogs(self.sp.logger.logger, "INFO") as logs:
+            self.assertEqual(_index(self.sp, self.start, 2), [])
+        self.assertTrue(any("inferred" in line for line in logs.output), logs.output)
+        self.assertIs(_complete(self.sp), True)
+
+    def test_a_repeated_later_page_ends_the_walk_by_inference(self) -> None:
+        # Past the last page or a page parameter ignored: no saved alio or skelbiu page shows
+        # which, so this ends the walk as it always did.
+        _index(self.sp, self.start, 1, "/a/1", "/a/2")
+        _index(self.sp, self.start, 2, "/a/2", "/a/1")
+        self.assertIs(_complete(self.sp), True)
+
+    def test_a_redirect_back_to_a_walked_page_ends_the_walk_by_inference(self) -> None:
+        _index(self.sp, self.start, 1, "/a/1")
+        redirected = self.sp._index_request(self.start, 2).replace(url=self.start)
+        redirected.meta["redirect_urls"] = [self.sp.page_url(self.start, 2)]
+        self.sp.crawler.signals.send_catch_log(
+            signals.request_dropped, request=redirected, spider=self.sp
+        )
+        self.assertIs(_complete(self.sp), True)
+
+    def test_never_on_the_first_page(self) -> None:
+        _index(self.sp, self.start, 1)
+        self.assertIs(_complete(self.sp), False)
+
+    def test_a_cut_or_a_failed_request_is_still_not_complete(self) -> None:
+        sp = _open(InferringSpider, max_pages="1")
+        _index(sp, sp.start_urls[0], 1, "/a/1")
+        self.assertIs(_complete(sp), False)
+        request = self.sp._index_request(self.start, 1)
+        with self.assertLogs(self.sp.logger.logger, "ERROR"):
+            self.sp._index_failed(_failure(TimeoutError("slow"), request))
+        self.assertIs(_complete(self.sp), False)
+
+    def test_only_alio_and_skelbiu_infer_their_end(self) -> None:
+        # The other seven state their last page; F7's rule holds for them unchanged.
+        from realestate_spiders.spiders.listings import (
+            alginosnt,
+            alio,
+            capital,
+            domoplius,
+            kretingosskelbimai,
+            meguvosbustas,
+            pamario_nt,
+            realu,
+            skelbiu,
+        )
+
+        spiders = {
+            module.__name__.rsplit(".", 1)[1]: cls
+            for module in (
+                alginosnt,
+                alio,
+                capital,
+                domoplius,
+                kretingosskelbimai,
+                meguvosbustas,
+                pamario_nt,
+                realu,
+                skelbiu,
+            )
+            for cls in vars(module).values()
+            if isinstance(cls, type) and issubclass(cls, ListingSpider) and cls is not ListingSpider
+        }
+        self.assertEqual(len(spiders), 9)
+        inferring = {name for name, cls in spiders.items() if cls.infers_last_page}
+        self.assertEqual(inferring, {"alio", "skelbiu"})
+        self.assertFalse(ListingSpider.infers_last_page)
 
 
 class TwoStartUrlsTest(unittest.TestCase):

@@ -77,6 +77,10 @@ FACT_LABELS = {
 class AlioSpider(ListingSpider):
     name = "alio"
     allowed_domains = ["alio.lt"]
+    # No saved alio page shows its pager or a result count, so no page can say it is the
+    # last: the walk's end is inferred (base.ListingSpider). A saved last page (or page 1
+    # with its pager) would let an is_last_page from evidence replace this.
+    infers_last_page = True
 
     custom_settings = {
         "DOWNLOAD_DELAY": 3,

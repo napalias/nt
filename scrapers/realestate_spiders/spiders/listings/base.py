@@ -29,11 +29,16 @@ Everything else lives here:
   that errored or was dropped. "cut" is `max_pages`; "empty" a first page with no listing
   links at all, even one saying "nothing found" (a search URL that drifted to another filter
   looks exactly like this). A walk that never reports an end (a lost request) is not complete.
+- The one exception: a spider that sets `infers_last_page` (its site states nothing about its
+  last page: alio, skelbiu) ends naturally, by inference, on a later page with no new links
+  (empty or repeated) or a redirect back to a walked page, as all walks did before; still
+  never on an empty first page, and a cut or a failed request is still not complete.
 
 Pages are `?page=N` by default; override `page_url` for any other scheme. `is_last_page` is
-False by default: a spider whose pages give no evidence of their end crawls as before but is
-never complete. The first page is always the start URL as registered (minus a `page`
-parameter), because some sites redirect `?page=1` to the bare URL.
+False by default: a spider whose pages give no evidence of their end, and that does not set
+`infers_last_page`, crawls as before but is never complete. The first page is always the
+start URL as registered (minus a `page` parameter), because some sites redirect `?page=1` to
+the bare URL.
 """
 
 from __future__ import annotations
@@ -87,6 +92,12 @@ class IndexLink(NamedTuple):
 
 class ListingSpider(scrapy.Spider):
     page_param = "page"
+    # True for a site whose saved pages state nothing about the last page (no pager, no
+    # count): its walk ends naturally, by inference, on a later page with no new links or a
+    # redirect back to a walked page, as every walk did before is_last_page. A decision, not
+    # evidence (coordinator, 28 Nov): without it such a source would never be complete and its
+    # removed ads would stay active for good. Only alio and skelbiu set it.
+    infers_last_page = False
 
     def __init__(self, target: str | None = None, **kwargs) -> None:
         source = get_source(self.name)
@@ -215,6 +226,16 @@ class ListingSpider(scrapy.Spider):
             self.logger.info("Page %d of %s says it is the last, stopping", page, start_url)
             self._end_walk(start_url, WalkEnd.ENDED)
             return
+        if not new and self.infers_last_page:
+            # The site never states its last page: the end is inferred, as every walk's was
+            # before is_last_page (an empty or repeated later page).
+            self.logger.info(
+                "Page %d of %s has no new links: end inferred, not stated by the site",
+                page,
+                start_url,
+            )
+            self._end_walk(start_url, WalkEnd.ENDED)
+            return
         if not new:
             # An empty or repeated page that does not say it is the last: past the end, or a
             # broken page, or a page parameter the site no longer honours. Not complete.
@@ -272,7 +293,15 @@ class ListingSpider(scrapy.Spider):
         start_url, page = request.meta.get("index_url"), request.meta.get("page")
         if start_url is None or page is None:
             return  # a detail page or a subclass's own request: not part of the walk
-        if request.meta.get("redirect_urls"):
+        if request.meta.get("redirect_urls") and self.infers_last_page:
+            self.logger.info(
+                "Page %s of %s redirected to a page already walked: end inferred, not stated "
+                "by the site",
+                page,
+                start_url,
+            )
+            self._end_walk(start_url, WalkEnd.ENDED)
+        elif request.meta.get("redirect_urls"):
             self.logger.info(
                 "Page %s of %s redirected to a page already walked, stopping (not complete)",
                 page,

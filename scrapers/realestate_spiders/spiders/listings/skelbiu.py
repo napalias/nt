@@ -117,6 +117,11 @@ def nominative(place: str) -> str:
 class SkelbiuSpider(ListingSpider):
     name = "skelbiu"
     allowed_domains = ["skelbiu.lt"]
+    # No saved skelbiu search page shows its pager or a result count (recon saw
+    # `a.pagination_link` with `rel="next"` on a category page, never a last page), so the
+    # walk's end is inferred (base.ListingSpider). A saved last search page would let an
+    # is_last_page from evidence replace this.
+    infers_last_page = True
 
     custom_settings = {
         "DOWNLOAD_DELAY": 3,

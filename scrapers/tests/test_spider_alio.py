@@ -121,14 +121,21 @@ class IndexTest(unittest.TestCase):
     def test_stops_when_a_page_yields_no_new_links(self) -> None:
         self.parse()
         self.assertEqual(self.parse(page=2), [])
-        # F7: no saved alio page shows its pager or a result count, so nothing can say a page
-        # is the last: the walk stops as before but is never complete (the safe side).
-        self.assertEqual(walk_ends(self.spider), {"failed": 1})
+        # No saved alio page shows its pager or a result count: the end is inferred, as
+        # before F7 (decision of 28 Nov), so the walk on today's saved pages is complete.
+        self.assertTrue(AlioSpider.infers_last_page)
+        self.assertEqual(walk_ends(self.spider), {"ended": 1})
 
-    def test_a_broken_page_after_the_first_is_not_complete(self) -> None:
+    def test_an_empty_page_after_the_first_ends_the_walk_by_inference(self) -> None:
         self.parse()
-        self.assertEqual(self.parse("<html><body>Klaida</body></html>", page=2), [])
-        self.assertEqual(walk_ends(self.spider), {"failed": 1})
+        with self.assertLogs(self.spider.logger.logger, "INFO") as logs:
+            self.assertEqual(self.parse("<html><body>Nieko nerasta</body></html>", page=2), [])
+        self.assertTrue(any("end inferred" in line for line in logs.output))
+        self.assertEqual(walk_ends(self.spider), {"ended": 1})
+
+    def test_an_empty_first_page_is_still_not_complete(self) -> None:
+        self.parse("<html><body>Nieko nerasta</body></html>")
+        self.assertEqual(walk_ends(self.spider), {"empty": 1})
 
     def test_stops_on_an_empty_page(self) -> None:
         self.assertEqual(self.parse("<html><body>Nieko nerasta</body></html>"), [])
