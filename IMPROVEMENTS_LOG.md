@@ -1481,6 +1481,46 @@ the live browser's move to a sandboxed Chromium (S6, see below).
     fact that the owner sells went with it, and the store logged the difference. Scan
     worker paused again; the rule's builder is making a line that says who sells keep the
     fact and lose only the contact. 11 capital ads were rewritten quietly in the same hour.
+- 12:10 That fix merged (5951d20): a line that names the owner and has a selling verb keeps
+  the fact and loses only the number and the words that introduced it. Listings tests
+  1,656 pass, scrapers 820.
+- 12:10 to 14:03 **My mistake: the scan worker stayed off for two hours, and I told you
+  twice that scans were running.** I restarted it from a watcher script that held the
+  compose command in a shell variable; zsh does not split such a variable into words, so
+  every command in the watcher failed, the worker never started, and I did not read the
+  watcher's output before reporting. (A usage limit then cut my session for 100 minutes,
+  so nobody noticed.) Nothing was lost: the app queued the missed scans (alio, capital
+  houses, skelbiu). Since then a start is followed by reading the container's state, and
+  a watcher's output is read before its result is reported.
+- 14:04 Worker started and verified ("running, up 13 seconds"). **capital houses: ok and
+  complete**, the first complete capital walk today, so the fix of 12:03 holds on the
+  real site: 12 found, 10 rewritten quietly, 2 unchanged. One new row, id 26: a capital
+  house went from not reserved to reserved. I take it for real: the code that reads that
+  label is a week old, and capital's other reserved house logged nothing.
+- 14:06 The queue emptied by itself: the catch-up had queued alio and capital six times
+  each while the worker was off, and every duplicate skipped itself ("scanned since the
+  catch-up was queued"). alio's scan was cut short a third time today (my watcher stopped
+  the worker to let me read row 26). The app retries it once its row passes the one-hour
+  limit, at about 15:10 (17:10 yours).
+- 14:07 **The last frontend batch merged (444f701)**, after its audit ("merge after
+  fixes"), the five fixes (29dc8e9: a triage retry that lands while Back is pressed is
+  undone on the server; the digest card says "„Peržiūrėti“ ir „Siųsti dabar“ veikia iš
+  karto"; Alt+Z stays out of text fields; DESIGN.md says what the toasts do; two test
+  waits) and my read of the whole diff. On main after the merge: type check 0 errors,
+  build done, search tests 316 pass, **whole backend suite 3,581 pass**, lint clean, no
+  migration drift. One over-long line in a new test fixed (0e3fc8f). The builder's whole
+  browser suite passed on the branch (300 tests).
+- 14:20 **The class behind all four false rows, and a decision.** The page side cuts a
+  line when it has a number next to a contact word; the stored text holds what the scrub
+  left of that line, and the scrub removes the label with the number ("Daugiau
+  informacijos tel. <number>" was stored as "Daugiau informacijos"). No rule can know such
+  a leftover for a contact line, so each new wording is one more false row. alio (three of
+  the four rows) and realu (54 ads with signatures, one-paragraph texts) have not had a
+  full scan on this rule yet. Instead of one shape at a time: for a week (until 5 Dec, a
+  setting) a description that only lost a few short runs of words, with nothing added or
+  replaced, is rewritten without a row. Cost: a seller who only deletes a short line in
+  that week is not logged. The builder has it; the worker is held from 17:01 your time
+  until it is loaded, and a timer starts the worker again by 18:20 whatever happens.
 
 ### What you need to do after this round
 
