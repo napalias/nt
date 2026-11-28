@@ -1016,6 +1016,8 @@ its own worktree; I read every diff and rerun the suites on `main` before and af
 
 ### Execution log
 
+Times in this list are UTC; your clock in Vilnius is two hours ahead.
+
 - 19:42 Start. `main` clean at 2530197, stack up, battery 97%.
 - 19:50 Seven code reviewers started. A private copy of the app on seed data, 51 screenshots.
 - 19:56 Two page reviewers started on the screenshots. Baseline taken (numbers above).
@@ -1073,6 +1075,28 @@ its own worktree; I read every diff and rerun the suites on `main` before and af
   triage). Its leftovers are cleaned up; the screenshots are kept in `.shots/r4-ui-a/`.
 - 22:19 Third page builder started (forms and dialogs that can lose input).
 - 22:25 On `main` after the merge: type check 0 errors, browser suite 183 tests pass.
+- 22:43 Second page builder back: all twelve outcomes built, 181 browser tests pass in its
+  copy on the second whole run (on the first, six `test_progress` tests failed and then
+  passed alone; cause not found, possibly load). Sent to an Opus that did not build it.
+- 22:45 Origin-check builder started (Opus): one rule for every write to the API, and a
+  real `ALLOWED_HOSTS`.
+- 22:57 Verdict on the second page batch: merge after fixes. All ten outcomes hold. Three
+  required: the backend's step text still names the old button (and one that no longer
+  exists), "Atmesti" dropped to its own line on a phone, and "Tikrinama" turned grey on
+  Svetainės. Sent back to the builder with six small ones.
+- 23:08 Three private copies up at once, disk at 1.3 GB free. Nothing more started; a
+  watcher ran for 90 minutes and the disk never went under 900 MB.
+- About 23:15 the Mac went to sleep on battery (you were away). **Everything in flight
+  froze where it was, and by your pause rule I started nothing new.** Where each stood:
+  - R4-U2 fix pass (branch `worktree-agent-a2dd8881e6d28c309`): five commits from the
+    first pass; the fix pass has 19 files changed in its worktree, **not committed yet**.
+  - R4-C1, forms and dialogs (branch `worktree-agent-ab0dfb9d0820fd63b`): seven commits,
+    nothing uncommitted; it was in its final checks.
+  - R4-S1, origin check (branch `worktree-agent-afd10706c6b81aa16`): two commits, nothing
+    uncommitted; it was waiting on its browser run.
+  None of the three is merged. Their private copies are still up (three, paused with the
+  machine). When the Mac wakes they carry on; each merges only after its check, like the
+  ones before.
 
 ### What you need to do after this round
 
