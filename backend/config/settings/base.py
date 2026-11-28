@@ -494,6 +494,15 @@ DEDUP_PHOTOS_PER_LISTING = 4
 DEDUP_PHOTO_HOST_DELAY_S = 3.0
 DEDUP_PHOTO_TIMEOUT_S = 10.0
 DEDUP_PHOTO_MAX_BYTES = 5_000_000
+# Most redirects one photo (or robots.txt) fetch follows. Each hop is checked like the first:
+# http(s) only, a public address, its own robots.txt and its own place in the 3 s pacer.
+DEDUP_PHOTO_MAX_REDIRECTS = env.int("DEDUP_PHOTO_MAX_REDIRECTS", default=3)
+# A photo that failed for a passing reason (timeout, connection error, 429, 408, 5xx) is tried
+# again on a later run, no sooner than RETRY_AFTER_HOURS after its last try, and given up for
+# good after MAX_ATTEMPTS tries. A 404, 410, a non-image, a too-large file, robots.txt or a
+# refused address is permanent at once.
+DEDUP_PHOTO_MAX_ATTEMPTS = env.int("DEDUP_PHOTO_MAX_ATTEMPTS", default=4)
+DEDUP_PHOTO_RETRY_AFTER_HOURS = env.float("DEDUP_PHOTO_RETRY_AFTER_HOURS", default=4.0)
 
 # --- Disk space warning (apps/listings/system_api.py; scripts/stack.sh reads the same name) ---
 # Free space, in GB, on the Docker disk below which the app warns that the database is about to
