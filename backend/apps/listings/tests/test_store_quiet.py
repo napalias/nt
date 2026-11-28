@@ -182,6 +182,22 @@ class TestPin:
         listing.refresh_from_db()
         assert listing.location.coords == STREET.coords
 
+    def test_a_sighting_without_a_key_and_a_new_address_text_takes_its_pin(self):
+        listing, _ = save_scraped(fields(location=STREET, location_precision="street"), run_id=None)
+        data = fields(
+            location=TOWN_CENTRE,
+            location_precision="city",
+            address_raw="Kretingos r. sav., Kretingoje, Vilniaus g. 3",
+            content_hash="h2",
+        )
+        del data["address_key"]  # not read
+
+        save_scraped(data, run_id=None)
+
+        listing.refresh_from_db()
+        assert listing.location.coords == TOWN_CENTRE.coords
+        assert listing.address_key == "kretinga|traku|5"  # kept: not read
+
     def test_a_pin_of_unknown_precision_is_replaced_by_any_reading(self):
         listing, _ = save_scraped(fields(location=STREET, location_precision=""), run_id=None)
         save_scraped(fields(location=TOWN_CENTRE, location_precision="city"), run_id=None)

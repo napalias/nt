@@ -221,10 +221,10 @@ def _quiet_changes(row: Listing, data: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _same_place(row: Listing, data: Mapping[str, Any]) -> bool:
-    """Whether the sighting's address is the stored one: by address key when both rows have
-    one, else by the address text without formatting. An absent field was not read, so it
-    counts as the stored one."""
-    key = data.get("address_key", row.address_key)
+    """Whether the sighting's address is the stored one: by address key when the sighting and
+    the row both have one, else by the address text without formatting (address_raw is
+    always given: ValidatePipeline requires an address)."""
+    key = data.get("address_key", "")
     if key and row.address_key:
         return key == row.address_key
     return _comparable(data.get("address_raw", row.address_raw)) == _comparable(row.address_raw)
