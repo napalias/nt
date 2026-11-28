@@ -293,7 +293,8 @@ def _escape(text: str) -> str:
 def telegram_parts(subject: str, text: str, limit: int = TELEGRAM_LIMIT) -> list[str]:
     """The messages to post: HTML, subject in bold, each at most `limit` characters.
 
-    Lines are packed whole into a part. A single line longer than `limit` is cut into pieces
+    Lines are packed whole into a part, and a part ends at a blank line whenever the block
+    after it fits in a part of its own. A single line longer than `limit` is cut into pieces
     first, before escaping, so an entity such as `&amp;` is never cut in half. The limit is
     checked on the escaped text, which is the safe side (Telegram counts after parsing)."""
     return [part for part, _ in _telegram_plan(subject, text, limit)]
@@ -319,16 +320,37 @@ def _telegram_plan(subject: str, text: str, limit: int = TELEGRAM_LIMIT) -> list
         ]
         offset = end
 
+    # Blocks end at a blank line (one ad of a digest is one block). A block that fits in a
+    # part is never split over two, so an ad arrives, or does not, as a whole.
+    blocks: list[list[tuple[str, int]]] = [[]]
+    for line, line_done in lines:
+        blocks[-1].append((line, line_done))
+        if line == "":
+            blocks.append([])
+
     parts: list[tuple[str, int]] = []
     current, done = "", 0
-    for line, line_done in lines:
-        candidate = line if not current else f"{current}\n{line}"
-        if len(candidate) <= limit:
-            current, done = candidate, line_done
+    for block in blocks:
+        if not block:
             continue
-        if current:
-            parts.append((current, done))
-        current, done = line, line_done
+        joined = "\n".join(line for line, _ in block)
+        candidate = joined if not current else f"{current}\n{joined}"
+        if len(candidate) <= limit:
+            current, done = candidate, block[-1][1]
+            continue
+        if len(joined) <= limit:
+            if current:
+                parts.append((current, done))
+            current, done = joined, block[-1][1]
+            continue
+        for line, line_done in block:  # a block longer than a part: line by line
+            candidate = line if not current else f"{current}\n{line}"
+            if len(candidate) <= limit:
+                current, done = candidate, line_done
+                continue
+            if current:
+                parts.append((current, done))
+            current, done = line, line_done
     if current.strip():
         parts.append((current, done))
     if not parts:

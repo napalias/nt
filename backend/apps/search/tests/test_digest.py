@@ -513,6 +513,147 @@ def test_when_every_channel_fails_nothing_is_recorded(both, monkeypatch):
     assert set(DigestLog.objects.values_list("status", flat=True)) == {"failed"}
 
 
+# --- A Telegram digest that arrives in part ----------------------------------------------------
+
+
+@pytest.fixture
+def telegram_only(settings, post):
+    settings.TELEGRAM_BOT_TOKEN = TOKEN
+    settings.TELEGRAM_CHAT_ID = "424242"
+    return post
+
+
+LONG_NAME = "Namai prie jūros " + "ir miško " * 20  # makes each entry ~450 characters
+
+
+def many_ads(count: int) -> list[Listing]:
+    """`count` new ads matching one filter with a long name: a digest of several parts."""
+    digest_filter(name=LONG_NAME)
+    return [ad(title=f"Skelbimas-{i:03d}") for i in range(count)]
+
+
+def titles_in(texts: list[str]) -> set[str]:
+    return {word for text in texts for word in text.split() if word.startswith("Skelbimas-")}
+
+
+def test_a_failed_later_part_records_only_the_ads_that_arrived(telegram_only):
+    listings = many_ads(30)
+    telegram_only.answers = [Ok(), Ok(), Ok(500, {"ok": False, "description": "Internal"})]
+
+    result = send_digest(NOW)
+
+    assert len(telegram_only.texts) == 3  # nothing is tried after the failed part
+    arrived = titles_in(telegram_only.texts[:2])
+    recorded = {Listing.objects.get(pk=pk).title for pk in sent_ids("telegram")}
+    assert recorded == arrived  # an entry is never split over two parts
+    assert 0 < len(recorded) < len(listings)
+    channel = result["channels"]["telegram"]
+    assert channel["status"] == "failed"
+    log = DigestLog.objects.get(channel="telegram")
+    assert log.status == "failed"
+    assert log.listing_count == len(recorded)
+    assert log.error.startswith(f"išsiųsta tik dalis: {len(recorded)} iš 30 skelbimų")
+    assert "Internal" in log.error and "part 3 of" in log.error
+    assert channel["error"] == log.error
+
+
+def test_the_retry_sends_only_the_rest_and_ends_the_day(telegram_only):
+    many_ads(30)
+    telegram_only.answers = [Ok(), Ok(), Ok(500, {"ok": False})]
+    send_digest(NOW)
+    first_try = list(telegram_only.texts)
+    delivered_before = titles_in(first_try[:2])
+    recorded_before = sent_ids("telegram")
+
+    again = send_digest(NOW + HOUR)  # the hourly catch-up
+
+    retry_texts = telegram_only.texts[len(first_try) :]
+    assert again["channels"]["telegram"]["status"] == "sent"
+    resent = titles_in(retry_texts)
+    recorded_titles = {Listing.objects.get(pk=pk).title for pk in recorded_before}
+    assert resent.isdisjoint(delivered_before)  # nothing that arrived is posted again
+    assert len(sent_ids("telegram")) == 30  # and nothing is lost
+    assert resent | recorded_titles == {f"Skelbimas-{i:03d}" for i in range(30)}
+    assert "(tęsinys)" in retry_texts[0].split("\n")[0]
+    assert send_digest(NOW + 2 * HOUR)["channels"]["telegram"]["status"] == "skipped_today"
+
+
+def test_the_retry_keeps_the_day_within_the_cap(telegram_only, settings):
+    """35 ads, a cap of 30: the first try lists 30 and counts 5. The retry lists only the
+    listed ads that did not arrive, not the 5 that the cap left out."""
+    listings = many_ads(35)
+    cut = {listing.pk for listing in sorted(listings, key=lambda x: x.pk)[:5]}  # lowest ids
+    telegram_only.answers = [Ok(), Ok(), Ok(500, {"ok": False})]
+    send_digest(NOW)
+
+    again = send_digest(NOW + HOUR)
+
+    assert len(sent_ids("telegram")) == 30
+    assert sent_ids("telegram").isdisjoint(cut)
+    assert again["channels"]["telegram"]["more"] == 5
+
+
+def test_the_retry_does_not_repeat_the_reminders(telegram_only):
+    many_ads(30)
+    ListingMark.objects.create(
+        listing=ad(seen=NOW - 10 * DAY, title="Priminti apie šitą"), remind_at=NOW.date()
+    )
+    telegram_only.answers = [Ok(), Ok(), Ok(500, {"ok": False})]
+    send_digest(NOW)
+    assert "PRIMINIMAI" in telegram_only.texts[0]
+    calls_before = len(telegram_only.calls)
+
+    send_digest(NOW + HOUR)
+
+    retry_texts = telegram_only.texts[calls_before:]
+    assert retry_texts and not any("PRIMINIMAI" in text for text in retry_texts)
+
+
+def test_a_first_part_that_fails_is_a_plain_failure(telegram_only):
+    many_ads(30)
+    telegram_only.answers = [Ok(500, {"ok": False})]
+
+    send_digest(NOW)
+
+    log = DigestLog.objects.get(channel="telegram")
+    assert log.status == "failed" and not log.error.startswith("išsiųsta tik dalis")
+    assert sent_ids("telegram") == set()
+    again = send_digest(NOW + HOUR)
+    assert "(tęsinys)" not in telegram_only.texts[1]  # a whole digest, from the top
+    assert again["channels"]["telegram"]["status"] == "sent"
+    assert len(sent_ids("telegram")) == 30
+
+
+def test_an_unconfirmed_part_counts_as_arrived(telegram_only):
+    """Telegram took part 2 but its answer timed out. It is not posted again; its ads are
+    recorded, and the record says the part was not confirmed."""
+    many_ads(30)
+    telegram_only.answers = [Ok(), requests.exceptions.ReadTimeout("read timed out")]
+    send_digest(NOW)
+    first_try = list(telegram_only.texts)
+    in_part_two = titles_in(first_try[1:2])
+
+    send_digest(NOW + HOUR)
+
+    assert titles_in(telegram_only.texts[len(first_try) :]).isdisjoint(in_part_two)
+    assert len(sent_ids("telegram")) == 30
+    assert "nepatvirtino" in DigestLog.objects.filter(channel="telegram").last().error
+
+
+def test_a_short_digest_whose_answer_timed_out_is_not_sent_again(telegram_only):
+    listing = ad()
+    telegram_only.answers = [requests.exceptions.ReadTimeout("read timed out")]
+
+    result = send_digest(NOW)
+
+    assert result["channels"]["telegram"]["status"] == "sent"
+    log = DigestLog.objects.get(channel="telegram")
+    assert log.status == "sent" and "nepatvirtino" in log.error
+    assert sent_ids("telegram") == {listing.pk}
+    assert send_digest(NOW + HOUR)["channels"]["telegram"]["status"] == "skipped_today"
+    assert len(telegram_only.calls) == 1
+
+
 def test_telegram_carries_the_digest(both, mailoutbox):
     ad(title="Namas prie miško")
 

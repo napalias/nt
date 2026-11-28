@@ -6,11 +6,11 @@ Run by beat every `INSTANT_ALERT_EVERY_MINUTES` (apps/search/tasks.py). For each
 - Candidates: active ads the owner did not exclude, of properties he has not dismissed
   (`queries.not_dismissed`: "Slėpti", rejected, beyond his home-distance limit), whose
   property was first seen (`queries.property_first_seen`, the list's rule, so a re-post of an
-  old property is not new) within the last `INSTANT_ALERT_WINDOW_HOURS` (so switching an alert on, or a long pause of
-  the stack, never announces the backlog: older ads are left to the daily digest), that meet the
-  filter through `apply_saved_search` (which also hides disliked areas when the filter says
-  so), reach `alert_min_score` when one is set, and are the one entry of their property
-  (`one_per_property`).
+  old property is not new) within the last `INSTANT_ALERT_WINDOW_HOURS` (so switching an
+  alert on, or a long pause of the stack, never announces the backlog: older ads are left to
+  the daily digest), that meet the filter through `apply_saved_search` (which also hides
+  disliked areas when the filter says so), reach `alert_min_score` when one is set, and are
+  the one entry of their property (`one_per_property`).
 - Not twice: an ad is skipped when an `InstantAlert` row exists for this filter for it or for
   any listing of its cluster, so a property that later turns up on a second portal is not
   announced again. (Two copies on two portals that the duplicate check has not linked yet are

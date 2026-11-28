@@ -208,6 +208,22 @@ def test_long_message_is_split_on_line_boundaries(telegram_on, post):
     assert [line for line in sent_lines if line.startswith("Eilutė")] == lines
 
 
+def test_a_part_ends_between_blocks_when_the_block_fits():
+    """Blocks are separated by blank lines (an ad in the digest). A block that fits in one
+    part is never split over two, so each ad arrives, or does not, as a whole."""
+    blocks = [f"{i}. Skelbimas\n" + "\n".join("z" * 90 for _ in range(4)) for i in range(40)]
+    text = "\n\n".join(blocks) + "\n"
+
+    parts = channels.telegram_parts("Tema", text)
+
+    assert len(parts) > 1
+    assert all(len(part) <= channels.TELEGRAM_LIMIT for part in parts)
+    for part in parts:
+        body = part.removeprefix("<b>Tema</b>\n\n").strip("\n")
+        assert all(block in blocks for block in body.split("\n\n"))
+    assert "\n".join(parts).count("Skelbimas") == 40
+
+
 def test_one_enormous_line_is_cut_without_breaking_an_entity():
     parts = channels.telegram_parts("", "&" * 10_000)
 

@@ -28,6 +28,15 @@ in the same step as that digest's `DigestLog` row. A new ad is sent once per cha
 listing of its cluster counts), a price drop once per price. A failed channel writes a failed
 `DigestLog` and no items, so its ads go out on the next run; the other channel is unaffected.
 
+Arrived in part: Telegram posts a long digest in several parts (an ad is never split over two)
+and can fail on a later one. The parts before it have arrived, so their ads get items and the
+log is a failed one whose error begins with "išsiųsta tik dalis: K iš N skelbimų". A failed log
+leaves the window open: the next run (the hourly catch-up) sends the rest, and only the rest,
+as "(tęsinys)": without the reminders, which were at the top of what arrived, and within what
+is left of the day's `DIGEST_MAX_ADS`. A part that Telegram took without answering (a read
+timeout) counts as arrived, so it is never posted twice; the log's error says it was not
+confirmed. If Telegram did drop it, its ads are missing from the digest, not from the list.
+
 Once a day per channel: a "sent" or "empty" log from today (local time) ends the day for that
 channel unless `force=True`. A digest that is cut by `DIGEST_MAX_ADS` does not carry the cut
 ads over: the message says how many more there are, and the list in the app has them.
@@ -69,6 +78,12 @@ NEW = DigestItem.Reason.NEW.value
 PRICE_DROP = DigestItem.Reason.PRICE_DROP.value
 FAVOURITE_LABEL = "Mėgstamas"
 NBSP = " "
+# How a DigestLog.error begins when the digest arrived only in part (the settings page shows
+# it after "nepavyko: "). `send_digest` writes it and the next run reads it: that run sends
+# the rest of the day's digest, without the reminders that were at the top of what arrived.
+PARTIAL_PREFIX = "išsiųsta tik dalis"
+# Telegram took the last part we count as arrived, but its answer never came.
+UNCONFIRMED_NOTE = "Telegram nepatvirtino paskutinės dalies, laikoma išsiųsta"
 # Held while a digest is built and sent, so the beat task, the hourly check and a manual run
 # never send at the same moment (that would send twice).
 _LOCK_KEY = 7_410_015
@@ -106,14 +121,24 @@ class ChannelDigest:
     drop_total: int
     more: int  # ads cut by the cap
     reminders: list[reminders_module.Reminder] = field(default_factory=list)
+    # True when today's digest on this channel already arrived in part: this one carries the
+    # rest, without the reminders the first part had (see `send_digest`).
+    continues: bool = False
     subject: str = ""
     text: str = ""
     html: str = ""
+    # Where each entry ends in `text` (characters, just past its last line), filled by render.
+    entry_ends: list[int] = field(default_factory=list)
 
     @property
     def is_empty(self) -> bool:
         """Nothing to say: no ad and no reminder. A digest of reminders alone is sent."""
         return not self.entries and not self.reminders
+
+    def arrived(self, delivered: int) -> list[Entry]:
+        """The entries that arrived whole when the first `delivered` characters of `text`
+        did (channels.Delivery.delivered)."""
+        return [e for e, end in zip(self.entries, self.entry_ends, strict=True) if end <= delivered]
 
 
 @dataclass
@@ -223,10 +248,24 @@ def _entry_lines(number: int, entry: Entry) -> list[str]:
     return lines
 
 
+def item_ends(lines: list[str], last_lines: list[int], total: int) -> list[int]:
+    """Where items end in a text built as "\\n".join(lines) (then right-stripped, plus "\\n",
+    `total` characters long): for each item, given the index in `lines` just past its last
+    line, the offset just past that line's newline. Compared with how much of the text a
+    channel delivered, it tells which items arrived whole."""
+    starts = [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line) + 1)
+    return [min(starts[index], total) for index in last_lines]
+
+
 def render(digest: ChannelDigest, now: datetime) -> None:
-    """Fill in subject, text and html of `digest` from its entries."""
+    """Fill in subject, text, html and entry_ends of `digest` from its entries."""
     summary = summary_line(digest.new_total, digest.drop_total, len(digest.reminders))
-    digest.subject = f"NT suvestinė {timezone.localtime(now):%Y-%m-%d}: {summary}"
+    day = f"{timezone.localtime(now):%Y-%m-%d}"
+    if digest.continues:
+        day += " (tęsinys)"
+    digest.subject = f"NT suvestinė {day}: {summary}"
 
     text_lines = [summary, ""]
     html_blocks = [f"<h2>{html_lib.escape(summary)}</h2>"]
@@ -239,9 +278,12 @@ def render(digest: ChannelDigest, now: datetime) -> None:
             + "<br>".join(_linkify(row) for row in rest)
             + "</p>"
         )
+    last_lines: list[int] = []
     for number, entry in enumerate(digest.entries, start=1):
         lines = _entry_lines(number, entry)
-        text_lines += lines + [""]
+        text_lines += lines
+        last_lines.append(len(text_lines))
+        text_lines.append("")
         html_blocks.append(_entry_html(lines))
     if digest.more:
         total = len(digest.entries) + digest.more
@@ -252,6 +294,7 @@ def render(digest: ChannelDigest, now: datetime) -> None:
         text_lines.append(more_line)
         html_blocks.append(f"<p>{_linkify(more_line)}</p>")
     digest.text = "\n".join(text_lines).rstrip() + "\n"
+    digest.entry_ends = item_ends(text_lines, last_lines, len(digest.text))
     digest.html = (
         '<html><body style="font-family:sans-serif;max-width:640px">'
         + "".join(html_blocks)
@@ -424,6 +467,12 @@ def build_digest(now: datetime | None = None, channels: Iterable[str] | None = N
         new_total = sum(1 for e in entries if e.reason == NEW)
         drop_total = len(entries) - new_total
         cap = max(int(settings.DIGEST_MAX_ADS), 1)
+        # Today's digest already arrived in part: this one is its rest. The reminders were at
+        # the top of what arrived, and the day's digest still lists at most the cap.
+        arrived_today = _arrived_in_part_today(name, since, now)
+        continues = arrived_today is not None
+        if continues:
+            cap = max(cap - arrived_today, 0)
         shown = entries[:cap]
         digest = ChannelDigest(
             channel=name,
@@ -432,7 +481,8 @@ def build_digest(now: datetime | None = None, channels: Iterable[str] | None = N
             new_total=new_total,
             drop_total=drop_total,
             more=len(entries) - len(shown),
-            reminders=list(due_reminders),
+            reminders=[] if continues else list(due_reminders),
+            continues=continues,
         )
         if not digest.is_empty:
             render(digest, now)
@@ -445,6 +495,27 @@ def build_digest(now: datetime | None = None, channels: Iterable[str] | None = N
 
 def _day_start(now: datetime) -> datetime:
     return timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _partial_logs_today(channel: str, since: datetime, now: datetime) -> QuerySet[DigestLog]:
+    """Today's digests on `channel` that arrived only in part and have not been completed by
+    a successful one since (`since` is the last success)."""
+    return DigestLog.objects.filter(
+        channel=channel,
+        status=DigestLog.Status.FAILED,
+        error__startswith=PARTIAL_PREFIX,
+        created_at__gt=since,
+        created_at__gte=_day_start(now),
+    )
+
+
+def _arrived_in_part_today(channel: str, since: datetime, now: datetime) -> int | None:
+    """None when today's digest on `channel` has not arrived in part; else how many of its
+    ads did arrive (they are recorded, so they are not selected again)."""
+    partial = _partial_logs_today(channel, since, now)
+    if not partial.exists():
+        return None
+    return DigestItem.objects.filter(digest__in=partial).count()
 
 
 def _done_today(channel: str, now: datetime) -> bool:
@@ -469,17 +540,26 @@ def _lock() -> Iterator[bool]:
                 cursor.execute("SELECT pg_advisory_unlock(%s)", [_LOCK_KEY])
 
 
-def _record(digest: ChannelDigest, now: datetime, status: str, error: str = "") -> DigestLog:
-    """Write the DigestLog row and, for a delivered digest, its items, in one step."""
+def _record(
+    digest: ChannelDigest,
+    now: datetime,
+    status: str,
+    error: str = "",
+    arrived: list[Entry] | None = None,
+) -> DigestLog:
+    """Write the DigestLog row and an item for each entry in `arrived`, in one step. `arrived`
+    is what the owner got: every entry of a sent digest, or those that arrived whole of one
+    that arrived in part (a failed log whose error begins with PARTIAL_PREFIX); its length is
+    the log's count. None means nothing arrived: the count is what was tried."""
     with transaction.atomic():
         log = DigestLog.objects.create(
             channel=digest.channel,
             status=status,
             created_at=now,
-            listing_count=len(digest.entries),
+            listing_count=len(digest.entries if arrived is None else arrived),
             error=channels_module.scrub(error)[:1000],
         )
-        if status == DigestLog.Status.SENT:
+        if arrived:
             DigestItem.objects.bulk_create(
                 DigestItem(
                     digest=log,
@@ -490,9 +570,41 @@ def _record(digest: ChannelDigest, now: datetime, status: str, error: str = "") 
                     saved_search=entry.searches[0] if entry.searches else None,
                     created_at=now,
                 )
-                for entry in digest.entries
+                for entry in arrived
             )
     return log
+
+
+def _settle(digest: ChannelDigest, delivery: channels_module.Delivery, now: datetime) -> dict:
+    """Record what one channel's delivery really did and say so in the channel's result.
+
+    - All of the text arrived: sent, every entry recorded. When Telegram never confirmed the
+      last part, the log's error says so; it is still sent, so it is never posted twice.
+    - Part of it arrived (Telegram failed on a later part): a failed log whose error begins
+      with PARTIAL_PREFIX, and items for the entries that arrived whole. A failed log keeps
+      the window open, so the next run (the hourly catch-up) sends the rest and only the rest.
+    - Nothing arrived: a failed log and no items, as before."""
+    if delivery.delivered >= len(digest.text):
+        note = f"{UNCONFIRMED_NOTE}: {delivery.error}" if delivery.error else ""
+        _record(digest, now, DigestLog.Status.SENT, note, arrived=digest.entries)
+        return _channel_result(digest, "sent", note)
+    if delivery.delivered > 0:
+        arrived = digest.arrived(delivery.delivered)
+        total = len(digest.entries)
+        error = (
+            f"{PARTIAL_PREFIX}: {len(arrived)} iš {total} "
+            f"{_plural(total, 'skelbimo', 'skelbimų', 'skelbimų')}, likę bus išsiųsti kitu "
+            f"bandymu. "
+        )
+        if delivery.unconfirmed:
+            error += f"{UNCONFIRMED_NOTE}. "
+        error += delivery.error
+        _record(digest, now, DigestLog.Status.FAILED, error, arrived=arrived)
+    else:
+        error = delivery.error
+        _record(digest, now, DigestLog.Status.FAILED, error)
+    logger.warning("Digest to %s failed: %s", digest.channel, channels_module.scrub(error))
+    return _channel_result(digest, "failed", error)
 
 
 def _channel_result(digest: ChannelDigest, status: str, error: str = "") -> dict:
@@ -569,20 +681,13 @@ def send_digest(now: datetime | None = None, *, dry_run: bool = False, force: bo
                 _record(channel_digest, now, DigestLog.Status.EMPTY)
                 results[name] = _channel_result(channel_digest, "empty")
                 continue
-            outcome = channels_module.send(
+            delivery = channels_module.deliver(
                 channel_digest.subject,
                 channel_digest.text,
                 html=channel_digest.html,
                 channels=[name],
             )[name]
-            if outcome == "sent":
-                _record(channel_digest, now, DigestLog.Status.SENT)
-                results[name] = _channel_result(channel_digest, "sent")
-            else:
-                error = outcome.removeprefix("error: ")
-                _record(channel_digest, now, DigestLog.Status.FAILED, error)
-                results[name] = _channel_result(channel_digest, "failed", error)
-                logger.warning("Digest to %s failed: %s", name, channels_module.scrub(error))
+            results[name] = _settle(channel_digest, delivery, now)
 
     return {
         "status": _overall(results),
