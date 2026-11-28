@@ -196,7 +196,17 @@ class MapCameraInTheUrl(E2ETestCase):
         )
         # Freeze the page's clock, turn the wheel, and let time pass in small steps until the
         # camera has moved and its write is waiting: it is due 300 ms after the last move.
-        self.page.clock.pause_at(datetime.now(timezone.utc) + timedelta(milliseconds=10))
+        # The instant comes from the page's own clock, a little ahead, and is tried again when
+        # the command still lands after it: on a busy machine "now + 10 ms" taken in this
+        # process arrived too late ("Cannot fast-forward to the past"). No 300 ms timer is armed
+        # yet (the first write is done, the wheel has not turned), so the step fires nothing.
+        def pause_the_clock() -> None:
+            page_now = self.page.evaluate("() => Date.now()")
+            self.page.clock.pause_at(
+                datetime.fromtimestamp(page_now / 1000, timezone.utc) + timedelta(milliseconds=150)
+            )
+
+        self.retry(pause_the_clock, "pausing the page's clock", 10)
         self.page.mouse.wheel(0, -400)
 
         def write_is_waiting() -> None:
