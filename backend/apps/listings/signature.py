@@ -41,9 +41,11 @@ CONTACT_CUE = re.compile(
     re.IGNORECASE,
 )
 # A line that is a contact label ("El.p.: ...", "Mob.: ...", "tel. Nr. ...") or a web link.
+# The case forms a seller writes go too ("Telefonu : 8+370…", "Telefonai:"), and one agency's
+# lone "e.l.;" above its e-mail; "Telefono ryšys geras" is about the line, not a label.
 LABEL_LINE = re.compile(
-    r"^\W*(?:el\.?\s*(?:p\b|pašt)|e-?mail|mob\b|tel\b|telefonas|telefono\s+nr|kontakt\w*"
-    r"|www\.|https?://)",
+    r"^\W*(?:el\.?\s*(?:p\b|pašt)|e-?mail|mob\b|tel\b|telefon(?:as|ai|u)\b|telefono\s+nr"
+    r"|kontakt\w*|e\.\s?l\.(?!\w)|www\.|https?://)",
     re.IGNORECASE,
 )
 # A "call me" word ("Kreipkitės", "Skambinkite", "Teiraukitės", "Susisiekite"; not
@@ -54,8 +56,11 @@ CALL_ME = re.compile(r"kreipkit|kreiptis|skambin|teirau|susisiek(?:ite|kite|ti)\
 SEPARATOR_LINE = re.compile(r"^[_\-=*~\s]{5,}$")
 # "Nekilnojamojo turto ekspertė", "Pardavimų vadybininkė", "Sertifikuota brokerė nr. 0000000":
 # the job title or licence that sits under a name. "Agentūrinis mokestis" is a fact, not a role.
+# "Pardavimų vadovė": the noun's forms only (VADOVAS), never "vadovaujantis detaliuoju planu".
+VADOVAS = r"\bvadov(?:as|ė|o|ės|ui|ei|u|e|ą|ai|ų|ams|ėms|us|es)\b"
 ROLE_LINE = re.compile(
-    r"ekspert|broker|konsultant|vadybinink|savininkė|savininkas|agent(?!ūr)|direktor|licencij",
+    r"ekspert|broker|konsultant|vadybinink|savininkė|savininkas|agent(?!ūr)|direktor|licencij"
+    rf"|{VADOVAS}",
     re.IGNORECASE,
 )
 # A role line longer than this is a sentence about the property, not a job title.
@@ -283,7 +288,8 @@ MEASURE = re.compile(
 # not open the sentence: "kreipkitės į Vardenę Pavardenę"). Such a sentence goes whole, whatever
 # fact it also holds: a person's name or a contact is never stored (CLAUDE.md rule 6).
 ROLE_WORD = re.compile(
-    r"ekspert|broker|konsultant|vadybinink|agent(?!ūr)|direktor|licencij", re.IGNORECASE
+    rf"ekspert|broker|konsultant|vadybinink|agent(?!ūr)|direktor|licencij|{VADOVAS}",
+    re.IGNORECASE,
 )
 AGENCY_MARK = re.compile(r"[„“”\"]|,,|\bUAB\b|agentūr", re.IGNORECASE)
 CONTACT_WORD = re.compile(
@@ -299,7 +305,7 @@ PERSON_NAME = re.compile(_PERSON)
 # pasiūlymų" is not).
 _JOB_TITLE = (
     r"(?:(?:NT|Pardavimų|[Ss]ertifikuot\w*|[Nn]ekilnojamojo\s+turto)\s+)*"
-    r"(?i:ekspert|broker|konsultant|vadybinink|agent(?!ūr)|direktor)\w*"
+    rf"(?i:(?:ekspert|broker|konsultant|vadybinink|agent(?!ūr)|direktor)\w*|{VADOVAS})"
 )
 NAME_WITH_ROLE = re.compile(
     rf"{_PERSON}[\s,–-]+{_JOB_TITLE}"
@@ -477,9 +483,40 @@ class _Verdict:
     kept: tuple[tuple[int, int], ...] = ()
     # the line opens with a call-me the filter cut: a question line above it is its lead-in
     opens_with_call_me: bool = False
+    # the line goes as a job title or a contact: a lone name right beside it goes too
+    contact_or_title: bool = False
 
 
 _CUT = _Verdict(None)
+_CONTACT_OR_TITLE_CUT = _Verdict(None, contact_or_title=True)
+
+# A name on a line of its own: two or three words, in Title Case or in capitals ("Vardenė
+# Pavardenė", "VARDENĖ PAVARDENĖ"). Only directly beside a line cut as a job title or a
+# contact is it taken for a name (`_is_lone_name`); a heading word never is.
+_CAPS_WORD = rf"[{_UPPER}]{{3,}}"  # "NT" of "NT PIRKIMAS" is no name
+LONE_NAME = re.compile(
+    rf"(?:{_TITLE_WORD}(?:-{_TITLE_WORD})?)(?:\s+{_TITLE_WORD}(?:-{_TITLE_WORD})?){{1,2}}"
+    rf"|(?:{_CAPS_WORD}(?:-{_CAPS_WORD})?)(?:\s+{_CAPS_WORD}(?:-{_CAPS_WORD})?){{1,2}}"
+)
+# Words of the headings ads use, which a two-word capital line beside a contact may be.
+HEADING_WORDS = frozenset(
+    {"bendra", "bendroji", "pagrindinė", "informacija", "privalumai", "komunikacijos"}
+    | {"aprašymas", "kaina", "sklypas", "sklypo", "namas", "namo", "butas", "sodyba", "vieta"}
+    | {"aplinka", "įrengimas", "apdaila", "šildymas", "inžineriniai", "tinklai", "atstumai"}
+    | {"papildoma", "svarbu", "dėmesio", "parduodama", "parduodamas", "kontaktai", "apie"}
+    | {"objektas", "objektą", "nauja", "statyba", "ypatybės", "detalės", "planas", "projektas"}
+    | {"pirkimas", "pardavimas", "nuoma", "paslaugos", "finansavimas"}
+)
+
+
+def _is_lone_name(text: str) -> bool:
+    """A lone name line (LONE_NAME), not a heading: no heading word, no closing colon."""
+    if text.rstrip().endswith(":"):
+        return False
+    words = text.strip(" .,;").strip()
+    if not LONE_NAME.fullmatch(words):
+        return False
+    return not any(word.casefold() in HEADING_WORDS for word in re.split(r"[\s-]+", words))
 
 
 def _line_verdict(line: str, scrubbed: bool) -> _Verdict:
@@ -508,8 +545,35 @@ def _line_verdict(line: str, scrubbed: bool) -> _Verdict:
     if changed:
         text = re.sub(r"\s{2,}", " ", text).strip()
     if not text:
-        return _Verdict(None, opens_with_call_me=opens)
+        contact = any(gone and _is_contact(line[a:b], scrubbed) for a, b, gone in parts)
+        return _Verdict(None, opens_with_call_me=opens, contact_or_title=contact)
     return _Verdict(text, cut, kept, opens_with_call_me=opens)
+
+
+def _is_role_line(line: str) -> bool:
+    """A short job-title line, measured without its contact (the page has the number, the
+    stored text not). When the title is part of a name with its title (NAME_WITH_ROLE) and
+    other text is left beside it, the line is a fact with a signature glued on ("Šildymas
+    dujinis. e.l.; Pardavimų vadovė Vardenė Pavardenė"): that phrase goes inline instead."""
+    if not ROLE_LINE.search(line) or WHO_SELLS.search(line):
+        return False
+    if len(_without_contacts(line)) >= ROLE_LINE_MAX_CHARS:
+        return False
+    rest = NAME_WITH_ROLE.sub("", line)
+    return not any(c.isalpha() for c in rest) or bool(ROLE_LINE.search(rest))
+
+
+def _is_name_and_number(line: str) -> bool:
+    """A line that is a lone name and a phone number or e-mail, no cue ("Vardenė Pavardenė
+    060000001"): a contact line, name and all."""
+    return bool(_contact_spans(line)) and _is_lone_name(_without_contacts(line))
+
+
+def _cut_a_lone_name_above(verdicts: list[_Verdict], kept: list[int], index: int) -> None:
+    """Line `index` goes as a job title or a contact: the line directly above it goes too
+    when it is a lone name (`_is_lone_name`)."""
+    if kept and kept[-1] == index - 1 and _is_lone_name(verdicts[kept[-1]].text or ""):
+        verdicts[kept.pop()] = _CUT
 
 
 def _verdicts(
@@ -547,21 +611,26 @@ def _verdicts(
             if kept and verdicts[kept[-1]].text:
                 kept.append(index)
             continue
-        if LABEL_LINE.search(line) or SEPARATOR_LINE.match(line):
+        if SEPARATOR_LINE.match(line):
             verdicts.append(_CUT)
             continue
-        if (
-            ROLE_LINE.search(line)
-            # measured without its contact: the page has the number, the stored text not
-            and len(_without_contacts(line)) < ROLE_LINE_MAX_CHARS
-            and not WHO_SELLS.search(line)
-        ):
+        if LABEL_LINE.search(line) or _is_role_line(line) or _is_name_and_number(line):
             # the line above a job title is the person's name
             if kept and NAME_LINE.match(verdicts[kept[-1]].text or ""):
                 verdicts[kept.pop()] = _CUT
-            verdicts.append(_CUT)
+            _cut_a_lone_name_above(verdicts, kept, index)
+            verdicts.append(_CONTACT_OR_TITLE_CUT)
             continue
         verdict = _line_verdict(line, scrubbed)
+        if verdict.text is None and verdict.contact_or_title:
+            _cut_a_lone_name_above(verdicts, kept, index)
+        elif (
+            verdict.text
+            and index
+            and verdicts[index - 1].contact_or_title
+            and _is_lone_name(verdict.text)
+        ):
+            verdict = _CUT  # the name under a job title or a contact; never itself one
         if sentences and verdict.opens_with_call_me:
             # the pitch's question before a call-me goes with it ("PARDUODATE? Kreipkitės"),
             # as it does inside a line
@@ -905,7 +974,17 @@ def only_short_cuts(stored: str, incoming: str, *, max_run_words: int, max_share
 # in `store._changes`, once SIGNATURE_ROLLOUT_QUIET_UNTIL has passed: by then every active ad
 # has been scanned again. Never use it to cut anything.
 
-RETIRED_CONTACT_LINE = re.compile(f"{LABEL_LINE.pattern}|{CALL_ME.pattern}", re.IGNORECASE)
+# Its label and job-title words as they were on 28 Nov, frozen: later additions to LABEL_LINE
+# and ROLE_LINE are today's filter, not what the retired rule cut.
+_RETIRED_LABEL = (
+    r"^\W*(?:el\.?\s*(?:p\b|pašt)|e-?mail|mob\b|tel\b|telefonas|telefono\s+nr|kontakt\w*"
+    r"|www\.|https?://)"
+)
+_RETIRED_ROLE_LINE = re.compile(
+    r"ekspert|broker|konsultant|vadybinink|savininkė|savininkas|agent(?!ūr)|direktor|licencij",
+    re.IGNORECASE,
+)
+RETIRED_CONTACT_LINE = re.compile(f"{_RETIRED_LABEL}|{CALL_ME.pattern}", re.IGNORECASE)
 
 
 def _retired_whole_line_cuts(lines: Sequence[str]) -> list[bool]:
@@ -929,7 +1008,7 @@ def _retired_whole_line_cuts(lines: Sequence[str]) -> list[bool]:
             cut.append(True)
             continue
         if (
-            ROLE_LINE.search(line)
+            _RETIRED_ROLE_LINE.search(line)
             and len(line) < ROLE_LINE_MAX_CHARS
             and not WHO_SELLS.search(line)
         ):
@@ -991,16 +1070,17 @@ def back_from_retired_rule(
         new_words.extend(keys)
         unit_of.extend([number] * len(keys))
     runs: list[range] = []
-    deleted = 0
+    gone: set[int] = set()
     matcher = SequenceMatcher(None, old_words, new_words, autojunk=False)
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
         if tag == "equal":
             continue
         if i2 - i1 > max_run_words:
             return False
-        deleted += i2 - i1
+        gone.update(range(i1, i2))
         if j2 > j1:
             runs.append(range(j1, j2))
+    deleted = len(gone)
     if not runs:
         return False  # nothing came back: the rules for deletions decide
     added = {j for run in runs for j in run}
@@ -1021,6 +1101,21 @@ def back_from_retired_rule(
         if not (whole_lines and has_lines and written and all(unit_of[j] in whole for j in run)):
             return False
         by_whole_line = True
-    if by_whole_line and deleted:
+    if by_whole_line and deleted and not _only_lone_names(old or "", gone):
         return False
     return deleted <= max_share * len(old_words)
+
+
+def _only_lone_names(text: str, gone: set[int]) -> bool:
+    """Whether the words of `text` at the indexes in `gone` are whole lines, each a lone name
+    (`_is_lone_name`): what today's filter now cuts beside a job title or a contact, never a
+    seller's fact, so it may go while whole lines come back."""
+    unit_of: list[int] = []
+    units = _unit_texts(text)
+    for number, unit in enumerate(units):
+        unit_of.extend([number] * len(_word_keys(unit)))
+    touched = {unit_of[i] for i in gone}
+    return all(
+        _is_lone_name(units[u]) and all(i in gone for i, n in enumerate(unit_of) if n == u)
+        for u in touched
+    )

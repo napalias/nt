@@ -393,6 +393,22 @@ class TestFactsComeBack:
         rescan(clean_lines([HEAD, NEIGHBOUR_PLOTS, TAIL]))
         assert rows(listing) == []
 
+    def test_a_name_the_filter_now_cuts_may_go_while_a_line_comes_back(self, settings):
+        """One broker's ads (third pass): the old rule kept her name under a contact line and
+        cut her pitch line whole; today's reading cuts the name and brings the pitch's last
+        sentence back. A deleted line that is not a lone name is still the seller's."""
+        self.window_ends(settings, 0)
+        listing = held(f"{HEAD}\nVARDENĖ PAVARDENĖ\n{TAIL}")
+        page = [HEAD, "Skambinkite ar rašykite! Susitarsime dėl apžiūros.", "Mob. +370 600 00000"]
+        rescan(clean_lines([*page, "VARDENĖ PAVARDENĖ", TAIL]))
+        assert rows(listing) == []
+
+    def test_a_deleted_fact_line_beside_a_returning_line_is_logged(self, settings):
+        self.window_ends(settings, 0)
+        listing = held(f"{HEAD}\nŠildymas dujinis\n{TAIL}")
+        rescan(clean_lines([HEAD, "Skambinkite ar rašykite! Susitarsime dėl apžiūros.", TAIL]))
+        assert [field for field, _, _ in rows(listing)] == ["description"]
+
     @pytest.mark.parametrize(
         "line",
         [

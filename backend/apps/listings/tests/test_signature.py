@@ -378,8 +378,13 @@ class TestCallMeSentencesStillGo:
         assert "Daugiau pasiūlymų rasite svetainėje." in kept
         rest = "Daugiau pasiūlymų rasite mūsų svetainėje ir socialiniuose tinkluose."
         assert clean_lines([f"Vardenė Pavardenė, NT brokerė {rest}"]) == rest
-        # a short line is a job title line, and goes whole as it always did
-        assert clean_lines(["Vardenė Pavardenė, NT brokerė Daugiau pasiūlymų."]) == ""
+        # a short line too: the name and title go, the rest is not a job title (third pass;
+        # the first pass cut the whole line)
+        assert clean_lines(["Vardenė Pavardenė, NT brokerė Daugiau pasiūlymų."]) == (
+            "Daugiau pasiūlymų."
+        )
+        # a title line with nothing else on it still goes whole
+        assert clean_lines(["Vardenė Pavardenė, NT brokerė"]) == ""
 
     def test_a_signature_glued_into_one_sentence(self):
         text = 'Namas su sodu. NT brokeriai UAB "Pavyzdys" el. p.: [email protected] Vardenė'
@@ -547,6 +552,117 @@ def test_a_call_me_after_an_information_lead_in_goes():
     """What the scrub left of "Papildomos informacijos kreiptis šiais numeriais: <numbers>"."""
     text = "Namas su sodu.\nPapildomos informacijos kreiptis šiais numeriais:;;"
     assert strip_signature(text) == "Namas su sodu."
+
+
+# --- Third pass: what the owner's stored texts still held (28 Nov) ---------------------------
+
+
+def both_cut_to(lines: list[str], expected: str) -> None:
+    """The page's lines and the same lines as stored (scrubbed) both give `expected`."""
+    assert clean_lines(lines) == expected, lines
+    assert strip_signature(scrub_text("\n".join(lines))) == expected, lines
+
+
+class TestPhoneLabelsASellerWrites:
+    """Items 1 and 2: "Telefonu : 8+370…" at the head of a line is a contact label."""
+
+    def test_label_forms(self):
+        for line in (
+            "Telefonu : 8+37060000000",
+            "Telefonu : 8 (600) 0-000 x",  # a spelling the scrub does not know (7 digits)
+            "Telefonai: 8 600 00000, 8 600 00001",
+            "Tel. nr. 8 600 00000",
+        ):
+            both_cut_to(["Namas su sodu.", line], "Namas su sodu.")
+
+    def test_the_lone_e_mail_label_of_one_agency(self):
+        both_cut_to(["Namas su sodu.", "e.l.;", "[email protected]"], "Namas su sodu.")
+
+    def test_a_line_about_the_phone_line_is_not_a_label(self):
+        line = "Telefono ryšys geras visame sklype."
+        both_cut_to(["Namas su sodu.", line], f"Namas su sodu.\n{line}")
+
+
+class TestAManagerIsAJobTitle:
+    """Item 3: "vadovas / vadovė" is a job title; "vadovaujantis" is not."""
+
+    def test_the_title_and_the_name_on_it_go(self):
+        both_cut_to(
+            ["Namas su sodu.", "e.l.;", "Pardavimų vadovė Vardenė Pavardenė"], "Namas su sodu."
+        )
+
+    def test_in_a_text_joined_with_spaces(self):
+        text = "Namas su sodu. Šildymas dujinis. e.l.; Pardavimų vadovė Vardenė Pavardenė"
+        kept = strip_signature(text)
+        assert "Vardenė" not in kept and "Pavardenė" not in kept
+        assert kept.startswith("Namas su sodu. Šildymas dujinis.")
+
+    def test_following_a_plan_is_a_fact(self):
+        line = "Vadovaujantis detaliuoju planu, sklype galima statyti namą."
+        both_cut_to(["Namas su sodu.", line], f"Namas su sodu.\n{line}")
+
+
+class TestALoneNameBesideATitleOrContact:
+    """Item 4: a name line of two or three words, Title Case or capitals, directly above or
+    below a line cut as a job title or a contact."""
+
+    FACTS = "Namas su sodu."
+    REST = "Šildymas dujinis."
+
+    def test_below_a_title_in_capitals(self):
+        both_cut_to(
+            [self.FACTS, "NT brokerė", "VARDENĖ PAVARDENĖ", self.REST], f"{self.FACTS}\n{self.REST}"
+        )
+
+    def test_below_a_title_in_title_case(self):
+        both_cut_to(
+            [self.FACTS, "NT brokeris", "Vardenis Pavardenis", self.REST],
+            f"{self.FACTS}\n{self.REST}",
+        )
+
+    def test_below_and_above_a_contact_line(self):
+        assert clean_lines([self.FACTS, "Tel. +370 600 00000", "Vardenė Pavardenė", self.REST]) == (
+            f"{self.FACTS}\n{self.REST}"
+        )
+        assert clean_lines([self.FACTS, "VARDENĖ PAVARDENĖ", "Mob. +370 600 00000"]) == self.FACTS
+
+    def test_a_heading_beside_nothing_cut_stays(self):
+        """ "PRIE JŪROS" is no heading word: only where it stands keeps it."""
+        lines = [self.FACTS, "PRIE JŪROS", self.REST]
+        both_cut_to(lines, "\n".join(lines))
+
+    def test_a_heading_beside_a_contact_line_stays(self):
+        """Common heading words are never a name, also directly under a contact line."""
+        assert clean_lines(["Tel. +370 600 00000", "BENDRA INFORMACIJA", "Plotas 120 kv. m."]) == (
+            "BENDRA INFORMACIJA\nPlotas 120 kv. m."
+        )
+
+    def test_a_heading_with_a_colon_or_a_short_word_beside_a_contact_stays(self):
+        """Found by the replay: "NT PIRKIMAS:" under a contact line was taken for a name."""
+        for heading in ("NT PIRKIMAS:", "NT PIRKIMAS", "PIRKĖJAMS:"):
+            assert clean_lines(["Tel. +370 600 00000", heading, self.REST]) == (
+                f"{heading}\n{self.REST}"
+            ), heading
+
+    def test_a_name_and_a_number_on_one_line_is_a_contact_line(self):
+        """Found by the replay: a stored line of a name and a 06-spelled mobile, no cue. The
+        stored text still holds the number (the old scrub missed it); once the scrub took it,
+        a bare name is left that nothing marks, as with every scrubbed contact."""
+        lines = [self.FACTS, "Vardenė Pavardenė 060000001", self.REST]
+        expected = f"{self.FACTS}\n{self.REST}"
+        assert clean_lines(lines) == expected
+        assert strip_signature("\n".join(lines)) == expected
+        # a fact with a number beside it is no such line
+        lines = [self.FACTS, "Plotas 120 kv. m", self.REST]
+        both_cut_to(lines, "\n".join(lines))
+
+    def test_only_directly_beside(self):
+        lines = ["NT brokerė", self.REST, "VARDENĖ PAVARDENĖ"]
+        assert clean_lines(lines) == f"{self.REST}\nVARDENĖ PAVARDENĖ"
+
+    def test_four_words_are_not_a_name(self):
+        lines = ["NT brokerė", "Jauki Sodyba Prie Jūros", self.REST]
+        assert clean_lines(lines) == f"Jauki Sodyba Prie Jūros\n{self.REST}"
 
 
 # One long line must not stall the filter (the precedent and its bound: test_scrub.py). The
