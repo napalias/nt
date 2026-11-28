@@ -95,6 +95,14 @@ class CapitalSpider(ListingSpider):
     name = "capital"
     allowed_domains = ["capital.lt"]
 
+    # The result count (is_last_page below) ends a walk on the page that reaches it. On the
+    # live site on 28 Nov it did not: the plots walk saw 15 cards, the count never confirmed
+    # them, page 2 brought nothing new and the walk ended "failed", so every capital scan
+    # would have been "not complete" and its removed ads never detected (the day before, by
+    # the old rule, the same walk was complete). Until a saved page of that live list shows
+    # why the count did not match, the end is also inferred, as before (base.ListingSpider).
+    infers_last_page = True
+
     custom_settings = {
         "DOWNLOAD_DELAY": 3,
         "CONCURRENT_REQUESTS_PER_DOMAIN": 1,

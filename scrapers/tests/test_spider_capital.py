@@ -131,13 +131,16 @@ class IndexTest(unittest.TestCase):
         self.assertEqual([r.url for r in pages], [INDEX_URL + "?page=2"])
         self.assertEqual(walk_ends(self.spider), {})
 
-    def test_an_empty_second_page_before_the_count_is_not_complete(self) -> None:
-        # F7: 30 results, a ?page=2 that comes back empty: the paging scheme is unknown past
-        # one page, so the walk is cut short, not complete.
+    def test_an_empty_second_page_before_the_count_ends_the_walk_by_inference(self) -> None:
+        # The count is not reached and ?page=2 comes back with nothing new. On the live site
+        # (28 Nov, plots: 15 cards walked, the count never confirmed them) exactly this made
+        # every capital scan "not complete", so its removed ads would never be detected. Until
+        # a saved page shows why the count did not match, the end is inferred, as it was
+        # before the count rule (CapitalSpider.infers_last_page).
         self.parse(self.markup.replace("rezultatai (12)", "rezultatai (30)"))
         page_two = "<html><body><h1>Parduodami namai</h1>rezultatai (30)</body></html>"
         self.assertEqual(self.parse(page_two, page=2), [])
-        self.assertEqual(walk_ends(self.spider), {"failed": 1})
+        self.assertEqual(walk_ends(self.spider), {"ended": 1})
 
     def test_a_page_without_the_count_is_not_complete(self) -> None:
         markup = self.markup.replace('<div class="results-count">rezultatai (12)</div>', "")
@@ -156,7 +159,7 @@ class IndexTest(unittest.TestCase):
         markup = self.markup.replace("rezultatai (12)", "rezultatai (30)")
         self.parse(markup)
         self.assertEqual(self.parse(markup, page=2), [])
-        self.assertEqual(walk_ends(self.spider), {"failed": 1})
+        self.assertEqual(walk_ends(self.spider), {"ended": 1})  # inferred, see above
 
     def test_max_pages_stops_the_walk(self) -> None:
         spider = make_spider(max_pages="1")

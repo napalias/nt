@@ -343,7 +343,7 @@ class InferredEndTest(unittest.TestCase):
             self.sp._index_failed(_failure(TimeoutError("slow"), request))
         self.assertIs(_complete(self.sp), False)
 
-    def test_only_alio_and_skelbiu_infer_their_end(self) -> None:
+    def test_only_alio_capital_and_skelbiu_infer_their_end(self) -> None:
         # The other seven state their last page; F7's rule holds for them unchanged.
         from realestate_spiders.spiders.listings import (
             alginosnt,
@@ -375,7 +375,10 @@ class InferredEndTest(unittest.TestCase):
         }
         self.assertEqual(len(spiders), 9)
         inferring = {name for name, cls in spiders.items() if cls.infers_last_page}
-        self.assertEqual(inferring, {"alio", "skelbiu"})
+        # alio and skelbiu: no saved page states their last page. capital: its result count
+        # did not confirm the end on the live site on 28 Nov (see the spider), so its end is
+        # inferred as well, on top of the count.
+        self.assertEqual(inferring, {"alio", "capital", "skelbiu"})
         self.assertFalse(ListingSpider.infers_last_page)
 
 
