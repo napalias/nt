@@ -76,6 +76,25 @@ class TestGetClient:
         with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
             llm.get_client()
 
+    def test_client_has_the_time_limit_and_retry_limit_from_settings(self, settings):
+        # Building the client sends nothing: no request leaves the test.
+        settings.ANTHROPIC_API_KEY = "test-key-not-real"
+        settings.CLAUDE_TIMEOUT_S = 42.0
+        settings.CLAUDE_MAX_RETRIES = 1
+
+        client = llm.get_client()
+
+        assert client.timeout == 42.0
+        assert client.max_retries == 1
+
+    def test_the_defaults_are_tighter_than_the_sdk_defaults(self):
+        # anthropic 2.14: 600 s read timeout and 2 retries, so one hung call could hold a
+        # worker for about 30 minutes.
+        from django.conf import settings as django_settings
+
+        assert 0 < django_settings.CLAUDE_TIMEOUT_S <= 180
+        assert 0 <= django_settings.CLAUDE_MAX_RETRIES <= 2
+
 
 class TestCallStructured:
     def test_request_uses_structured_outputs_and_no_forced_tool_choice(self):

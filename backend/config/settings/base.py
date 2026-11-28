@@ -411,6 +411,12 @@ ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY", default="")
 CLAUDE_EVAL_MODEL = env("CLAUDE_EVAL_MODEL", default="claude-sonnet-5-5")
 # Cleanup, preference extraction and the dedup fallback.
 CLAUDE_FAST_MODEL = env("CLAUDE_FAST_MODEL", default="claude-haiku-5-5")
+# Time limit of one Claude call, in seconds, and how often the SDK retries a failed one
+# (apps/classifier/llm.get_client). The anthropic 2.14 defaults are a 600 s read timeout and
+# 2 retries, so one hung call could hold a worker for about 30 minutes. The longest calls ask
+# for 4096 tokens, which take well under a minute.
+CLAUDE_TIMEOUT_S = env.float("CLAUDE_TIMEOUT_S", default=120.0)
+CLAUDE_MAX_RETRIES = env.int("CLAUDE_MAX_RETRIES", default=2)
 
 # --- Jev (TypeSafe System One) judgment layer: apps/classifier/judge.py ---
 # off: today's path, Jev is never called. shadow: the current decider decides, Jev is asked
@@ -435,6 +441,10 @@ DEDUP_GREY_BAND_LOW = env.float("DEDUP_GREY_BAND_LOW", default=0.2)
 DEDUP_GREY_BAND_HIGH = env.float("DEDUP_GREY_BAND_HIGH", default=0.8)
 # Most pairs one dedup run sends to a judge. Pairs already judged do not count.
 DEDUP_MAX_PAIRS_PER_RUN = env.int("DEDUP_MAX_PAIRS_PER_RUN", default=200)
+# A grey-band pair whose question failed this many runs in a row (timeout, API error, an
+# answer that does not validate) is not asked again while its content holds: it stays
+# "unsure" for the owner. New content (the seller edits an ad) is a new question.
+DEDUP_AI_MAX_FAILURES = env.int("DEDUP_AI_MAX_FAILURES", default=3)
 # Per-question overrides keyed by question name, e.g. {"same_property": {"yes": 0.95}}.
 # Missing keys inherit JEV_DEFAULT_THRESHOLD.
 JEV_THRESHOLDS: dict[str, dict[str, float]] = {
