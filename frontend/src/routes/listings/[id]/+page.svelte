@@ -73,24 +73,33 @@
 		if (n > 1) photoIndex = (photoIndex + step + n) % n;
 	}
 
+	/** The newest load: the answer for an ad he has already left is dropped. */
+	let loadSeq = 0;
+
 	async function load() {
+		const mine = ++loadSeq;
 		loading = true;
 		error = null;
 		try {
 			const [detail, places] = await Promise.all([getListing(id), getDislikedLocations(true)]);
+			if (mine !== loadSeq) return;
 			item = detail;
 			locations = places;
 			photoIndex = 0;
 			// Opening an ad's page counts as seeing it.
 			if (!detail.seen_at) {
 				markSeen([detail.id])
-					.then(() => item && (item = { ...item, seen_at: new Date().toISOString() }))
+					.then(() => {
+						if (mine === loadSeq && item?.id === detail.id) {
+							item = { ...item, seen_at: new Date().toISOString() };
+						}
+					})
 					.catch((e) => console.warn('markSeen failed', e));
 			}
 		} catch (e) {
-			error = e;
+			if (mine === loadSeq) error = e;
 		} finally {
-			loading = false;
+			if (mine === loadSeq) loading = false;
 		}
 	}
 
@@ -101,6 +110,12 @@
 
 	const apply = (patch: Partial<FeedListingDetail>) => {
 		if (item) item = { ...item, ...patch };
+	};
+
+	/** The same, but only while the page still shows the ad the action was started on: a rollback
+	 *  or an answer that comes after another ad opened is not painted on that one. */
+	const applyFor = (forId: number) => (patch: Partial<FeedListingDetail>) => {
+		if (item?.id === forId) apply(patch);
 	};
 
 	/** The stage, dates and hidden flag were saved on the property: show them without reloading. */
@@ -407,7 +422,7 @@
 							listingId={item.id}
 							stage={item.stage}
 							stageLabel={item.stage_label}
-							onsaved={applyMark}
+							onsaved={applyMarkFor(item.id)}
 						/>
 						<ViewingFields
 							listingId={item.id}
@@ -443,7 +458,7 @@
 							variant={item.is_favourite ? 'secondary' : 'quiet'}
 							icon="star"
 							aria-pressed={item.is_favourite}
-							onclick={() => item && toggleFavourite(item, apply)}
+							onclick={() => item && toggleFavourite(item, applyFor(item.id))}
 						>
 							{item.is_favourite ? 'Mėgstamas' : 'Pamėgti'}
 						</Button>
@@ -512,7 +527,7 @@
 	title={item?.title ?? ''}
 	note={item?.note ?? ''}
 	onsave={async (note) => {
-		if (item) await saveNote(item, note, apply);
+		if (item) await saveNote(item, note, applyFor(item.id));
 	}}
 />
 
