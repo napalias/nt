@@ -75,8 +75,11 @@ WEB_ADDRESS = re.compile(
 # What the scrub leaves of a contact line (stored texts only). The number came after its cue,
 # so the line now ends in the cue ("Daugiau informacijos telefonu", "arba el. paštu:"), or
 # only the separators between two numbers are left ("/" of "Tel.: +370 ... / +370 ...").
+# The cue may be followed by the word that introduced the number ("telefonu Nr.", "tel. nr.:",
+# "mob. numeriu").
 SCRUBBED_CONTACT_END = re.compile(
-    r"(?:\btel|telefon\w*|\bmob|\bel\.?\s*p(?:aštu|aštas|\.)?|e-?mail\w*)[\s.:;,/–-]*$",
+    r"(?:\btel|telefon\w*|\bmob|\bel\.?\s*p(?:aštu|aštas|\.)?|e-?mail\w*)"
+    r"(?:[\s.:;,/–-]*(?:nr|numeri\w*)\b)?[\s.:;,/–-]*$",
     re.IGNORECASE,
 )
 SCRUBBED_CONTACT_REST = re.compile(r"[\s/,;:|+–-]+")
@@ -310,17 +313,59 @@ def strip_signature(text: str) -> str:
     return _without(text, pieces) if pieces else (text or "")
 
 
+def _has_word(key: str) -> bool:
+    return any(char.isalnum() for char in key)
+
+
+def _words_and_gaps(
+    tokens: Sequence[_Token], gone: frozenset[_Token] = frozenset()
+) -> tuple[list[str], list[str], set[int]]:
+    """The words of a text, the punctuation between them (gap 0 before the first word, gap
+    i + 1 after word i), and the gaps where a token in `gone` was taken out."""
+    words: list[str] = []
+    gaps: list[str] = [""]
+    cut_at: set[int] = set()
+    for token in tokens:
+        if token in gone:
+            cut_at.add(len(words))
+        elif _has_word(token.key):
+            words.append(token.key)
+            gaps.append("")
+        else:
+            gaps[-1] += token.key
+    return words, gaps, cut_at
+
+
+def _differs_only_by_leftovers(stored: str, gone: Sequence[_Piece], incoming: str) -> bool:
+    """Whether the stored text without `gone` and `incoming` have the same words, and differ in
+    punctuation only where a piece was cut out or after the last word: what a cut leaves
+    behind (",." where a web address went, a full stop the spider no longer ends on). A
+    punctuation change anywhere else stays a change."""
+    taken = frozenset(token for piece in gone for token in piece.tokens)
+    words, gaps, cut_at = _words_and_gaps(_tokens(stored), taken)
+    new_words, new_gaps, _ = _words_and_gaps(_tokens(incoming))
+    if words != new_words:
+        return False
+    last = len(words)
+    return all(
+        old == new or index in cut_at or index == last
+        for index, (old, new) in enumerate(zip(gaps, new_gaps, strict=True))
+    )
+
+
 def without_cut_signature(stored: str, incoming: str) -> str:
     """`stored` without the pieces the filter cuts from it that `incoming` no longer has.
 
-    A stored text with nothing the filter cuts comes back unchanged, so a text stored after
-    the filter (every later sighting) compares exactly as before. When the result and
-    `incoming` agree, the two texts differ only by the filter: the parser changed, the seller
-    did not. When they do not agree, the result is what to show as the old text, with the
-    signature already out of it."""
-    pieces = _cut_pieces(stored or "")
-    if not pieces:
-        return stored or ""
-    haystack = _joined(t.key for t in _tokens(incoming or ""))
+    When the result and `incoming` agree, the two texts differ only by the filter: the parser
+    changed, the seller did not. That includes the punctuation a cut leaves behind, at the
+    place of the cut or at the end of the text (`_differs_only_by_leftovers`): then `incoming`
+    itself is returned. Otherwise the result is what to show as the old text, with the
+    signature already out of it; a stored text with nothing the filter cuts and more than a
+    final punctuation mark of difference comes back unchanged."""
+    stored, incoming = stored or "", incoming or ""
+    pieces = _cut_pieces(stored)
+    haystack = _joined(t.key for t in _tokens(incoming))
     gone = [piece for piece in pieces if piece.needle() not in haystack]
+    if stored != incoming and _differs_only_by_leftovers(stored, gone, incoming):
+        return incoming
     return _without(stored, gone) if gone else stored

@@ -113,3 +113,26 @@ class TestWhoIsSelling:
     def test_a_text_joined_with_spaces_keeps_the_sentence_too(self):
         text = "Namas su sodu. Namą parduoda pats savininkas. Sertifikuota brokerė nr. 0000000"
         assert strip_signature(text) == "Namas su sodu. Namą parduoda pats savininkas."
+
+
+class TestScrubbedContactWithNumberWord:
+    def test_a_cue_followed_by_nr_or_numeriu_is_a_scrubbed_contact_line(self):
+        for line in (
+            "Daugiau informacijos telefonu Nr.",
+            "Teirautis tel. nr.:",
+            "Rašykite mob. numeriu",
+        ):
+            assert strip_signature(f"Namas.\n{line}") == "Namas."
+
+    def test_a_number_word_without_a_cue_stays(self):
+        text = "Namas.\nButo Nr."
+        assert strip_signature(text) is text
+
+
+class TestLeftoverPunctuation:
+    def test_only_at_a_cut_or_the_end(self):
+        stored = "Namas su sklypu. Šildymas dujinis!, nt-pliusas.lt. Garažas."
+        incoming = "Namas su sklypu. Šildymas dujinis! Garažas"
+        assert without_cut_signature(stored, incoming) == incoming
+        elsewhere = "Namas su sklypu! Šildymas dujinis! Garažas."
+        assert without_cut_signature(stored, elsewhere) != elsewhere

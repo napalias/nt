@@ -181,3 +181,47 @@ def test_a_line_saying_who_sells_stays_when_the_signature_beside_it_goes():
     listing.refresh_from_db()
     assert listing.description_raw == f"{FACTS}\nNamą parduoda pats savininkas"
     assert listing.description_clean == CLEAN
+
+
+class TestScrubbingLeftovers:
+    """Shapes from the first real scans after the merge (names as placeholders): what is left
+    where a piece was cut, or at the end of the text, is not a seller's change."""
+
+    def test_punctuation_left_where_a_piece_was_cut(self):
+        listing = held("Namas su sklypu ir pastatais!, nt-pliusas.lt. Šildymas dujinis.")
+        rescan("Namas su sklypu ir pastatais! Šildymas dujinis.")
+        assert rows(listing) == []
+        listing.refresh_from_db()
+        assert listing.description_clean == CLEAN
+
+    def test_a_full_stop_at_the_very_end(self):
+        stored = "Kaina 50 000 Eur, e.l.; Pardavimų vadovė Vardenė Pavardenė."
+        listing = held(stored)
+        rescan(stored[:-1])
+        assert rows(listing) == []
+        listing.refresh_from_db()
+        assert listing.description_clean == CLEAN
+
+    def test_a_contact_cue_and_nr_left_by_the_scrub(self):
+        stored = (
+            "Namas be remonto.\nNEDOMINA.\nPARDUODA SAVININKAS.\nDaugiau informacijos telefonu Nr."
+        )
+        listing = held(stored)
+        rescan("Namas be remonto.\nNEDOMINA.\nPARDUODA SAVININKAS.")
+        assert rows(listing) == []
+        listing.refresh_from_db()
+        assert listing.description_clean == CLEAN
+
+    def test_a_real_edit_next_to_a_leftover_is_still_logged(self):
+        listing = held("Namas renovuotas 2010 m., 120 kv. m.!, nt-pliusas.lt. Šildymas dujinis.")
+        rescan("Namas renovuotas 2021 m., 95,11 kv. m.! Šildymas dujinis.")
+        ((field, old, new),) = rows(listing)
+        assert field == "description" and "2010" in old and "2021" in new
+        assert "pliusas" not in old
+        listing.refresh_from_db()
+        assert listing.description_clean == ""
+
+    def test_a_punctuation_change_away_from_a_cut_is_still_logged(self):
+        listing = held("Namas su sklypu. Šildymas dujinis. nt-pliusas.lt")
+        rescan("Namas su sklypu! Šildymas dujinis.")
+        assert [field for field, _, _ in rows(listing)] == ["description"]
