@@ -399,7 +399,7 @@
 			<p class="mr-auto text-sm text-status-error" role="status">Pataisykite pažymėtus laukus.</p>
 		{/if}
 		<div class="ml-auto flex items-center gap-3">
-			<Button variant="quiet" onclick={oncancel} disabled={saving}>Atšaukti</Button>
+			<Button variant="quiet" onclick={() => guard.bypass(oncancel)} disabled={saving}>Atšaukti</Button>
 			<Button variant="primary" type="submit" loading={saving}>
 				{initial ? 'Išsaugoti pakeitimus' : 'Išsaugoti filtrą'}
 			</Button>

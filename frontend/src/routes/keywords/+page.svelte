@@ -37,11 +37,16 @@
 
 	// Leaving the page, opening another form or closing this one with changes in it asks first.
 	const guard = new UnsavedGuard(() => formFor !== null && formDirty);
-	function openForm(target: 'new' | number | null) {
+	function openForm(target: 'new' | number) {
 		guard.ask(() => {
 			formDirty = false;
 			formFor = target;
 		});
+	}
+	// The form's own "Atšaukti" is the owner saying discard: no second question.
+	function closeForm() {
+		formDirty = false;
+		formFor = null;
 	}
 
 	// Heaviest weight first, then by name, so the order stays steady after an edit.
@@ -163,7 +168,7 @@
 <div class="page-container flex flex-col gap-8 pb-12">
 	{#if formFor === 'new'}
 		<Card class="max-w-2xl">
-			<RuleForm onsaved={saved} oncancel={() => openForm(null)} bind:dirty={formDirty} />
+			<RuleForm onsaved={saved} oncancel={closeForm} bind:dirty={formDirty} />
 		</Card>
 	{/if}
 
@@ -189,7 +194,7 @@
 							{#if formFor === rule.id}
 								<li class="p-4 sm:p-5">
 									{#key rule.id}
-										<RuleForm initial={rule} onsaved={saved} oncancel={() => openForm(null)} bind:dirty={formDirty} />
+										<RuleForm initial={rule} onsaved={saved} oncancel={closeForm} bind:dirty={formDirty} />
 									{/key}
 								</li>
 							{:else}
@@ -219,7 +224,7 @@
 							{#if formFor === rule.id}
 								<li class="p-4 sm:p-5">
 									{#key rule.id}
-										<RuleForm initial={rule} onsaved={saved} oncancel={() => openForm(null)} bind:dirty={formDirty} />
+										<RuleForm initial={rule} onsaved={saved} oncancel={closeForm} bind:dirty={formDirty} />
 									{/key}
 								</li>
 							{:else}
