@@ -1,0 +1,83 @@
+"""apps/listings/signature.py on stored texts: what `strip_signature` cuts, and when
+`without_cut_signature` calls a difference the parser's. Pure Python, no database."""
+
+from apps.listings.signature import clean_lines, strip_signature, without_cut_signature
+
+FACTS = "Parduodamas namas su 12 a sklypu.\nŠildymas dujinis."
+# A signature as the old spiders stored it: the phone numbers are gone (the scrub took them),
+# their cue and the agent's name and title are left.
+SIGNED = (
+    f"{FACTS}\n"
+    "Agentas Pavardenis\n"
+    "Nekilnojamojo turto ekspertė\n"
+    "Daugiau informacijos telefonu\n"
+    "Dėl apžiūros kreipkitės.\n"
+    "Daugiau nuotraukų rasite www.nt-pliusas.lt\n"
+    "/"
+)
+# realu and aruodas join their lines with spaces: no line breaks are left.
+SIGNED_ONE_LINE = (
+    "Parduodamas namas su 12 a sklypu. Šildymas dujinis. ________ Sodas prižiūrėtas. "
+    "Sertifikuota brokerė nr. 0000000 Dėl apžiūros skambinkite www.nt-pliusas.lt"
+)
+
+
+class TestStripSignature:
+    def test_cuts_the_signature_and_keeps_the_facts(self):
+        assert strip_signature(SIGNED) == f"{FACTS}\nDaugiau nuotraukų rasite"
+
+    def test_a_text_joined_with_spaces_is_judged_by_its_sentences(self):
+        assert strip_signature(SIGNED_ONE_LINE) == (
+            "Parduodamas namas su 12 a sklypu. Šildymas dujinis. Sodas prižiūrėtas."
+        )
+
+    def test_a_call_me_word_never_takes_a_whole_one_line_text(self):
+        text = "Namas su sodu ir garažu. Skambinkite vakarais."
+        assert strip_signature(text) == "Namas su sodu ir garažu."
+
+    def test_a_text_with_nothing_to_cut_comes_back_byte_for_byte(self):
+        text = "Namas  su sodu. \n\n\t• Garažas\nPatogus susisiekimas su miestu"
+        assert strip_signature(text) is text
+
+    def test_untouched_lines_keep_their_formatting(self):
+        text = "Namas  su sodu. \nSkambinkite.\n\t• Garažas"
+        assert strip_signature(text) == "Namas  su sodu. \n\t• Garažas"
+
+    def test_it_is_idempotent(self):
+        for text in (SIGNED, SIGNED_ONE_LINE):
+            once = strip_signature(text)
+            assert strip_signature(once) == once
+
+    def test_it_cuts_at_least_what_the_spiders_filter_cuts(self):
+        """And the lines the scrub left of a contact line ("... telefonu", "/") as well."""
+        by_the_spiders = clean_lines(SIGNED.split("\n")).split("\n")
+        kept = strip_signature(SIGNED).split("\n")
+        assert set(kept) <= set(by_the_spiders)
+        assert set(by_the_spiders) - set(kept) == {"Daugiau informacijos telefonu", "/"}
+
+
+class TestWithoutCutSignature:
+    def test_the_signature_the_sighting_lost_is_taken_out(self):
+        assert (
+            without_cut_signature(SIGNED, FACTS).split()
+            == (f"{FACTS}\nDaugiau nuotraukų rasite").split()
+        )
+
+    def test_a_piece_the_sighting_still_has_stays(self):
+        incoming = f"{FACTS}\nDaugiau informacijos telefonu"
+        kept = without_cut_signature(SIGNED, incoming)
+        assert "Daugiau informacijos telefonu" in kept
+        assert "kreipkitės" not in kept
+
+    def test_a_stored_text_with_nothing_to_cut_comes_back_unchanged(self):
+        stored = f"{FACTS}\nSodas prižiūrėtas."
+        assert without_cut_signature(stored, FACTS) is stored
+
+    def test_the_web_address_inside_a_kept_line(self):
+        stored = "Visus skelbimus rasite puslapyje www.nt-pliusas.lt. Kviečiame apsilankyti!"
+        incoming = "Visus skelbimus rasite puslapyje Kviečiame apsilankyti!"
+        assert without_cut_signature(stored, incoming).split() == incoming.split()
+
+    def test_empty_texts(self):
+        assert without_cut_signature("", "Namas.") == ""
+        assert strip_signature("") == ""
