@@ -1,13 +1,11 @@
 # Update database with latest listings
 
-One-command refresh: scrape all sources for Kretinga area, then evaluate new listings.
+One-command refresh: scan the sites, check which ads are gone, evaluate the new ones.
 
 ## Steps
 
-1. **Scrape Domoplius** (houses only for Kretinga area):
-   ```bash
-   docker compose run --rm scrapers scrapy crawl domoplius -a max_pages=5 -a property_type=namai -a region=kretinga -s HTTPCACHE_ENABLED=false
-   ```
+1. **Scan**: `pnpm scrape` (domoplius skelbiu alio realu, 2 pages each; `pnpm scrape <source> <pages>`
+   for one source). See `/scrape` for what it does.
 
 2. **Check validity** — mark sold/removed listings as inactive:
    ```bash

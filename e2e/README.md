@@ -15,6 +15,7 @@ pytest.
 bash scripts/wt.sh up        # the private app: throwaway database, backend and frontend dev servers
 bash scripts/wt.sh e2e       # reseed the private database, then run every test (about 1.5 minutes)
 bash scripts/wt.sh down      # when you are done
+bash scripts/wt.sh clean     # when the worktree itself is finished: drops its databases and volume
 ```
 
 `e2e` exits non-zero when a test fails. More forms:

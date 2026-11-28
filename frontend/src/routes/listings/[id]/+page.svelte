@@ -413,7 +413,7 @@
 							listingId={item.id}
 							viewingAt={item.viewing_at}
 							remindAt={item.remind_at}
-							onsaved={applyMark}
+							onsaved={applyMarkFor(item.id)}
 						/>
 					</div>
 

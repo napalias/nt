@@ -1,19 +1,20 @@
 """The real SDK adapter against a mocked HTTP transport. No network, no key.
 
-Skipped where typesafe-sdk is not installed (an image built before it was added).
+typesafe-sdk is a declared dependency (pyproject.toml) and brings httpx2 with it, so a missing
+module is an error here, not a skip: a skipped module is a SdkJevClient nobody tests. An image
+built before the dependency was added: `WT_PIP="typesafe-sdk>=0.7.5,<0.8" bash scripts/wt.sh ...`.
 """
 
 from __future__ import annotations
 
 import json
 
+import httpx2
 import pytest
+import typesafe_sdk
 
-typesafe_sdk = pytest.importorskip("typesafe_sdk")
-httpx2 = pytest.importorskip("httpx2")
-
-from apps.classifier import judge  # noqa: E402
-from apps.classifier.judge import Question  # noqa: E402
+from apps.classifier import judge
+from apps.classifier.judge import Question
 
 HOUSE = Question.yes_no("is_house_ad", "Is this an ad selling a whole house?")
 WALLS = Question.choice("wall_kind", "What are the walls made of?", {"brick": None, "wood": None})

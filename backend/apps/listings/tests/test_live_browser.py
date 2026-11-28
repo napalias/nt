@@ -724,10 +724,6 @@ class TestChromium:
         )
         assert env == {"DISPLAY": ":99", "HOME": "/root", "PATH": "/bin"}
 
-    def test_profile_lock_uses_the_scrapers_lock(self, settings, tmp_path):
-        """Only where the scrapers package exists (the scrapers image); skipped elsewhere."""
-        pytest.importorskip("realestate_spiders.browser_session")
-        settings.BROWSER_PROFILES_DIR = str(tmp_path)
-        lock = live_browser.profile_lock("skelbiu", 30)
-        assert lock.holder == "session-view"
-        assert lock.directory == tmp_path / "skelbiu"
+    # live_browser.profile_lock needs the scrapers package, which the backend image does not
+    # have: it is tested in scrapers/tests/test_live_browser.py (SessionLockTest), which runs in
+    # the scrapers image. A test here could only ever skip.

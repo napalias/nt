@@ -13,10 +13,13 @@
 		Badge,
 		Button,
 		Card,
+		ConfirmDialog,
 		EmptyState,
 		ErrorNotice,
 		PageHeader,
 		Skeleton,
+		UnsavedGuard,
+		unsavedDialog,
 		cx,
 		formatNumber,
 		plural,
@@ -27,8 +30,24 @@
 	let loadError = $state<unknown>(undefined);
 	// 'new', a rule id being edited, or null when no form is open.
 	let formFor = $state<'new' | number | null>(null);
+	// True while the open rule form holds changes that are not saved (the form reports it).
+	let formDirty = $state(false);
 	let busy = $state<number[]>([]);
 	let rescoring = $state(false);
+
+	// Leaving the page, opening another form or closing this one with changes in it asks first.
+	const guard = new UnsavedGuard(() => formFor !== null && formDirty);
+	function openForm(target: 'new' | number) {
+		guard.ask(() => {
+			formDirty = false;
+			formFor = target;
+		});
+	}
+	// The form's own "Atšaukti" is the owner saying discard: no second question.
+	function closeForm() {
+		formDirty = false;
+		formFor = null;
+	}
 
 	// Heaviest weight first, then by name, so the order stays steady after an edit.
 	const sorted = (list: KeywordRule[]) =>
@@ -106,7 +125,7 @@
 	{#snippet actions()}
 		<Button variant="quiet" icon="refresh" loading={rescoring} onclick={rescore}>Perskaičiuoti</Button>
 		{#if formFor === null}
-			<Button variant="primary" icon="plus" onclick={() => (formFor = 'new')}>Nauja taisyklė</Button>
+			<Button variant="primary" icon="plus" onclick={() => openForm('new')}>Nauja taisyklė</Button>
 		{/if}
 	{/snippet}
 </PageHeader>
@@ -138,7 +157,7 @@
 			{#if off}
 				<Button loading={busy.includes(rule.id)} onclick={() => setActive(rule, true)}>Įjungti</Button>
 			{/if}
-			<Button variant="quiet" onclick={() => (formFor = rule.id)}>Redaguoti</Button>
+			<Button variant="quiet" onclick={() => openForm(rule.id)}>Redaguoti</Button>
 			{#if !off}
 				<Button variant="quiet" loading={busy.includes(rule.id)} onclick={() => setActive(rule, false)}>Išjungti</Button>
 			{/if}
@@ -149,7 +168,7 @@
 <div class="page-container flex flex-col gap-8 pb-12">
 	{#if formFor === 'new'}
 		<Card class="max-w-2xl">
-			<RuleForm onsaved={saved} oncancel={() => (formFor = null)} />
+			<RuleForm onsaved={saved} oncancel={closeForm} bind:dirty={formDirty} />
 		</Card>
 	{/if}
 
@@ -175,7 +194,7 @@
 							{#if formFor === rule.id}
 								<li class="p-4 sm:p-5">
 									{#key rule.id}
-										<RuleForm initial={rule} onsaved={saved} oncancel={() => (formFor = null)} />
+										<RuleForm initial={rule} onsaved={saved} oncancel={closeForm} bind:dirty={formDirty} />
 									{/key}
 								</li>
 							{:else}
@@ -205,7 +224,7 @@
 							{#if formFor === rule.id}
 								<li class="p-4 sm:p-5">
 									{#key rule.id}
-										<RuleForm initial={rule} onsaved={saved} oncancel={() => (formFor = null)} />
+										<RuleForm initial={rule} onsaved={saved} oncancel={closeForm} bind:dirty={formDirty} />
 									{/key}
 								</li>
 							{:else}
@@ -218,3 +237,5 @@
 		{/if}
 	{/if}
 </div>
+
+<ConfirmDialog bind:open={guard.open} {...unsavedDialog} onconfirm={guard.proceed} />

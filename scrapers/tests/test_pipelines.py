@@ -276,18 +276,20 @@ class NormalizePipelineTest(unittest.TestCase):
         self.assertEqual(item["total_floors"], 2)
         self.assertEqual(item["currency"], "EUR")
 
-    def test_bad_values_become_none_and_are_counted_but_the_ad_stays(self):
-        item, stats = normalized(price="sutartinė", area_sqm="0", rooms="daug", year_built=1066)
-        self.assertIsNone(item["price"])
-        self.assertIsNone(item["area_sqm"])
-        self.assertIsNone(item["rooms"])
-        self.assertIsNone(item["year_built"])
+    def test_bad_values_are_taken_out_and_counted_but_the_ad_stays(self):
+        item, stats = normalized(price="kaina keisis", area_sqm="0", rooms="daug", year_built=1066)
         for field in ("price", "area_sqm", "rooms", "year_built"):
+            self.assertNotIn(field, item)  # not read: the store keeps what it holds
             self.assertEqual(stats.get_value(f"nt/normalize/{field}_rejected"), 1, field)
+
+    def test_a_negotiable_price_is_no_price_not_a_rejection(self):
+        item, stats = normalized(price="sutartinė")
+        self.assertIsNone(item["price"])
+        self.assertEqual(stats.values, {})
 
     def test_missing_values_are_not_rejections(self):
         item, stats = normalized(price=None)
-        self.assertIsNone(item["price"])
+        self.assertNotIn("price", item)
         self.assertEqual(stats.values, {})
 
     def test_property_and_listing_types_become_choices(self):

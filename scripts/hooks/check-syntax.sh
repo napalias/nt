@@ -1,18 +1,36 @@
 #!/bin/bash
-# Post-edit hook: fast syntax check for Python files (no Docker needed)
-# Catches syntax errors immediately after Edit/Write, before test runs
+# PostToolUse hook (Edit|Write): fast syntax check of the Python file just written, no Docker.
+#
+# Claude Code gives a hook ONE JSON object on stdin, the file path under tool_input.file_path.
+# A hook the model must see writes to stderr and exits 2; exit 0 is silent. Anything this
+# script does not understand (no JSON, no path, not a .py file, a file that is gone, no
+# python3) is ignored with exit 0: a hook must never block an edit by being confused.
+# Tested by scripts/test_hooks.sh.
 
-FILE_PATH=$(python3 -c "import sys,json; print(json.load(sys.stdin).get('file_path',''))" <<< "$TOOL_INPUT" 2>/dev/null)
+command -v python3 >/dev/null 2>&1 || exit 0
 
-# Only check Python files that exist
-[[ "$FILE_PATH" != *.py || ! -f "$FILE_PATH" ]] && exit 0
+python3 -c '
+import ast, json, sys
 
-python3 -c "
-import ast, sys
 try:
-    with open(sys.argv[1]) as f:
-        ast.parse(f.read())
+    data = json.load(sys.stdin)
+    path = (data.get("tool_input") or {}).get("file_path") or ""
+except Exception:
+    sys.exit(0)
+if not isinstance(path, str) or not path.endswith(".py"):
+    sys.exit(0)
+try:
+    with open(path, encoding="utf-8") as f:
+        source = f.read()
+except OSError:
+    sys.exit(0)
+try:
+    ast.parse(source, filename=path)
 except SyntaxError as e:
-    print(f'Syntax error at line {e.lineno}: {e.msg}')
-    sys.exit(1)
-" "$FILE_PATH"
+    print(f"Syntax error in {path} at line {e.lineno}: {e.msg}", file=sys.stderr)
+    sys.exit(2)
+except ValueError as e:  # e.g. a null byte in the source
+    print(f"Cannot parse {path}: {e}", file=sys.stderr)
+    sys.exit(2)
+'
+exit $?
