@@ -128,6 +128,42 @@ class SavedPagesTest(unittest.TestCase):
         self.assertGreaterEqual(covered_pages, 22)
         self.assertEqual(only_contact, ["meguvosbustas_detail_house.html"])
 
+    def test_a_contact_sentence_at_the_end_of_a_line_is_no_change_and_the_line_stays(self):
+        """The same contacts appended to a line of the page as its last sentence (on real
+        pages a call-me carries its number): today's reading cuts that sentence only, so the
+        line keeps its own text, and against both old stored joins it is no change. The return
+        of whole lines (SIGNATURE_RETIRED_LINES_QUIET_UNTIL) is off: only the rollout rule."""
+        cases = 0
+        window = override_settings(
+            SIGNATURE_ROLLOUT_QUIET_UNTIL=date.today().isoformat(),
+            SIGNATURE_RETIRED_LINES_QUIET_UNTIL="",
+        )
+        window.enable()
+        self.addCleanup(window.disable)
+        for module_name, fixture in pages():
+            for lines in read_lines(module_name, fixture):
+                filled = [i for i, line in enumerate(lines) if line.strip()]
+                if not clean_lines(lines).strip() or not filled:
+                    continue
+                for at in sorted({filled[0], filled[len(filled) // 2], filled[-1]}):
+                    line = lines[at].rstrip()
+                    own = clean_lines([line])
+                    joint = " " if line.endswith((".", "!", "?")) else ". "
+                    for contact in CONTACTS:
+                        page = [*lines[:at], f"{line}{joint}{contact}.", *lines[at + 1 :]]
+                        read = clean_lines(page)
+                        after = scrub_text(read).strip()
+                        for joiner in ("\n", " "):
+                            before = scrub_text(joiner.join(page)).strip()
+                            cases += 1
+                            with self.subTest(fixture.name, contact=contact, at=at, j=joiner):
+                                self.assertEqual(logged(before, after), [])
+                                if own.strip():
+                                    # a changed line has its runs of blanks closed
+                                    self.assertIn(" ".join(own.split()), " ".join(read.split()))
+        print(f"\nappended to a line: {cases} cases")
+        self.assertGreater(cases, 300)
+
     def test_the_longest_contact_line_on_the_saved_pages(self) -> None:
         """What SIGNATURE_ROLLOUT_MAX_CUT_WORDS is measured from: the longest line today's
         filter cuts whole, in words, over every saved page."""

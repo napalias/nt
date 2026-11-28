@@ -39,6 +39,13 @@ _PHONE_PATTERNS = (
     rf"(?<![\d+])370(?:{_SEP}\d){{8}}(?!\d)",
     # national format: 8 then 8 more digits (8 6xx xxxxx, 8 5 xxx xxxx, 861234567)
     rf"(?<![\d.,+])8(?:{_SEP}\d){{8}}(?!\d)",
+    # a national 8 or 0 typed before the international prefix ("8+37060000000",
+    # "0+37060000000": stored ads): only with the plus and a full 8-digit tail, so
+    # "8 370 000 Eur" or "8+370 m2" stay
+    rf"(?<![\d.,+])[08]\s*\+\s*370(?:{_SEP}\d){{8}}(?!\d)",
+    # a mobile typed with 0 for the national 8 ("060000000"-shaped, stored ads): 06 then
+    # exactly 7 more digits, 9 in all, so cadastre numbers and prices stay
+    rf"(?<![\d.,+])06(?:{_SEP}\d){{7}}(?!\d)",
 )
 # An optional "tel.:" style label is removed with the number it introduced. The tail is
 # ``\s*(?::\s*)?`` and not ``\s*:?\s*``: two blank runs around an optional colon can split one

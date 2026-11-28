@@ -35,6 +35,11 @@ class TestScrubText:
             "Skambinkite (8 5) 200 0004 dabar",
             "Skambinkite +370 (5) 200 0004 dabar",
             "Skambinkite +370 dabar",
+            "Skambinkite 8+37060000001 dabar",  # a national 8 typed before +370 (a stored ad)
+            "Skambinkite 8 +370 600 00001 dabar",
+            "Skambinkite 0+37060000001 dabar",  # the same with a 0 (a stored ad)
+            "Skambinkite 060000001 dabar",  # a mobile with 0 for the national 8 (stored ads)
+            "Skambinkite 060 000 001 dabar",
         ],
     )
     def test_phone_numbers_removed(self, text):
@@ -58,6 +63,14 @@ class TestScrubText:
         text = (
             "Namas 2015 m., 120 kv.m, 12 arų sklypas, kaina 125 000 EUR, 8 kambariai, "
             "kadastro nr. 4400-1234-5678-0012. Energijos klasė B."
+        )
+        assert scrub_text(text) == text
+
+    def test_numbers_that_are_not_phones_survive_the_8_plus_370_spelling(self):
+        text = (
+            "Unikalus nr. 4400-1111-2222; kadastro nr. 5600/0001:123; kaina 83 700 Eur; "
+            "plotas 837 kv. m; 8 370 000 Eur; 2018 m.; 8+370 m2 aplink; nr. 0600-1234; "
+            "2026-06-01; kaina 60 000 Eur; 0,6 ha."
         )
         assert scrub_text(text) == text
 

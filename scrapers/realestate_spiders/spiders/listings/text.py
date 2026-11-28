@@ -3,7 +3,7 @@
 Numbers and plot sizes are read in `fields`.
 
 CLAUDE.md rule 6: no phone numbers or contact info are stored. The spiders cut an agent's
-name, job title and "call me" lines out of a description before the item exists, with
+name, job title and "call me" sentences out of a description before the item exists, with
 `clean_lines`; `ScrubPipeline` stays the second net. The filter itself lives in the backend's
 `apps.listings.signature`, because the store and `manage.py scrub_descriptions` judge stored
 texts by the same rules.
