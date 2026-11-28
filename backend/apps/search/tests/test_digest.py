@@ -24,7 +24,7 @@ from apps.listings.models import ExcludedListing, Listing
 from apps.personal.models import DislikedLocation, ListingMark, UserSettings
 from apps.search import digest
 from apps.search.digest import send_digest, summary_line
-from apps.search.models import DigestItem, DigestLog, SavedSearch
+from apps.search.models import DigestItem, DigestLog, InstantAlert, SavedSearch
 
 pytestmark = pytest.mark.django_db
 
@@ -246,6 +246,18 @@ def test_a_second_source_of_a_known_property_is_not_news(email_only):
     cluster.listings.add(known, newcomer)
 
     assert send_digest(NOW)["status"] == "empty"
+
+
+def test_a_re_post_that_represents_an_old_property_is_not_news(email_only):
+    """The re-post has more photos, so it is the canonical one and stands for the property;
+    the property was still first seen 60 days ago (the list's rule, `property_first_seen`)."""
+    known = ad(source="domoplius", seen=NOW - 60 * DAY)
+    repost = ad(source="skelbiu")
+    cluster = baker.make(ListingCluster, canonical=repost)
+    cluster.listings.add(known, repost)
+
+    assert send_digest(NOW)["status"] == "empty"
+    assert DigestItem.objects.count() == 0
 
 
 # --- What goes in: price drops -----------------------------------------------------------------
@@ -499,6 +511,147 @@ def test_when_every_channel_fails_nothing_is_recorded(both, monkeypatch):
     assert result["status"] == "failed"
     assert DigestItem.objects.count() == 0
     assert set(DigestLog.objects.values_list("status", flat=True)) == {"failed"}
+
+
+# --- A Telegram digest that arrives in part ----------------------------------------------------
+
+
+@pytest.fixture
+def telegram_only(settings, post):
+    settings.TELEGRAM_BOT_TOKEN = TOKEN
+    settings.TELEGRAM_CHAT_ID = "424242"
+    return post
+
+
+LONG_NAME = "Namai prie jūros " + "ir miško " * 20  # makes each entry ~450 characters
+
+
+def many_ads(count: int) -> list[Listing]:
+    """`count` new ads matching one filter with a long name: a digest of several parts."""
+    digest_filter(name=LONG_NAME)
+    return [ad(title=f"Skelbimas-{i:03d}") for i in range(count)]
+
+
+def titles_in(texts: list[str]) -> set[str]:
+    return {word for text in texts for word in text.split() if word.startswith("Skelbimas-")}
+
+
+def test_a_failed_later_part_records_only_the_ads_that_arrived(telegram_only):
+    listings = many_ads(30)
+    telegram_only.answers = [Ok(), Ok(), Ok(500, {"ok": False, "description": "Internal"})]
+
+    result = send_digest(NOW)
+
+    assert len(telegram_only.texts) == 3  # nothing is tried after the failed part
+    arrived = titles_in(telegram_only.texts[:2])
+    recorded = {Listing.objects.get(pk=pk).title for pk in sent_ids("telegram")}
+    assert recorded == arrived  # an entry is never split over two parts
+    assert 0 < len(recorded) < len(listings)
+    channel = result["channels"]["telegram"]
+    assert channel["status"] == "failed"
+    log = DigestLog.objects.get(channel="telegram")
+    assert log.status == "failed"
+    assert log.listing_count == len(recorded)
+    assert log.error.startswith(f"išsiųsta tik dalis: {len(recorded)} iš 30 skelbimų")
+    assert "Internal" in log.error and "part 3 of" in log.error
+    assert channel["error"] == log.error
+
+
+def test_the_retry_sends_only_the_rest_and_ends_the_day(telegram_only):
+    many_ads(30)
+    telegram_only.answers = [Ok(), Ok(), Ok(500, {"ok": False})]
+    send_digest(NOW)
+    first_try = list(telegram_only.texts)
+    delivered_before = titles_in(first_try[:2])
+    recorded_before = sent_ids("telegram")
+
+    again = send_digest(NOW + HOUR)  # the hourly catch-up
+
+    retry_texts = telegram_only.texts[len(first_try) :]
+    assert again["channels"]["telegram"]["status"] == "sent"
+    resent = titles_in(retry_texts)
+    recorded_titles = {Listing.objects.get(pk=pk).title for pk in recorded_before}
+    assert resent.isdisjoint(delivered_before)  # nothing that arrived is posted again
+    assert len(sent_ids("telegram")) == 30  # and nothing is lost
+    assert resent | recorded_titles == {f"Skelbimas-{i:03d}" for i in range(30)}
+    assert "(tęsinys)" in retry_texts[0].split("\n")[0]
+    assert send_digest(NOW + 2 * HOUR)["channels"]["telegram"]["status"] == "skipped_today"
+
+
+def test_the_retry_keeps_the_day_within_the_cap(telegram_only, settings):
+    """35 ads, a cap of 30: the first try lists 30 and counts 5. The retry lists only the
+    listed ads that did not arrive, not the 5 that the cap left out."""
+    listings = many_ads(35)
+    cut = {listing.pk for listing in sorted(listings, key=lambda x: x.pk)[:5]}  # lowest ids
+    telegram_only.answers = [Ok(), Ok(), Ok(500, {"ok": False})]
+    send_digest(NOW)
+
+    again = send_digest(NOW + HOUR)
+
+    assert len(sent_ids("telegram")) == 30
+    assert sent_ids("telegram").isdisjoint(cut)
+    assert again["channels"]["telegram"]["more"] == 5
+
+
+def test_the_retry_does_not_repeat_the_reminders(telegram_only):
+    many_ads(30)
+    ListingMark.objects.create(
+        listing=ad(seen=NOW - 10 * DAY, title="Priminti apie šitą"), remind_at=NOW.date()
+    )
+    telegram_only.answers = [Ok(), Ok(), Ok(500, {"ok": False})]
+    send_digest(NOW)
+    assert "PRIMINIMAI" in telegram_only.texts[0]
+    calls_before = len(telegram_only.calls)
+
+    send_digest(NOW + HOUR)
+
+    retry_texts = telegram_only.texts[calls_before:]
+    assert retry_texts and not any("PRIMINIMAI" in text for text in retry_texts)
+
+
+def test_a_first_part_that_fails_is_a_plain_failure(telegram_only):
+    many_ads(30)
+    telegram_only.answers = [Ok(500, {"ok": False})]
+
+    send_digest(NOW)
+
+    log = DigestLog.objects.get(channel="telegram")
+    assert log.status == "failed" and not log.error.startswith("išsiųsta tik dalis")
+    assert sent_ids("telegram") == set()
+    again = send_digest(NOW + HOUR)
+    assert "(tęsinys)" not in telegram_only.texts[1]  # a whole digest, from the top
+    assert again["channels"]["telegram"]["status"] == "sent"
+    assert len(sent_ids("telegram")) == 30
+
+
+def test_an_unconfirmed_part_counts_as_arrived(telegram_only):
+    """Telegram took part 2 but its answer timed out. It is not posted again; its ads are
+    recorded, and the record says the part was not confirmed."""
+    many_ads(30)
+    telegram_only.answers = [Ok(), requests.exceptions.ReadTimeout("read timed out")]
+    send_digest(NOW)
+    first_try = list(telegram_only.texts)
+    in_part_two = titles_in(first_try[1:2])
+
+    send_digest(NOW + HOUR)
+
+    assert titles_in(telegram_only.texts[len(first_try) :]).isdisjoint(in_part_two)
+    assert len(sent_ids("telegram")) == 30
+    assert "nepatvirtino" in DigestLog.objects.filter(channel="telegram").last().error
+
+
+def test_a_short_digest_whose_answer_timed_out_is_not_sent_again(telegram_only):
+    listing = ad()
+    telegram_only.answers = [requests.exceptions.ReadTimeout("read timed out")]
+
+    result = send_digest(NOW)
+
+    assert result["channels"]["telegram"]["status"] == "sent"
+    log = DigestLog.objects.get(channel="telegram")
+    assert log.status == "sent" and "nepatvirtino" in log.error
+    assert sent_ids("telegram") == {listing.pk}
+    assert send_digest(NOW + HOUR)["channels"]["telegram"]["status"] == "skipped_today"
+    assert len(telegram_only.calls) == 1
 
 
 def test_telegram_carries_the_digest(both, mailoutbox):
@@ -809,3 +962,158 @@ def test_without_a_limit_distance_does_not_matter(email_only):
     send_digest(NOW)
 
     assert sent_ids() == {far.pk}
+
+
+# --- Instant alerts that never went out ---------------------------------------------------------
+
+
+def alert_filter(*, on_since: datetime = NOW - 3 * DAY, **fields) -> SavedSearch:
+    """A filter with "Pranešti iškart" on, last edited at `on_since`."""
+    fields.setdefault("name", "Skubūs")
+    search = SavedSearch.objects.create(instant_alert=True, **fields)
+    SavedSearch.objects.filter(pk=search.pk).update(updated_at=on_since)
+    search.refresh_from_db()
+    return search
+
+
+def alerted(listing: Listing, search: SavedSearch, via: list[str] | None = None) -> None:
+    InstantAlert.objects.create(
+        saved_search=search,
+        listing=listing,
+        sent_at=listing.first_seen_at,
+        channels=["email"] if via is None else via,
+    )
+
+
+def test_the_digest_says_how_many_alerts_never_went_out(email_only, mailoutbox):
+    """The alert window is 6 h. An ad that left it without an InstantAlert row was never
+    announced at once (the sends failed, or the app was not running): the digest says so."""
+    search = alert_filter()
+    ad(seen=NOW - 10 * HOUR)  # left the window unannounced: missed
+    ad(seen=NOW - 9 * HOUR)  # missed too
+    alerted(ad(seen=NOW - 8 * HOUR), search)  # announced
+    ad(seen=NOW - 2 * HOUR)  # still inside the window: may yet go out, not counted
+
+    result = send_digest(NOW)
+
+    assert result["status"] == "sent"
+    message = mailoutbox[0]
+    link = f"http://localhost:5173/listings?saved={search.pk}"
+    assert "SKUBŪS PRANEŠIMAI" in message.body
+    assert f"• „Skubūs“: 2 skelbimai nebuvo pranešti iškart. Sąraše: {link}" in message.body
+    assert "Galimos priežastys:" in message.body
+    assert "2 nepranešti iškart" in message.subject
+    assert f'href="{link}"' in message.alternatives[0][0]
+
+
+def test_the_missed_alerts_are_said_once(email_only, mailoutbox):
+    alert_filter()
+    ad(seen=NOW - 10 * HOUR)
+    send_digest(NOW)
+    ad(seen=NOW + 12 * HOUR)  # missed too, out of its window before tomorrow's digest
+
+    send_digest(NOW + DAY)
+
+    assert "SKUBŪS PRANEŠIMAI" in mailoutbox[0].body
+    assert "1 skelbimas nebuvo praneštas iškart" in mailoutbox[1].body  # the new one only
+
+
+def test_every_missed_alert_is_said_by_one_digest(email_only, mailoutbox):
+    """The windows of two digests tile: an ad that left the alert window between them is
+    counted by the second, even though it was first seen before the first."""
+    alert_filter()
+    ad(seen=NOW - 2 * HOUR)  # inside the window at the first digest: not counted yet
+
+    send_digest(NOW)
+    send_digest(NOW + DAY)
+
+    assert "SKUBŪS" not in mailoutbox[0].body
+    assert "1 skelbimas nebuvo praneštas iškart" in mailoutbox[1].body
+
+
+def test_ads_from_before_the_alert_was_switched_on_are_not_missed(email_only, mailoutbox):
+    alert_filter(on_since=NOW - HOUR)
+    ad(seen=NOW - 10 * HOUR)  # older than the window when the alert was switched on
+
+    send_digest(NOW)
+
+    assert "SKUBŪS" not in mailoutbox[0].body
+
+
+def test_an_ad_below_the_alert_score_is_not_missed(email_only, mailoutbox):
+    alert_filter(alert_min_score=3)
+    ad(seen=NOW - 10 * HOUR, keyword_score=1)
+
+    send_digest(NOW)
+
+    assert "SKUBŪS" not in mailoutbox[0].body
+
+
+def test_a_flood_counted_ad_and_a_cluster_member_are_not_missed(email_only, mailoutbox):
+    search = alert_filter()
+    alerted(ad(seen=NOW - 10 * HOUR), search, via=[])  # counted in a flood message
+    first = ad(seen=NOW - 9 * HOUR)
+    alerted(first, search)
+    second = ad(seen=NOW - 9 * HOUR)
+    cluster = baker.make(ListingCluster, canonical=second)
+    cluster.listings.add(first, second)
+
+    send_digest(NOW)
+
+    assert "SKUBŪS" not in mailoutbox[0].body
+
+
+def test_the_rest_of_a_partial_digest_does_not_repeat_the_missed_alerts(telegram_only):
+    many_ads(30)
+    alert_filter()
+    ad(seen=NOW - 10 * HOUR)  # missed: in the first part's head
+    telegram_only.answers = [Ok(), Ok(), Ok(500, {"ok": False})]
+    send_digest(NOW)
+    assert "SKUBŪS PRANEŠIMAI" in telegram_only.texts[0]
+    before = len(telegram_only.calls)
+
+    send_digest(NOW + HOUR)
+
+    retry_texts = telegram_only.texts[before:]
+    assert retry_texts and not any("SKUBŪS" in text for text in retry_texts)
+
+
+def test_a_partial_digest_yesterday_is_not_continued_today_but_its_alerts_are_not_recounted(
+    telegram_only,
+):
+    """Yesterday's digest arrived in part and every retry failed. Today's is a whole digest
+    (reminders and all), but the missed alerts that yesterday's first part reported are not
+    counted again."""
+    assert send_digest(NOW - 2 * DAY)["status"] == "empty"  # the last success
+    many_ads(30)
+    alert_filter(max_price=Decimal(100_000))  # the bulk ads have no price
+    ad(seen=NOW - 10 * HOUR, price=Decimal(90_000))  # missed: said in yesterday's first part
+    ListingMark.objects.create(listing=ad(seen=NOW - 10 * DAY), remind_at=NOW.date())
+    telegram_only.answers = [Ok(), Ok(), Ok(500, {"ok": False})] + [Ok(500, {"ok": False})] * 15
+    send_digest(NOW)
+    assert "SKUBŪS PRANEŠIMAI" in telegram_only.texts[0]
+    for hour in range(1, 15):
+        send_digest(NOW + hour * HOUR)
+    telegram_only.answers = []
+    before = len(telegram_only.calls)
+
+    send_digest(NOW + DAY)
+
+    today = telegram_only.texts[before:]
+    assert "(tęsinys)" not in today[0]
+    assert "PRIMINIMAI" in today[0]
+    assert not any("SKUBŪS" in text for text in today)
+
+
+def test_missed_alerts_alone_make_a_digest(email_only, mailoutbox):
+    """The alert filter is not in the digest, so the missed ad is not listed; the owner still
+    hears that it was not announced."""
+    alert_filter(include_in_digest=False)
+    digest_filter(name="Kita", max_price=Decimal(1))  # matches nothing
+    ad(seen=NOW - 10 * HOUR, price=Decimal(90_000))
+
+    result = send_digest(NOW)
+
+    assert result["status"] == "sent"
+    assert result["channels"]["email"]["listed"] == 0
+    assert "1 skelbimas nebuvo praneštas iškart" in mailoutbox[0].body

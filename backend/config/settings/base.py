@@ -393,6 +393,9 @@ EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=False)
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@nt.local")
+# Seconds to wait for the SMTP server. Django's default is no limit, so a server that stalls
+# after the connect would hold a send (and the crawl or the locks around it) forever.
+EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=15)
 # Telegram bot (make one with @BotFather). Both are needed. The token is read from settings at
 # call time and scrubbed from every log line and error text (channels.scrub).
 TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN", default="")

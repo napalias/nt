@@ -370,6 +370,22 @@ def test_a_second_portal_joining_later_is_not_announced_again(email_only, mailou
     assert len(mailoutbox) == 1
 
 
+def test_a_re_post_that_represents_an_old_property_is_not_announced(email_only, mailoutbox):
+    """The new copy is the canonical one (more photos) of a property first seen two days ago:
+    old news, by the same rule as the list's "Naujas"."""
+    search = alert_filter()
+    known = ad(source="domoplius", seen=NOW - 48 * HOUR)
+    repost = ad(source="skelbiu", source_url="https://www.skelbiu.lt/skelbimai/1.html")
+    cluster = baker.make(ListingCluster, canonical=repost)
+    cluster.listings.add(known, repost)
+
+    result = alerts.run_instant_alerts(NOW)
+
+    assert result["status"] == "nothing"
+    assert announced(search) == set()
+    assert mailoutbox == []
+
+
 def test_two_filters_each_announce_the_same_ad_once(email_only, mailoutbox):
     first = alert_filter(name="Pirma")
     second = alert_filter(name="Antra")
@@ -558,6 +574,85 @@ def test_a_network_error_is_a_failure_not_an_exception(telegram):
     assert announced() == set()
 
 
+def bulky_ad(number: int, **fields) -> Listing:
+    """An ad whose keyword line is long (~1 400 characters), so five make several parts."""
+    hits = [f"raktažodis-{number}-{k:02d} " + "ž" * 40 for k in range(25)]
+    return ad(
+        title=f"Skelbimas-{number:03d}", keyword_hits=hits, keyword_score=50 - number, **fields
+    )
+
+
+def titles_in(texts: list[str]) -> set[str]:
+    return {word for text in texts for word in text.split() if word.startswith("Skelbimas-")}
+
+
+def test_an_alert_that_arrives_in_part_records_only_the_ads_that_arrived(telegram):
+    search = alert_filter()
+    listings = [bulky_ad(n) for n in range(5)]
+    telegram.answers = [Ok(), Ok(500, {"ok": False, "description": "Internal"})]
+
+    result = alerts.run_instant_alerts(NOW)
+
+    arrived = titles_in(telegram.texts[:1])
+    recorded = {Listing.objects.get(pk=pk).title for pk in announced(search)}
+    assert 0 < len(recorded) < len(listings)
+    assert recorded == arrived
+    outcome = result["filters"][search.pk]
+    assert outcome["status"] == "partial" and "Internal" in outcome["error"]
+    assert outcome["listed"] == len(recorded)
+    assert result["status"] == "partial"
+
+
+def test_the_next_pass_sends_only_the_rest_of_a_partial_alert(telegram):
+    search = alert_filter()
+    listings = [bulky_ad(n) for n in range(5)]
+    telegram.answers = [Ok(), Ok(500, {"ok": False})]
+    alerts.run_instant_alerts(NOW)
+    first_try = list(telegram.texts)
+
+    again = alerts.run_instant_alerts(NOW + 5 * MINUTE)
+
+    assert again["filters"][search.pk]["status"] == "sent"
+    assert titles_in(telegram.texts[len(first_try) :]).isdisjoint(titles_in(first_try[:1]))
+    assert announced(search) == {listing.pk for listing in listings}
+
+
+def test_with_two_channels_each_row_names_the_channels_that_carried_it(
+    settings, telegram, mailoutbox
+):
+    settings.NOTIFY_EMAIL = "me@example.test"
+    search = alert_filter()
+    for n in range(5):
+        bulky_ad(n)
+    telegram.answers = [Ok(), Ok(500, {"ok": False})]
+
+    result = alerts.run_instant_alerts(NOW)
+
+    in_telegram = titles_in(telegram.texts[:1])
+    rows = InstantAlert.objects.filter(saved_search=search).select_related("listing")
+    assert len(rows) == 5  # e-mail carried all of them
+    for row in rows:
+        expected = ["email", "telegram"] if row.listing.title in in_telegram else ["email"]
+        assert row.channels == expected
+    assert result["filters"][search.pk]["status"] == "sent"
+
+
+def test_a_flood_that_arrives_in_part_does_not_record_the_unlisted_rest(telegram, settings):
+    """The flood's "... ir dar N" line was in the part that failed: the owner was never told
+    about the rest, so they are not recorded as counted."""
+    settings.INSTANT_ALERT_FLOOD_AFTER = 6
+    search = alert_filter()
+    listings = [bulky_ad(n) for n in range(9)]
+    telegram.answers = [Ok(), Ok(500, {"ok": False})]
+
+    result = alerts.run_instant_alerts(NOW)
+
+    assert result["filters"][search.pk]["flood"] is True
+    assert 0 < len(announced(search)) < 5
+    assert announced(search) <= {listing.pk for listing in listings[:5]}
+    assert not InstantAlert.objects.filter(channels=[]).exists()
+
+
 def test_one_channel_answering_is_enough_to_record(settings, telegram, mailoutbox):
     settings.NOTIFY_EMAIL = "me@example.test"
     telegram.answers = [requests.ConnectionError("down")]
@@ -715,7 +810,7 @@ def test_the_sender_raising_is_caught(email_only, monkeypatch):
     def explode(*args, **kwargs):
         raise RuntimeError("the channel module broke")
 
-    monkeypatch.setattr(channels, "send", explode)
+    monkeypatch.setattr(channels, "deliver", explode)
 
     result = alerts.run_instant_alerts(NOW)
 

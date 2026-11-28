@@ -53,9 +53,7 @@ from django.db.models import (
     OuterRef,
     Q,
     QuerySet,
-    Subquery,
 )
-from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from ninja import Query, Router
@@ -81,6 +79,7 @@ from apps.personal.queries import (
     annotate_home_distance,
     hiding_locations,
     one_per_property,
+    property_first_seen,
     sources_for,
     with_keywords,
     within_home_distance,
@@ -275,23 +274,10 @@ def _apply_filters(qs: QuerySet[Listing], filters: FeedFilters, ctx: FeedContext
     return within_home_distance(qs, ctx.max_home_distance_m, home=ctx.home)
 
 
-def _property_first_seen() -> Coalesce:
-    """The property's first sighting: the earliest `first_seen_at` of the listing and every
-    listing clustered with it, in the row's own query. A re-post on another portal can
-    represent the property (more photos), but it does not make an old property new."""
-    earliest = (
-        Listing.objects.filter(clusters__listings=OuterRef("pk"))
-        .order_by("first_seen_at")
-        .values("first_seen_at")[:1]
-    )
-    # In no cluster: the subquery finds nothing and the listing's own sighting counts.
-    return Coalesce(Subquery(earliest), F("first_seen_at"))
-
-
 def _annotate(qs: QuerySet[Listing], ctx: FeedContext) -> QuerySet[Listing]:
     """The per-row flags every view and count filters on: property_first_seen_at, is_hidden,
     is_favourite, is_new, price_dropped, home_distance_m."""
-    qs = qs.annotate(property_first_seen_at=_property_first_seen())
+    qs = qs.annotate(property_first_seen_at=property_first_seen())
     if ctx.previous_visit_at is not None:
         is_new = Q(property_first_seen_at__gt=ctx.previous_visit_at)
     else:

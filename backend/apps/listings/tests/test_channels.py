@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import logging
 import smtplib
+import socket
+import time
 
 import pytest
 import requests
-from django.core.mail import EmailMultiAlternatives
+from django.core.mail import EmailMultiAlternatives, get_connection
 
 from apps.listings import channels
 
@@ -206,6 +208,22 @@ def test_long_message_is_split_on_line_boundaries(telegram_on, post):
     assert [line for line in sent_lines if line.startswith("Eilutė")] == lines
 
 
+def test_a_part_ends_between_blocks_when_the_block_fits():
+    """Blocks are separated by blank lines (an ad in the digest). A block that fits in one
+    part is never split over two, so each ad arrives, or does not, as a whole."""
+    blocks = [f"{i}. Skelbimas\n" + "\n".join("z" * 90 for _ in range(4)) for i in range(40)]
+    text = "\n\n".join(blocks) + "\n"
+
+    parts = channels.telegram_parts("Tema", text)
+
+    assert len(parts) > 1
+    assert all(len(part) <= channels.TELEGRAM_LIMIT for part in parts)
+    for part in parts:
+        body = part.removeprefix("<b>Tema</b>\n\n").strip("\n")
+        assert all(block in blocks for block in body.split("\n\n"))
+    assert "\n".join(parts).count("Skelbimas") == 40
+
+
 def test_one_enormous_line_is_cut_without_breaking_an_entity():
     parts = channels.telegram_parts("", "&" * 10_000)
 
@@ -240,6 +258,128 @@ def test_failure_on_a_later_part_says_which(telegram_on, post):
     result = channels.send("Tema", text)["telegram"]
 
     assert "part 2 of 2" in result
+
+
+# --- deliver(): how much of the text arrived ---------------------------------------------------
+
+
+def _numbered(count: int, width: int = 100) -> str:
+    return "\n".join(f"{i:03d} " + "y" * width for i in range(count)) + "\n"
+
+
+def test_deliver_says_all_of_it_arrived(email_on, telegram_on, post, mailoutbox):
+    text = _numbered(90)  # three Telegram parts
+
+    result = channels.deliver("Tema", text)
+
+    assert result["email"] == channels.Delivery(delivered=len(text))
+    assert result["telegram"] == channels.Delivery(delivered=len(text))
+    assert result["telegram"].outcome == "sent"
+    assert len(post.calls) == 3
+
+
+def test_deliver_counts_the_parts_before_a_failed_one(telegram_on, post):
+    text = _numbered(90)
+    post.answers = [FakeResponse(), FakeResponse(500, {"ok": False, "description": "Oops"})]
+
+    delivery = channels.deliver("Tema", text)["telegram"]
+
+    assert len(post.calls) == 2  # nothing is tried after the failed part
+    arrived = text[: delivery.delivered]
+    assert 0 < delivery.delivered < len(text)
+    assert arrived.endswith("\n")  # always a whole line
+    first_part_lines = [line for line in post.texts[0].split("\n") if line[:3].isdigit()]
+    assert arrived.splitlines() == first_part_lines
+    assert "Oops" in delivery.error and "part 2 of 3" in delivery.error
+    assert delivery.unconfirmed is False
+    assert delivery.outcome == f"error: {delivery.error}"
+
+
+def test_deliver_counts_nothing_when_the_first_part_fails(telegram_on, post):
+    post.answers = [requests.ConnectionError("no route")]
+
+    delivery = channels.deliver("Tema", _numbered(90))["telegram"]
+
+    assert delivery.delivered == 0
+    assert "no route" in delivery.error
+    assert len(post.calls) == 1
+
+
+def test_a_read_timeout_counts_the_part_as_arrived_and_stops(telegram_on, post):
+    """Telegram may have shown a part whose answer never came. Counting it as arrived means a
+    retry never posts it again; the delivery says it was not confirmed."""
+    text = _numbered(90)
+    post.answers = [FakeResponse(), requests.exceptions.ReadTimeout("read timed out")]
+
+    delivery = channels.deliver("Tema", text)["telegram"]
+
+    assert len(post.calls) == 2  # the third part is not tried
+    second_part_lines = [line for line in post.texts[1].split("\n") if line[:3].isdigit()]
+    assert text[: delivery.delivered].splitlines()[-1] == second_part_lines[-1]
+    assert delivery.unconfirmed is True
+    assert "ReadTimeout" in delivery.error and "part 2 of 3" in delivery.error
+
+
+def test_a_read_timeout_on_the_only_part_counts_it_but_send_still_says_error(telegram_on, post):
+    post.answers = [requests.exceptions.ReadTimeout("read timed out")]
+
+    delivery = channels.deliver("Tema", "Tekstas\n")["telegram"]
+
+    assert delivery.delivered == len("Tekstas\n") and delivery.unconfirmed
+    post.answers = [requests.exceptions.ReadTimeout("read timed out")]
+    assert channels.send("Tema", "Tekstas")["telegram"] == "error: ReadTimeout: read timed out"
+
+
+def test_a_connect_timeout_counts_nothing(telegram_on, post):
+    post.answers = [requests.exceptions.ConnectTimeout("connect timed out")]
+
+    delivery = channels.deliver("Tema", "Tekstas\n")["telegram"]
+
+    assert delivery.delivered == 0 and not delivery.unconfirmed
+
+
+def test_a_cut_line_counts_only_when_all_its_pieces_arrived(telegram_on, post):
+    long_line = "&" * 10_000  # cut into several parts
+    text = f"pradžia\n{long_line}\npabaiga\n"
+    post.answers = [FakeResponse(), FakeResponse(500, {"ok": False})]
+
+    delivery = channels.deliver("", text)["telegram"]
+
+    assert text[: delivery.delivered] == "pradžia\n"
+
+
+def test_trailing_blank_lines_count_as_arrived(telegram_on, post):
+    text = "Tekstas\n\n\n"
+
+    assert channels.deliver("Tema", text)["telegram"].delivered == len(text)
+
+
+def test_a_failed_email_counts_nothing(email_on, monkeypatch):
+    def smtp_down(self, fail_silently=False):
+        raise smtplib.SMTPException("down")
+
+    monkeypatch.setattr(EmailMultiAlternatives, "send", smtp_down)
+
+    delivery = channels.deliver("Tema", "Tekstas\n")["email"]
+
+    assert delivery == channels.Delivery(delivered=0, error="SMTPException: down")
+
+
+def test_deliver_reports_unconfigured_and_unknown_channels(post, mailoutbox):
+    result = channels.deliver("Tema", "Tekstas", channels=["email", "fax"])
+
+    assert result["email"] == channels.Delivery(delivered=0, error="not configured")
+    assert result["fax"] == channels.Delivery(delivered=0, error="unknown channel")
+    assert post.calls == [] and mailoutbox == []
+
+
+def test_the_parts_are_the_same_as_before(telegram_on, post):
+    """`telegram_parts` is what `deliver` posts, part for part."""
+    text = _numbered(90)
+
+    channels.deliver("Tema & co", text)
+
+    assert post.texts == channels.telegram_parts("Tema & co", text)
 
 
 # --- The token never leaks ---------------------------------------------------------------------
@@ -310,6 +450,37 @@ def test_one_channel_failing_does_not_stop_the_other(email_on, telegram_on, post
     assert result["email"] == "sent"
     assert result["telegram"].startswith("error:")
     assert len(mailoutbox) == 1
+
+
+def test_an_smtp_connection_has_a_timeout_from_settings(settings):
+    """Django's own default EMAIL_TIMEOUT is None: a server that stalls after the connect would
+    block a send, and the crawl or the locks around it, without limit."""
+    assert isinstance(settings.EMAIL_TIMEOUT, int) and settings.EMAIL_TIMEOUT > 0
+
+    settings.EMAIL_TIMEOUT = 7
+    connection = get_connection("django.core.mail.backends.smtp.EmailBackend")
+
+    assert connection.timeout == 7
+
+
+def test_a_mail_server_that_never_answers_is_an_error_within_the_timeout(settings, email_on):
+    """A local socket that accepts and never speaks stands in for a stalled server (no SMTP
+    server is reached): the send gives up after EMAIL_TIMEOUT and reports it."""
+    settings.EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+    settings.EMAIL_TIMEOUT = 1
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as silent:
+        silent.bind(("127.0.0.1", 0))
+        silent.listen(1)
+        settings.EMAIL_HOST, settings.EMAIL_PORT = silent.getsockname()
+        settings.EMAIL_USE_TLS = False
+
+        started = time.monotonic()
+        result = channels.send("Tema", "Tekstas", channels=["email"])
+        took = time.monotonic() - started
+
+    assert result["email"].startswith("error: ")
+    assert "timed out" in result["email"]
+    assert took < 5
 
 
 def test_channels_argument_picks_channels(email_on, telegram_on, post, mailoutbox):
