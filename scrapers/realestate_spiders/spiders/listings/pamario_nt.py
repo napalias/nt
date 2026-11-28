@@ -8,7 +8,9 @@ a single listing the site redirects straight to its page (`/lt/nta/<id>-namas-kr
 the "index" response is already the detail page and `parse_index` reads it as one. With more
 objects the page is a list of `a.paieska_nt_inline` cards (shape taken from the agency's
 Klaipeda houses page, which has five); the list shows "Rasti: N objektai" and no page links
-were seen, so a next page is requested only when N is more than the cards on the page.
+were seen, so a next page is requested only when N is more than the cards on the page. The
+walk is complete when the redirect leads to a readable object page, or when it has seen N
+objects; anything else (no count, a `?page=2` that brings nothing new) is not complete.
 
 The agency keeps sold objects online under the same "pardavimui" heading, with a "Parduotas"
 badge over the photos (`div.btn_parduotas_vidus`). The spider passes the badge text on in
@@ -41,8 +43,8 @@ from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 from realestate_spiders.availability import mark_texts
 from realestate_spiders.items import ListingItem
 from realestate_spiders.spiders.listings import plots
-from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
-from realestate_spiders.spiders.listings.fields import number, plot_ares
+from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider, WalkEnd
+from realestate_spiders.spiders.listings.fields import number, plot_ares, price_reading
 from realestate_spiders.spiders.listings.text import clean_lines
 
 # "Kaina: 83000€ (1693.88 €/m²)" on a saved page: the dot is this site's decimal mark.
@@ -86,27 +88,47 @@ class PamarioNtSpider(ListingSpider):
     # --- index ---------------------------------------------------------------------
     def parse_index(self, response: Response):
         if self._is_detail(response):
-            # A category with one object redirects to it: this response is the listing.
-            self.crawler.stats.inc_value("nt/links_seen")
-            self.logger.info("Start URL redirected to one listing: %s", response.url)
-            yield from self.parse_detail(response)
+            yield from self._parse_one_object(response)
             return
         yield from super().parse_index(response)
+
+    def _parse_one_object(self, response: Response):
+        """A category with one object redirects to it: this response is the listing, and the
+        whole list. The walk ends here, complete, only when the site redirected the category
+        and the page reads as an object page; anything else is not the end of a list."""
+        start_url = response.meta["index_url"]
+        readable = bool(response.css("span.obj_title"))
+        if readable and response.url not in self._seen_links:
+            self._seen_links.add(response.url)
+            self.crawler.stats.inc_value("nt/links_seen")
+        self.logger.info("Start URL redirected to one listing: %s", response.url)
+        yield from self.parse_detail(response)
+        if readable and response.meta.get("redirect_urls"):
+            self._end_walk(start_url, WalkEnd.ENDED)
+        else:
+            self.logger.warning("Index %s answered %s, not an object list", start_url, response.url)
+            self._end_walk(start_url, WalkEnd.FAILED)
 
     def index_links(self, response: Response) -> Iterator[IndexLink]:
         for href in response.css("a.paieska_nt_inline::attr(href)").getall():
             if "/lt/nta/" in href:
                 yield IndexLink(response.urljoin(href))
 
-    def has_next_page(self, response: Response) -> bool:
+    def is_last_page(self, response: Response) -> bool:
+        """The count "Rasti: N objektai" (`span.paieska_filter_blue`; 5, with 5 cards, on the
+        Klaipeda houses page): the list is complete once this walk has seen N objects. More objects
+        than that asks for `?page=2`, a scheme never seen here; it then ends the walk only if
+        it brings the rest. No count, nothing says it is the last."""
         total = number(response.css("span.paieska_filter_blue::text").get())
-        cards = len(response.css("a.paieska_nt_inline"))
-        more = bool(total and total > cards)
-        if more:
+        if self.count_reached(response, total):
+            return True
+        if total:
             self.logger.warning(
-                "Page lists %d of %d objects; the paging scheme is unverified", cards, int(total)
+                "%d of %d objects seen; the paging scheme is unverified",
+                self.links_on_walk(response),
+                int(total),
             )
-        return more
+        return False
 
     @staticmethod
     def _is_detail(response: Response) -> bool:
@@ -141,8 +163,7 @@ class PamarioNtSpider(ListingSpider):
             source_id=(response.css("span.obj_name_other_color::text").get() or "").strip(),
             title=f"{kind}, {place}" if place else kind,
             description=clean_lines(lines),
-            price=number(response.css("span.obj_price b::text").get(), decimal_mark=DECIMAL_MARK)
-            or None,
+            price=self._price(response),
             property_type=self.target,
             listing_type="sale",
             area_sqm=number(facts.get("Plotas"), decimal_mark=DECIMAL_MARK),
@@ -194,8 +215,7 @@ class PamarioNtSpider(ListingSpider):
             source_id=(response.css("span.obj_name_other_color::text").get() or "").strip(),
             title=f"{kind}, {place}" if place else kind,
             description=clean_lines(lines),
-            price=number(response.css("span.obj_price b::text").get(), decimal_mark=DECIMAL_MARK)
-            or None,
+            price=self._price(response),
             property_type=plots.PROPERTY_TYPE,
             listing_type="sale",
             plot_area_ares=plot_ares(facts.get("Sklypo plotas"), decimal_mark=DECIMAL_MARK),
@@ -214,6 +234,13 @@ class PamarioNtSpider(ListingSpider):
             match = re.search(r"/nta/(\d+)", response.url)
             item["source_id"] = match.group(1) if match else ""
         yield item
+
+    @staticmethod
+    def _price(response: Response) -> float | str | None:
+        """ "Kaina: 83000€ (1693.88 €/m²)": the first number is the price; words with no number
+        in that place are handed on as they stand (`fields.price_reading`)."""
+        text = " ".join(response.css("span.obj_price ::text").getall())
+        return price_reading(text, decimal_mark=DECIMAL_MARK)
 
     @staticmethod
     def _facts(response: Response) -> dict[str, str]:

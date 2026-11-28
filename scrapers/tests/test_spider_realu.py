@@ -19,6 +19,7 @@ from scrapy.http import FormRequest, HtmlResponse, TextResponse
 from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 from scrapy.utils.project import get_project_settings
 from scrapy.utils.test import get_crawler
+from spider_helpers import walk_ends
 
 from realestate_spiders.pipelines import NormalizePipeline, ScrubPipeline, ValidatePipeline
 from realestate_spiders.spiders.listings.realu import RealuSpider
@@ -205,6 +206,49 @@ class IndexTest(unittest.TestCase):
         self.assertEqual(len([r for r in requests if r.callback == spider.parse_detail]), 10)
         self.assertEqual([r for r in requests if r.callback == spider.parse_index], [])
 
+    def page(self, number: int, last_page: int = 4, current_page: int | None = None) -> dict:
+        """Page `number` of the saved walk: other cards, the paging fields the endpoint sends."""
+        view = self.payload["view"].replace("-realu", f"-p{number}-realu")
+        current = number if current_page is None else current_page
+        return {**self.payload, "view": view, "current_page": current, "last_page": last_page}
+
+    def test_the_last_page_by_the_endpoints_paging_fields_ends_the_walk(self) -> None:
+        # F7: the endpoint says page N of `last_page`; the walk is complete on the last one and
+        # asks for no page after it.
+        for number in (1, 2, 3):
+            requests = self.parse(self.page(number), page=number)
+            pages = [r for r in requests if r.callback == self.spider.parse_index]
+            self.assertEqual([r.meta["page"] for r in pages], [number + 1])
+        self.assertEqual(walk_ends(self.spider), {})
+        requests = self.parse(self.page(4), page=4)
+        self.assertEqual([r for r in requests if r.callback == self.spider.parse_index], [])
+        self.assertEqual(walk_ends(self.spider), {"ended": 1})
+
+    def test_a_reply_that_is_not_json_after_page_one_is_not_complete(self) -> None:
+        # F7: realu's page 3 of 4 answering with a 200 HTML error page cut the walk "complete".
+        self.parse()
+        self.assertEqual(self.parse("<html>Klaida</html>", page=2), [])
+        self.assertEqual(walk_ends(self.spider), {"failed": 1})
+
+    def test_page_one_served_again_is_not_complete(self) -> None:
+        self.parse()
+        self.assertEqual(self.parse(page=2), [])
+        self.assertEqual(walk_ends(self.spider), {"failed": 1})
+
+    def test_a_page_that_says_it_is_another_page_is_not_the_last(self) -> None:
+        self.parse()
+        self.parse(self.page(4, current_page=1, last_page=1), page=4)
+        self.assertNotIn("ended", walk_ends(self.spider))
+
+    def test_a_search_page_that_is_not_crawled_ends_its_walk_as_failed(self) -> None:
+        markup = read_fixture("realu_search_page.html").replace(
+            'value="house" data-slug="namas"  selected="selected"',
+            'value="flat" data-slug="butas"  selected="selected"',
+        )
+        spider = make_spider()
+        list(spider.parse_search_page(html_response(SEARCH_URL, markup, index_url=SEARCH_URL)))
+        self.assertEqual(walk_ends(spider), {"failed": 1})
+
     def test_cards_that_are_not_houses_for_sale_are_seen_but_not_followed(self) -> None:
         view = self.payload["view"]
         view = view.replace("                    namas\n", "                    butas\n", 1)
@@ -229,7 +273,7 @@ class DetailTest(unittest.TestCase):
             item["title"],
             "Parduodamas namas Jokūbavo k., Kretingos r. sav., 66 m2 ploto, 2 aukštai",
         )
-        self.assertEqual(item["price"], "75000")
+        self.assertEqual(item["price"], 75000)
         self.assertEqual(item["area_sqm"], 66.0)
         self.assertEqual(item["rooms"], 2)
         self.assertEqual(item["total_floors"], 2)
@@ -251,7 +295,7 @@ class DetailTest(unittest.TestCase):
     def test_plot_building_type_and_rooms(self) -> None:
         item = detail_item("realu_detail_plot.html", PLOT_URL)
         self.assertEqual(item["source_id"], "160471")
-        self.assertEqual(item["price"], "330000")
+        self.assertEqual(item["price"], 330000)
         self.assertEqual(item["area_sqm"], 277.0)
         self.assertEqual(item["plot_area_ares"], 15.0)
         self.assertEqual(item["rooms"], 7)

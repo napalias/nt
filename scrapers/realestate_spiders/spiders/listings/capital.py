@@ -2,9 +2,10 @@
 
 The houses page for the district (`.../nekilnojamas-turtas/pirkti/kretingos-r-sav/namai`) lists
 every result on one page: `a.realty-item` cards, each linking to the house's own page ("rezultatai
-(12)" in the page header, no pager). `?page=2` returns an empty list, which ends the walk through
-`base.ListingSpider` ("no new links"), so a district that outgrew one page would need a different
-paging scheme; the walk would stop quietly at page 1 rather than loop.
+(12)" in the page header, no pager). The walk is complete once it has seen as many cards as that
+count (`is_last_page`), so no request goes to `?page=2`. A district that outgrew one page would
+need a paging scheme nobody has seen here: the walk then tries `?page=2` (empty on 2026-11-16),
+stops there and is not complete, so removed-ad detection waits rather than guess.
 
 A house page has a facts table (`tr.realty-info-line`, plus a header/cell row for area, floors,
 rooms, heating), the description, and a `gallery = [...]` JSON with the photos. It also carries a
@@ -49,7 +50,13 @@ from realestate_spiders.items import ListingItem
 from realestate_spiders.lt_address import STREET_SUFFIXES
 from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
-from realestate_spiders.spiders.listings.fields import lt_point, number, plot_ares, whole_number
+from realestate_spiders.spiders.listings.fields import (
+    lt_point,
+    number,
+    plot_ares,
+    price_reading,
+    whole_number,
+)
 from realestate_spiders.spiders.listings.text import clean_lines
 
 # Substring of the building-type text -> Listing building type.
@@ -80,13 +87,6 @@ CARD_STATUS = ".realty-label.active"
 MAP_POINT = re.compile(r"\bvar\s+point\s*=\s*\{\s*lat:\s*(?P<lat>[\d.]+),\s*lng:\s*(?P<lng>[\d.]+)")
 
 
-def digits(text: str | None) -> str | None:
-    """Whole-euro price ("Kaina: 299,900 €" -> "299900"). Commas here are thousands
-    separators, so they must not reach the normalizer, which reads a comma as a decimal point."""
-    found = re.sub(r"\D", "", text or "")
-    return found or None
-
-
 def clean(text: str | None) -> str:
     return re.sub(r"\s+", " ", (text or "").replace("\xa0", " ")).strip()
 
@@ -108,6 +108,13 @@ class CapitalSpider(ListingSpider):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._card_marks = CardMarks()
+
+    def is_last_page(self, response: Response) -> bool:
+        """The page header's result count ("rezultatai (12)" on the houses page, "Rezultatai
+        (14)" on the plots page, each with exactly that many cards): the list is complete once
+        this walk has seen that many cards. Without the count nothing says it is the last."""
+        count = " ".join(response.css(".results-count ::text").getall())
+        return self.count_reached(response, number(count, decimal_mark=DECIMAL_MARK))
 
     def index_links(self, response: Response) -> Iterator[IndexLink]:
         for card in response.css("a.realty-item[href]"):
@@ -158,7 +165,9 @@ class CapitalSpider(ListingSpider):
             source_id=id_match.group(1),
             title=title,
             description=self._description(response),
-            price=digits(response.css(".realty-price-info strong::text").get()),
+            price=price_reading(
+                response.css(".realty-price-info strong::text").get(), decimal_mark=DECIMAL_MARK
+            ),
             property_type=self.target,
             listing_type="sale",
             area_sqm=number(summary.get("Plotas"), decimal_mark=DECIMAL_MARK),
@@ -203,7 +212,9 @@ class CapitalSpider(ListingSpider):
             source_id=source_id,
             title=title,
             description=self._description(response),
-            price=digits(response.css(".realty-price-info strong::text").get()),
+            price=price_reading(
+                response.css(".realty-price-info strong::text").get(), decimal_mark=DECIMAL_MARK
+            ),
             property_type=plots.PROPERTY_TYPE,
             listing_type="sale",
             plot_area_ares=plot_ares(

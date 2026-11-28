@@ -49,9 +49,9 @@ SOLD_DOUBTED_REASON = (
 # spiders do not set up Django; a scraper test keeps the two in step). A crawl without
 # WALKS_STARTED_STAT is not a ListingSpider walk (aruodas, the gov spiders).
 WALKS_STARTED_STAT = "nt/walks_started"
-WALKS_ENDED_STAT = "nt/walks_ended"  # natural end: no new links, or no next page
+WALKS_ENDED_STAT = "nt/walks_ended"  # natural end: a page said it is the last (or inferred)
 WALKS_CUT_STAT = "nt/walks_cut"  # stopped at max_pages
-WALKS_FAILED_STAT = "nt/walks_failed"  # an index request failed or was dropped
+WALKS_FAILED_STAT = "nt/walks_failed"  # a request failed or the end was not confirmed
 WALKS_EMPTY_STAT = "nt/walks_empty"  # the first page had no listing links at all
 INCOMPLETE_WALK_STATS = (WALKS_CUT_STAT, WALKS_FAILED_STAT, WALKS_EMPTY_STAT)
 

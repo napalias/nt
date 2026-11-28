@@ -21,6 +21,7 @@ from spider_helpers import (
     make_response,
     make_spider,
     read_fixture,
+    walk_ends,
 )
 
 from realestate_spiders.pipelines import NormalizePipeline, ScrubPipeline, ValidatePipeline
@@ -120,6 +121,21 @@ class IndexTest(unittest.TestCase):
     def test_stops_when_a_page_yields_no_new_links(self) -> None:
         self.parse()
         self.assertEqual(self.parse(page=2), [])
+        # No saved alio page shows its pager or a result count: the end is inferred, as
+        # before F7 (decision of 28 Nov), so the walk on today's saved pages is complete.
+        self.assertTrue(AlioSpider.infers_last_page)
+        self.assertEqual(walk_ends(self.spider), {"ended": 1})
+
+    def test_an_empty_page_after_the_first_ends_the_walk_by_inference(self) -> None:
+        self.parse()
+        with self.assertLogs(self.spider.logger.logger, "INFO") as logs:
+            self.assertEqual(self.parse("<html><body>Nieko nerasta</body></html>", page=2), [])
+        self.assertTrue(any("end inferred" in line for line in logs.output))
+        self.assertEqual(walk_ends(self.spider), {"ended": 1})
+
+    def test_an_empty_first_page_is_still_not_complete(self) -> None:
+        self.parse("<html><body>Nieko nerasta</body></html>")
+        self.assertEqual(walk_ends(self.spider), {"empty": 1})
 
     def test_stops_on_an_empty_page(self) -> None:
         self.assertEqual(self.parse("<html><body>Nieko nerasta</body></html>"), [])
@@ -160,7 +176,7 @@ class DetailTest(unittest.TestCase):
         self.assertEqual(item["source_id"], "69851715")
         self.assertEqual(item["url"], HOUSE_URL)
         self.assertEqual(item["title"], "Sodo namas Kretingos r. sav., Daubėnai")
-        self.assertEqual(item["price"], "34500.00")
+        self.assertEqual(item["price"], 34500)
         self.assertEqual(item["area_sqm"], 66.39)
         self.assertEqual(item["plot_area_ares"], 9.0)
         self.assertEqual(item["rooms"], 3)

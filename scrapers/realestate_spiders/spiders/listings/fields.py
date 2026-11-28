@@ -111,6 +111,22 @@ def number(text: object, *, decimal_mark: DecimalMark | None = None) -> float | 
     return found[0] if found else None
 
 
+def price_reading(text: object, *, decimal_mark: DecimalMark | None = None) -> float | str | None:
+    """What a listing item carries as its price, from the text of the page's price place.
+
+    The number when one is read ("209 000 €" -> 209000.0; "0 €" -> 0.0, which the pipeline
+    rejects). When the place holds words and no digit ("Kaina sutartinė"), those words,
+    whitespace collapsed: NormalizePipeline then tells the seller's "no price" (its one rule,
+    `_says_no_price`) from a price place the spider did not find, which is None. Digits that
+    are not one readable number ("1,000" with no decimal mark) are None too, so the pipeline
+    never guesses at them. The words are not judged here."""
+    value = number(text, decimal_mark=decimal_mark)
+    if value is not None or not isinstance(text, str):
+        return value
+    words = " ".join(text.split())
+    return words if words and not any(char.isdigit() for char in words) else None
+
+
 def whole_number(text: object, *, decimal_mark: DecimalMark | None = None) -> int | None:
     """The first number in `text`, whole: "3 kamb." -> 3, "2" -> 2."""
     value = number(text, decimal_mark=decimal_mark)

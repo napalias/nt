@@ -21,6 +21,7 @@ from spider_helpers import (
     make_response,
     make_spider,
     read_fixture,
+    walk_ends,
 )
 
 from realestate_spiders.pipelines import NormalizePipeline, ScrubPipeline, ValidatePipeline
@@ -108,12 +109,14 @@ class IndexTest(unittest.TestCase):
         response = make_response(INDEX_URL, markup or self.markup, index_url=INDEX_URL, page=page)
         return list((s or self.spider).parse_index(response))
 
-    def test_one_detail_request_per_card_and_a_next_page(self) -> None:
+    def test_one_detail_request_per_card_in_the_area_and_a_next_page(self) -> None:
         requests = self.parse()
         details = [r for r in requests if r.callback == self.spider.parse_detail]
         pages = [r for r in requests if r.callback == self.spider.parse_index]
-        self.assertEqual(len(details), 24)
-        self.assertEqual(len({r.url for r in details}), 24)
+        # F8: 24 cards, 15 of them in "Kretingos r."; the 9 elsewhere (Kaunas 3, Klaipėda 2,
+        # Klaipėdos r. 2, Vilnius 1, "Kita" 1) are seen, not fetched.
+        self.assertEqual(len(details), 15)
+        self.assertEqual(len({r.url for r in details}), 15)
         for request in details:
             self.assertRegex(request.url, r"^https://www\.skelbiu\.lt/skelbimai/[^/]+-\d+\.html$")
         self.assertEqual([r.url for r in pages], [PAGE2_URL])
@@ -121,11 +124,71 @@ class IndexTest(unittest.TestCase):
 
     def test_counts_links_seen(self) -> None:
         self.parse()
-        self.assertEqual(self.spider.crawler.stats.get_value("nt/links_seen"), 24)
+        stats = self.spider.crawler.stats
+        self.assertEqual(stats.get_value("nt/links_seen"), 24)
+        self.assertEqual(stats.get_value("nt/links_skipped"), 9)
+
+    def test_a_card_that_names_a_place_outside_the_area_is_not_fetched(self) -> None:
+        # The Bruzdeilynas house: "Klaipėdos r., Bruzdeilyno k., ..." on its card, the same
+        # place its own page shows (and is skipped for).
+        details = [r.url for r in self.parse() if r.callback == self.spider.parse_detail]
+        self.assertNotIn(OUTSIDE_URL, details)
+        self.assertNotIn(TIMBER_URL, details)  # "Vilnius, prieš 3 d."
+        self.assertIn(OUTSIDE_URL, self.spider.index_link_urls)  # seen: still on the portal
+        self.assertIn(HOUSE_URL, details)  # "Kretingos r., Kumponų vs., ..."
+
+    def test_a_card_whose_place_cannot_be_read_is_fetched(self) -> None:
+        cards = "".join(
+            f'<a class="standard-list-item" href="/skelbimai/namas-{n}-{n}.html">'
+            f'<div class="title">Namas</div>{line}</a>'
+            for n, line in enumerate(
+                (
+                    "",  # no second line at all
+                    '<div class="second-line"></div>',
+                    '<div class="second-line">prieš 3 d.</div>',  # only the date
+                    '<div class="second-line">lapkričio 09 d.</div>',
+                    '<div class="second-line">2026-11-09</div>',  # a date in another form
+                ),
+                start=1,
+            )
+        )
+        requests = self.parse(f"<html><body>{cards}</body></html>")
+        details = [r for r in requests if r.callback == self.spider.parse_detail]
+        self.assertEqual(len(details), 5)
+
+    def test_the_card_place_rule_is_the_listing_pages_rule(self) -> None:
+        # Kretingos r. in any case is in; Kretingalė (Klaipėdos r.) and Klaipėda are not.
+        card = '<a class="standard-list-item" href="/skelbimai/namas-{n}-{n}.html">' + (
+            '<div class="second-line">{place}</div></a>'
+        )
+        places = (
+            "KRETINGOS R., Salantų m., prieš 8 val.",
+            "Klaipėdos r., Kretingalės mstl., Rudens g., prieš 8 val.",
+            "Klaipėda, spalio 20 d.",
+        )
+        markup = "".join(card.format(n=n, place=p) for n, p in enumerate(places, start=1))
+        requests = self.parse(f"<html><body>{markup}</body></html>")
+        details = [r.url for r in requests if r.callback == self.spider.parse_detail]
+        self.assertEqual(details, ["https://www.skelbiu.lt/skelbimai/namas-1-1.html"])
 
     def test_stops_when_a_page_yields_no_new_links(self) -> None:
         self.parse()
         self.assertEqual(self.parse(page=2), [])
+        # No saved skelbiu search page shows its pager or a result count: the end is
+        # inferred, as before F7 (decision of 28 Nov), so today's saved walk is complete.
+        self.assertTrue(SkelbiuSpider.infers_last_page)
+        self.assertEqual(walk_ends(self.spider), {"ended": 1})
+
+    def test_an_empty_page_after_the_first_ends_the_walk_by_inference(self) -> None:
+        self.parse()
+        with self.assertLogs(self.spider.logger.logger, "INFO") as logs:
+            self.assertEqual(self.parse("<html><body>Skelbimų nerasta</body></html>", page=2), [])
+        self.assertTrue(any("end inferred" in line for line in logs.output))
+        self.assertEqual(walk_ends(self.spider), {"ended": 1})
+
+    def test_an_empty_first_page_is_still_not_complete(self) -> None:
+        self.parse("<html><body>Skelbimų nerasta</body></html>")
+        self.assertEqual(walk_ends(self.spider), {"empty": 1})
 
     def test_stops_on_an_empty_page(self) -> None:
         self.assertEqual(self.parse("<html><body>Skelbimų nerasta</body></html>"), [])
@@ -133,7 +196,7 @@ class IndexTest(unittest.TestCase):
     def test_max_pages_stops_the_walk(self) -> None:
         s = spider(max_pages="1")
         requests = self.parse(s=s)
-        self.assertEqual(len(requests), 24)
+        self.assertEqual(len(requests), 15)
         self.assertTrue(all(r.callback == s.parse_detail for r in requests))
 
     def test_only_result_cards_of_the_listing_shape_are_followed(self) -> None:
@@ -146,7 +209,7 @@ class IndexTest(unittest.TestCase):
         )
         requests = self.parse(self.markup.replace("</body>", extra + "</body>"))
         details = [r.url for r in requests if r.callback == self.spider.parse_detail]
-        self.assertEqual(len(details), 24)
+        self.assertEqual(len(details), 15)  # the 15 cards in the scan area
         self.assertFalse([u for u in details if "99999999" in u or "lizingas" in u])
 
     def test_query_and_fragment_are_dropped_from_listing_links(self) -> None:

@@ -2,7 +2,8 @@
 
 `/paieska` lists every object the agency has (houses `/parduodami-namai/...`, flats
 `/parduodami-butai/...`, plots `/sklypai/...`, premises), 9 cards a page, in the Kretinga and
-Klaipeda districts. Pages are `/paieska/puslapis-N`. This spider follows only the house cards
+Klaipeda districts. Pages are `/paieska/puslapis-N`; the walk is complete on the page the
+pager marks current and after which it names no page. This spider follows only the house cards
 whose region segment is the configured region (`kretinga`, so "Kretinga" and "Kretingos r.",
 not "Klaipedos r."). Every other card is counted as seen and skipped.
 
@@ -36,7 +37,7 @@ from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 from realestate_spiders.items import ListingItem
 from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
-from realestate_spiders.spiders.listings.fields import number, plot_ares
+from realestate_spiders.spiders.listings.fields import number, plot_ares, price_reading
 from realestate_spiders.spiders.listings.text import clean_lines, with_sav
 
 # "8,19 a", "21,68 a" on the saved pages: the comma is this site's decimal mark.
@@ -60,6 +61,8 @@ BOILERPLATE = re.compile(
 # "Šiaulių g. 50", "Vynuogių g. 12", "Žibalės g.": a street, not a settlement.
 STREET_PART = re.compile(r"\b(?:g|al|pr|pl|skg|kel|tak|aklg)\.(?:\s*\d+\w*)?$")
 TITLE_SUFFIX = re.compile(r"\s*-\s*Meguvosbustas\.lt\s*$", re.IGNORECASE)
+# A pager link: "http://meguvosbustas.lt/paieska/puslapis-3".
+PAGER_PAGE = re.compile(r"/puslapis-(\d+)/?$")
 
 
 def site_url(base: str, href: str) -> str:
@@ -85,9 +88,21 @@ class MeguvosbustasSpider(ListingSpider):
     def page_url(self, start_url: str, page: int) -> str:
         return start_url if page <= 1 else f"{start_url.rstrip('/')}/puslapis-{page}"
 
-    def has_next_page(self, response: Response) -> bool:
+    def is_last_page(self, response: Response) -> bool:
+        """The pager (`ul.pagination`) names every page and marks the current one `li.active`
+        (1 active, links to 2 and 3, on the saved page 1). The last page is the active one
+        when it is the page asked for and the pager names no later page. No pager, or another
+        page marked active, says nothing."""
         page = int(response.meta.get("page") or 1)
-        return bool(response.css(f"ul.pagination a[href$='puslapis-{page + 1}']"))
+        pager = response.css("ul.pagination")
+        if not pager or pager.css("li.active ::text").get("").strip() != str(page):
+            return False
+        later = [
+            int(match.group(1))
+            for href in pager.css("a::attr(href)").getall()
+            if (match := PAGER_PAGE.search(href))
+        ]
+        return not any(number > page for number in later)
 
     def index_links(self, response: Response) -> Iterator[IndexLink]:
         stem = self.region[:7].lower()  # "kreting": the town and the district, not Kretingale
@@ -109,7 +124,7 @@ class MeguvosbustasSpider(ListingSpider):
         street = " ".join(
             response.css("div.specsBorder div.location div.street::text").getall()
         ).strip()
-        price = number(
+        price = price_reading(
             response.css("div.specsBorder div.price::text").get(), decimal_mark=DECIMAL_MARK
         )
         title = TITLE_SUFFIX.sub("", (response.css("title::text").get() or "").strip())
@@ -134,7 +149,7 @@ class MeguvosbustasSpider(ListingSpider):
             source_id=self._source_id(response.url),
             title=title,
             description=clean_lines(lines),
-            price=price if price else None,
+            price=price,
             property_type=self.target,
             listing_type="sale",
             area_sqm=number(facts.get("Pastato plotas"), decimal_mark=DECIMAL_MARK),
@@ -176,7 +191,7 @@ class MeguvosbustasSpider(ListingSpider):
             source_id=self._source_id(response.url),
             title=title,
             description=description,
-            price=price if price else None,
+            price=price,
             property_type=plots.PROPERTY_TYPE,
             listing_type="sale",
             plot_area_ares=plot_ares(facts.get("Sklypo plotas"), decimal_mark=DECIMAL_MARK),

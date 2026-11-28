@@ -16,7 +16,9 @@ in `div.sk_contacts`, of which only the location tag is read, and the descriptio
 block is dropped by `clean_lines`.
 
 Pages: the board lists 25 ads a page with a `div#pager` ("/skelbimai/nekilnojamas-turtas/N.html").
-A sub-category with one page has no pager and makes one request.
+A sub-category with one page has no pager and makes one request. The walk is complete on the
+page the pager shows as current with no later page linked, or on a first page without a pager
+that holds fewer than 25 ads (`is_last_page`).
 
 Usage:
     scrapy crawl kretingosskelbimai
@@ -35,7 +37,12 @@ from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 from realestate_spiders.items import ListingItem
 from realestate_spiders.lt_address import nominative_variants
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
-from realestate_spiders.spiders.listings.fields import GROUP_SPACE, number, plot_ares
+from realestate_spiders.spiders.listings.fields import (
+    GROUP_SPACE,
+    number,
+    plot_ares,
+    price_reading,
+)
 from realestate_spiders.spiders.listings.text import clean_lines
 
 CAP = "A-ZĄČĘĖĮŠŲŪŽ"
@@ -69,6 +76,10 @@ PLOT = re.compile(
 )
 YEAR = re.compile(r"statybos\s+metai\D{0,6}((?:19|20)\d\d)", re.IGNORECASE)
 ROOMS = re.compile(r"(\d+)\s*(?:-\s*)?(?:kambari|kamb\.)", re.IGNORECASE)
+# The board's page size: 25 ads on the saved category page 1, the one that has a pager.
+ADS_PER_PAGE = 25
+# A pager link: "/skelbimai/nekilnojamas-turtas/9.html".
+PAGER_PAGE = re.compile(r"/(\d+)\.html$")
 
 
 def is_house_for_sale(title: str, text: str = "") -> bool:
@@ -100,9 +111,26 @@ class KretingosskelbimaiSpider(ListingSpider):
         base = start_url.rstrip("/")
         return start_url if page <= 1 else f"{base}/{page}.html"
 
-    def has_next_page(self, response: Response) -> bool:
+    def is_last_page(self, response: Response) -> bool:
+        """The pager (`div#pager`) shows the current page as a `<span>` and links the others
+        (`<span>1</span>`, links to 2-9 and "»" on the saved category page): the last page is
+        the current one when it is the page asked for and nothing later is linked. Without a
+        pager, page 1 is the whole list when it holds fewer ads than a full page (the Namai
+        sub-category: 12 ads, no pager). A full page without a pager is not a shape the board
+        draws, so it says nothing."""
         page = int(response.meta.get("page") or 1)
-        return bool(response.css(f"div#pager a[href$='/{page + 1}.html']"))
+        pager = response.css("div#pager")
+        if not pager:
+            ads = len(response.css("div.sk-item"))
+            return page == 1 and 0 < ads < ADS_PER_PAGE
+        if pager.xpath("./span/text()").get("").strip() != str(page):
+            return False
+        later = [
+            int(match.group(1))
+            for href in pager.css("a::attr(href)").getall()
+            if (match := PAGER_PAGE.search(href))
+        ]
+        return not any(number > page for number in later)
 
     def index_links(self, response: Response) -> Iterator[IndexLink]:
         for card in response.css("div.sk-item"):
@@ -121,7 +149,8 @@ class KretingosskelbimaiSpider(ListingSpider):
             return
 
         raw = response.css("div.sk_l div.info").get() or ""
-        price_text = response.css("div.sk_l div.info span.price span::text").get()
+        # "Kaina: <span>365000 EUR</span>": the whole price box, so words there are kept too.
+        price_text = " ".join(response.css("div.sk_l div.info span.price ::text").getall())
         # the price span sits inside the description box: cut it before taking the text
         raw = re.sub(r'<span class="price">.*?</span></span>', "", raw, flags=re.DOTALL)
         lines = [re.sub(r"<[^>]+>", "", part) for part in re.split(r"<br\s*/?>", raw)]
@@ -145,7 +174,7 @@ class KretingosskelbimaiSpider(ListingSpider):
             source_id=self._source_id(response.url),
             title=title,
             description=description,
-            price=number(price_text) or None,
+            price=price_reading(price_text),
             property_type=self.target,
             listing_type="sale",
             area_sqm=self._first_number(text, AREA, AREA_ANY),

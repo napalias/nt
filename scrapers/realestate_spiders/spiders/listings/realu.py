@@ -16,10 +16,14 @@ data cannot reach an item.
 
 A reserved object stays in the results with a "Rezervuota" sticker on its card and "Objektas
 rezervuotas" over its own photos (`.estate-swiper .reserved-sticker`, seen 2026-11-21); the
-latter goes into `_status_marks`, and the pipeline keeps the ad active and records it.
+latter goes into `_status_marks` with the page's "Statusas" row ("Aktyvus" on every saved page,
+the reserved one too), and the pipeline decides: a reserved ad stays active and is recorded, a
+sold one is dropped.
 
-Pages are numbered by the form field `page`, not by the URL. The walk, registry args and stats
-are in `base.ListingSpider`. Start URL and args: the `realu` entry in `apps/listings/sources.py`.
+Pages are numbered by the form field `page`, not by the URL; the reply's `current_page` and
+`last_page` say which page of how many it is, and the walk is complete on the last
+(`is_last_page`). The walk, registry args and stats are in `base.ListingSpider`. Start URL
+and args: the `realu` entry in `apps/listings/sources.py`.
 
 robots.txt (checked 2026-11-16) has no rule for the endpoint or the listing pages.
 
@@ -50,8 +54,19 @@ from realestate_spiders.availability import mark_texts
 from realestate_spiders.items import ListingItem
 from realestate_spiders.lt_address import STREET_SUFFIXES
 from realestate_spiders.spiders.listings import plots
-from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
-from realestate_spiders.spiders.listings.fields import lt_point, number, plot_ares, whole_number
+from realestate_spiders.spiders.listings.base import (
+    IndexLink,
+    ListingSpider,
+    WalkEnd,
+    numbered_page_is_last,
+)
+from realestate_spiders.spiders.listings.fields import (
+    lt_point,
+    number,
+    plot_ares,
+    price_reading,
+    whole_number,
+)
 from realestate_spiders.spiders.listings.text import clean_lines
 
 ENDPOINT_PATH = "/index.php?route=product/category/getEstates"
@@ -104,19 +119,13 @@ TITLE_SIZE = re.compile(r"^[\d.,\s]+(?:a|ar\w*|ha)\b\s*", re.IGNORECASE)
 # The reservation badge over the listing's own photos ("Objektas rezervuotas"; checked live on a
 # reserved house, 2026-11-21). Scoped to the main gallery: the similar-ads cards lower on the
 # page are the index's card template, whose own "Rezervuota" sticker is `.reserved-sticker` too.
-# How realu marks a sold ad was not seen.
+# How realu marks a sold ad was not seen; the "Statusas" row goes along (`_status_marks`).
 STATUS_BADGE = ".estate-swiper .reserved-sticker"
 ESTATE_ID = re.compile(r"realu(\d+)/?$")
 ENERGY_CLASS = re.compile(r"^[A-G]\+{0,2}$")
 # "12.00 a", "66.00 m²", "1 007.48 €/m²", "1 250.00 €/a" on the saved pages: a space between
 # thousands and a dot before the decimals, so ten hectares is "1 000.00 a".
 DECIMAL_MARK = "."
-
-
-def digits(text: str | None) -> str | None:
-    """Only the digits of a whole-euro price ("75 000 €" -> "75000"), else None."""
-    found = re.sub(r"\D", "", text or "")
-    return found or None
 
 
 def clean(text: str | None) -> str:
@@ -173,6 +182,7 @@ class RealuSpider(ListingSpider):
                 form.get("op"),
                 form.get("estate_type"),
             )
+            self._end_walk(start_url, WalkEnd.FAILED)
             return
         # The district's name, for plot pages whose heading names only the village.
         self._area_name = clean(
@@ -191,11 +201,32 @@ class RealuSpider(ListingSpider):
             meta={"index_url": start_url, "page": page},
         )
 
-    def index_links(self, response: Response) -> Iterator[IndexLink]:
+    def is_last_page(self, response: Response) -> bool:
+        """The endpoint says "page `current_page` of `last_page`" (1 of 4 on both saved
+        replies): the last page is the one where they meet. A reply that is not that JSON (an
+        HTML error page), or one numbered other than asked, is not the last."""
+        payload = self._payload(response)
+        return numbered_page_is_last(
+            payload.get("current_page"), payload.get("last_page"), response.meta["page"]
+        )
+
+    @staticmethod
+    def _payload(response: Response) -> dict:
+        """The endpoint's JSON object, or {} when the reply is not one."""
         try:
-            view = json.loads(response.text).get("view") or ""
+            payload = json.loads(response.text)
         except (ValueError, AttributeError):
+            return {}
+        return payload if isinstance(payload, dict) else {}
+
+    def index_links(self, response: Response) -> Iterator[IndexLink]:
+        payload = self._payload(response)
+        if not payload:
             self.logger.warning("Results endpoint did not return JSON: %s", response.url)
+            return
+        view = payload.get("view") or ""
+        if not isinstance(view, str):
+            self.logger.warning("Results endpoint sent no card list: %s", response.url)
             return
         for card in Selector(text=view).css("div.card-product[data-estate-id]"):
             href = card.css("a.info::attr(href)").get()
@@ -242,7 +273,9 @@ class RealuSpider(ListingSpider):
             source_id=id_match.group(1),
             title=title,
             description=self._description(response),
-            price=digits(response.css("h1.title .price::text").get()),
+            price=price_reading(
+                response.css("h1.title .price::text").get(), decimal_mark=DECIMAL_MARK
+            ),
             property_type=self.target,
             listing_type="sale",
             area_sqm=number(meta.get("Plotas"), decimal_mark=DECIMAL_MARK),
@@ -260,7 +293,7 @@ class RealuSpider(ListingSpider):
                 "price_per_sqm": clean(response.css("h1.title .area::text").get()),
             },
             scraped_at=datetime.now(UTC).isoformat(),
-            _status_marks=mark_texts(response.css(STATUS_BADGE)),
+            _status_marks=self._status_marks(response, info),
         )
         for label, value in info.items():
             if "energ" in label.lower() and ENERGY_CLASS.match(value):
@@ -288,7 +321,9 @@ class RealuSpider(ListingSpider):
             source_id=estate_id,
             title=title,
             description=self._description(response),
-            price=digits(response.css("h1.title .price::text").get()),
+            price=price_reading(
+                response.css("h1.title .price::text").get(), decimal_mark=DECIMAL_MARK
+            ),
             property_type=plots.PROPERTY_TYPE,
             listing_type="sale",
             plot_area_ares=plot_ares(
@@ -303,7 +338,7 @@ class RealuSpider(ListingSpider):
                 **plots.land_facts(purpose, None),
             },
             scraped_at=datetime.now(UTC).isoformat(),
-            _status_marks=mark_texts(response.css(STATUS_BADGE)),
+            _status_marks=self._status_marks(response, info),
         )
         map_box = response.css("#estate-location-meta-map")
         point = lt_point(map_box.attrib.get("data-latitude"), map_box.attrib.get("data-longitude"))
@@ -327,6 +362,15 @@ class RealuSpider(ListingSpider):
         if self._area_name and "sav." not in place:
             place = ", ".join(part for part in (place, self._area_name) if part)
         return place
+
+    @staticmethod
+    def _status_marks(response: Response, info: dict[str, str]) -> list[str]:
+        """The reservation badge over the photos, and the page's own "Statusas" row, as
+        capital passes its own: the pipeline decides what they mean. "Aktyvus" is the only
+        value on the saved pages (the reserved house too) and means nothing to it; what the
+        row says for a sold or reserved object was not seen."""
+        status = info.get("Statusas", "")
+        return [*mark_texts(response.css(STATUS_BADGE)), *([status] if status else [])]
 
     @staticmethod
     def _description(response: Response) -> str:

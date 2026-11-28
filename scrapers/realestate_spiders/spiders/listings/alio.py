@@ -46,6 +46,7 @@ from realestate_spiders.spiders.listings.fields import (
     lt_point,
     number,
     plot_ares,
+    price_reading,
     whole_number,
     year,
 )
@@ -77,6 +78,10 @@ FACT_LABELS = {
 class AlioSpider(ListingSpider):
     name = "alio"
     allowed_domains = ["alio.lt"]
+    # No saved alio page shows its pager or a result count, so no page can say it is the
+    # last: the walk's end is inferred (base.ListingSpider). A saved last page (or page 1
+    # with its pager) would let an is_last_page from evidence replace this.
+    infers_last_page = True
 
     custom_settings = {
         "DOWNLOAD_DELAY": 3,
@@ -126,8 +131,7 @@ class AlioSpider(ListingSpider):
             source_id=source_id["id"],
             title=title,
             description=self._description(response),
-            price=response.css('meta[name="og:price"]::attr(content)').get()
-            or number(response.css(".av2-price__main::text").get(), decimal_mark=DECIMAL_MARK),
+            price=self._price(response),
             property_type=self.target,
             listing_type="sale",
             area_sqm=number(by_field["area"], decimal_mark=DECIMAL_MARK),
@@ -175,6 +179,21 @@ class AlioSpider(ListingSpider):
                 urls = [str(c.get("item") or "") for c in crumbs]
                 return "parduoda" in names and any(HOUSE_CATEGORY in u for u in urls)
         return False
+
+    @staticmethod
+    def _price(response: Response) -> float | str | None:
+        """The `og:price` meta ("34500.00", a machine number) when it holds a price, else what
+        the price place on the page says ("34 500 €", or words that `fields.price_reading`
+        hands on); the meta's own reading when the page shows nothing there."""
+        meta = price_reading(
+            response.css('meta[name="og:price"]::attr(content)').get(), decimal_mark="."
+        )
+        if isinstance(meta, float) and meta > 0:
+            return meta
+        shown = price_reading(
+            response.css(".av2-price__main::text").get(), decimal_mark=DECIMAL_MARK
+        )
+        return shown if shown is not None else meta
 
     def _facts(self, response: Response) -> dict[str, str]:
         """Label -> value from every `.av2-fact` row (chips such as "Elektra" are joined)."""

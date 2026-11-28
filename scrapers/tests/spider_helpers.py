@@ -53,6 +53,14 @@ def split_requests(spider, requests):
     return details, pages
 
 
+def walk_ends(spider) -> dict[str, int]:
+    """How the spider's walks have ended so far: {"ended": 1}, {"failed": 1}, ... (the
+    `nt/walks_*` stats base.ListingSpider writes; only "ended" is a complete walk)."""
+    stats = spider.crawler.stats.get_stats()
+    names = ("ended", "cut", "failed", "empty")
+    return {name: stats[f"nt/walks_{name}"] for name in names if stats.get(f"nt/walks_{name}")}
+
+
 def dumped(item) -> str:
     return json.dumps(dict(item), ensure_ascii=False, default=str)
 

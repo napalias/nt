@@ -14,8 +14,9 @@ passed on as the mark "reserved" in `_status_marks`. How domoplius marks a sold 
 (its `status` was "active" everywhere, and no live check is made: decision D3), so nothing
 here reads one.
 
-Index pages are `<start url>?page=N` (page 1 is the bare URL). The walk, registry args and
-stats are in `base.ListingSpider`. Start URL and args: the `domoplius` entry in
+Index pages are `<start url>?page=N` (page 1 is the bare URL); `props.pagination` says which
+page of how many it is, and the walk is complete on the last (`is_last_page`). The walk,
+registry args and stats are in `base.ListingSpider`. Start URL and args: the `domoplius` entry in
 `apps/listings/sources.py`.
 
 Two targets. `house` (the default) reads houses. `plot` walks `/skelbimai/sklypai/kretinga`
@@ -41,8 +42,12 @@ from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 from realestate_spiders.items import ListingItem
 from realestate_spiders.lt_address import STREET_SUFFIXES
 from realestate_spiders.spiders.listings import plots
-from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
-from realestate_spiders.spiders.listings.fields import plot_ares
+from realestate_spiders.spiders.listings.base import (
+    IndexLink,
+    ListingSpider,
+    numbered_page_is_last,
+)
+from realestate_spiders.spiders.listings.fields import plot_ares, price_reading
 from realestate_spiders.spiders.listings.text import clean_lines
 
 BUILDING_TYPE_MAP = {
@@ -112,6 +117,17 @@ class DomopliusSpider(ListingSpider):
         },
     }
 
+    def is_last_page(self, response: Response) -> bool:
+        """`props.pagination` says "page `current_page` of `last_page`" (1 of 2 on both saved
+        index pages, 2026-11-15 and 2026-11-21): the last page is the one where they meet. A
+        page without the block, or one numbered other than asked, is not the last."""
+        pagination = embedded_json(response).get("pagination")
+        if not isinstance(pagination, dict):
+            return False
+        return numbered_page_is_last(
+            pagination.get("current_page"), pagination.get("last_page"), response.meta["page"]
+        )
+
     def index_links(self, response: Response) -> Iterator[IndexLink]:
         # The index mixes sales and rentals ("pardavimas ir nuoma"), and `?action_type=1` is
         # dropped by a redirect, so keep for-sale ads only, here. Counted as seen, not followed.
@@ -131,7 +147,9 @@ class DomopliusSpider(ListingSpider):
         overview = prop.get("overview") or {}
         details = prop.get("details") or {}
         location = prop.get("location") or {}
-        price = prop.get("price") or {}
+        price = prop.get("price")
+        total = price.get("total") if isinstance(price, dict) else price
+        price = price if isinstance(price, dict) else {}  # perSqM, perAra below
         stats = prop.get("stats") or {}
 
         address = self._address(prop.get("title") or "", location)
@@ -141,7 +159,7 @@ class DomopliusSpider(ListingSpider):
             source_id=str(prop.get("id") or ""),
             title=prop.get("title") or "",
             description=self._description(prop),
-            price=price.get("total"),
+            price=price_reading(total),
             property_type=self.target,
             listing_type="sale",
             area_sqm=overview.get("size"),
@@ -186,7 +204,9 @@ class DomopliusSpider(ListingSpider):
             return
         details = prop.get("details") or {}
         location = prop.get("location") or {}
-        price = prop.get("price") or {}
+        price = prop.get("price")
+        total = price.get("total") if isinstance(price, dict) else price
+        price = price if isinstance(price, dict) else {}  # perSqM, perAra below
         stats = prop.get("stats") or {}
         # landSizeHa is rounded to two places (4.31 a is "0.04"): only a fallback.
         size = plot_ares(details.get("landSizeA"))
@@ -200,7 +220,7 @@ class DomopliusSpider(ListingSpider):
             source_id=str(prop.get("id") or ""),
             title=prop.get("title") or "",
             description=self._description(prop),
-            price=price.get("total"),
+            price=price_reading(total),
             property_type=plots.PROPERTY_TYPE,
             listing_type="sale",
             plot_area_ares=size,

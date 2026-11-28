@@ -9,6 +9,7 @@ list shape comes from the agency's Klaipeda houses page (see tests/fixtures/READ
 import unittest
 
 from apps.listings.sources import get_source
+from scrapy import signals
 from spider_helpers import (
     PLACEHOLDERS,
     collect_start,
@@ -18,6 +19,7 @@ from spider_helpers import (
     read_fixture,
     run_pipelines,
     split_requests,
+    walk_ends,
 )
 
 from realestate_spiders.items import ListingItem
@@ -31,6 +33,20 @@ LIST_URL = "https://www.pamario-nt.lt/lt/klaipeda/klpnamai"
 
 def spider(**kwargs) -> PamarioNtSpider:
     return make_spider(PamarioNtSpider, **kwargs)
+
+
+def opened(sp: PamarioNtSpider) -> PamarioNtSpider:
+    """The spider after its crawl opened: the walk count is set on spider_opened."""
+    sp.crawler.signals.send_catch_log(signals.spider_opened, spider=sp)
+    return sp
+
+
+def twelve_objects() -> str:
+    """The saved Klaipeda list (5 cards) saying "Rasti: 12": more objects than cards."""
+    return read_fixture("pamario_nt_index_klaipeda_houses.html").replace(
+        '<span class="paieska_filter_blue">5</span>',
+        '<span class="paieska_filter_blue">12</span>',
+    )
 
 
 def detail_markup() -> str:
@@ -75,22 +91,31 @@ class IndexTest(unittest.TestCase):
             self.assertRegex(request.url, r"^https://www\.pamario-nt\.lt/lt/nta/\d+-namas-")
         self.assertEqual(pages, [])  # "Rasti: 5 objektai" and 5 cards
         self.assertEqual(sp.crawler.stats.get_value("nt/links_seen"), 5)
+        self.assertEqual(walk_ends(sp), {"ended": 1})  # the count is reached: complete
 
     def test_asks_for_a_next_page_only_when_more_objects_exist_than_cards(self) -> None:
-        markup = read_fixture("pamario_nt_index_klaipeda_houses.html").replace(
-            '<span class="paieska_filter_blue">5</span>',
-            '<span class="paieska_filter_blue">12</span>',
-        )
-        sp, requests = self.parse(markup)
+        sp, requests = self.parse(twelve_objects())
         _, pages = split_requests(sp, requests)
         self.assertEqual([r.url for r in pages], [LIST_URL + "?page=2"])
+        self.assertEqual(walk_ends(sp), {})
+
+    def test_a_page_two_that_repeats_page_one_before_the_count_is_not_complete(self) -> None:
+        # F6/F7: "Rasti: 12" with 5 cards, and the unverified ?page=2 answers with the same 5.
+        sp, _ = self.parse(twelve_objects())
+        response = make_response(LIST_URL + "?page=2", twelve_objects(), index_url=LIST_URL, page=2)
+        self.assertEqual(list(sp.parse_index(response)), [])
+        self.assertEqual(walk_ends(sp), {"failed": 1})
+
+    def test_a_list_without_its_count_is_not_complete(self) -> None:
+        markup = read_fixture("pamario_nt_index_klaipeda_houses.html").replace(
+            '<span class="paieska_filter_blue">5</span>', ""
+        )
+        sp, requests = self.parse(markup)
+        self.assertEqual(len(split_requests(sp, requests)[0]), 5)
+        self.assertEqual(walk_ends(sp), {})  # nothing says it is the last page
 
     def test_max_pages_stops_the_walk(self) -> None:
-        markup = read_fixture("pamario_nt_index_klaipeda_houses.html").replace(
-            '<span class="paieska_filter_blue">5</span>',
-            '<span class="paieska_filter_blue">12</span>',
-        )
-        sp, requests = self.parse(markup, spider(max_pages="1"))
+        sp, requests = self.parse(twelve_objects(), spider(max_pages="1"))
         self.assertEqual(split_requests(sp, requests)[1], [])
 
     def test_empty_category_yields_nothing(self) -> None:
@@ -103,12 +128,38 @@ class IndexTest(unittest.TestCase):
     def test_a_single_object_redirect_is_read_as_the_listing(self) -> None:
         # /lt/kretinga/namai--- answers with the one house's own page.
         sp = spider()
-        response = make_response(DETAIL_URL, detail_markup(), index_url=START_URL, page=1)
+        response = make_response(
+            DETAIL_URL, detail_markup(), index_url=START_URL, page=1, redirect_urls=[START_URL]
+        )
         out = list(sp.parse_index(response))
         self.assertEqual(len(out), 1)
         self.assertIsInstance(out[0], ListingItem)
         self.assertEqual(out[0]["url"], DETAIL_URL)
         self.assertEqual(sp.crawler.stats.get_value("nt/links_seen"), 1)
+
+
+class OneObjectWalkTest(unittest.TestCase):
+    """F6: the category redirected to its one object is the whole list, so the walk ends there
+    (complete), and the object counts as seen for removed-ad detection."""
+
+    def redirected(self, markup=None, **meta):
+        sp = opened(spider())
+        meta = {"index_url": START_URL, "page": 1, "redirect_urls": [START_URL], **meta}
+        response = make_response(DETAIL_URL, markup or detail_markup(), **meta)
+        return sp, list(sp.parse_index(response))
+
+    def test_the_walk_ends_naturally_on_the_one_object(self) -> None:
+        sp, _ = self.redirected()
+        stats = sp.crawler.stats
+        self.assertEqual(stats.get_value("nt/walks_started"), 1)
+        self.assertEqual(stats.get_value("nt/walks_ended"), 1)
+        self.assertEqual(sp.index_link_urls, {DETAIL_URL})
+
+    def test_an_unreadable_object_page_is_not_the_end(self) -> None:
+        sp, out = self.redirected("<html><body>Klaida</body></html>")
+        self.assertEqual(out, [])
+        self.assertIsNone(sp.crawler.stats.get_value("nt/walks_ended"))
+        self.assertEqual(sp.crawler.stats.get_value("nt/walks_failed"), 1)
 
 
 class DetailTest(unittest.TestCase):
