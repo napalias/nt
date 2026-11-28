@@ -3,7 +3,7 @@
  * into a typed `Filters` object and back, and into the query the feed API takes.
  * Pure functions, no DOM: the page and the toolbar share them.
  */
-import type { FeedPageQuery, FeedSort, FeedView } from '$lib/api/app';
+import type { FeedPageQuery, FeedQuery, FeedSort, FeedView } from '$lib/api/app';
 import { STAGES } from '$lib/progress/stages';
 
 export const VIEWS: { value: FeedView; label: string }[] = [
@@ -207,16 +207,12 @@ export function activeFilterCount(f: Filters): number {
 	].filter(Boolean).length;
 }
 
-export function toFeedQuery(
-	view: FeedView,
-	sort: FeedSort,
-	page: number,
-	f: Filters
-): FeedPageQuery {
+/**
+ * The one place the filters become the API's field names (the feed and the map endpoint take the
+ * same `FeedFilters`). `view`, `sort`, `page` and whatever else a page adds are not its business.
+ */
+function filtersToApi(f: Filters): FeedQuery {
 	return {
-		view,
-		sort,
-		page,
 		q: f.q.trim() || undefined,
 		property_types: f.types.length ? f.types.join(',') : undefined,
 		min_price: f.minPrice ?? undefined,
@@ -236,3 +232,43 @@ export function toFeedQuery(
 		saved_search: f.saved ? Number(f.saved) : undefined
 	};
 }
+
+/** The query of the list, triage and the export: the filters plus the tab, the sort and the page. */
+export function toFeedQuery(
+	view: FeedView,
+	sort: FeedSort,
+	page: number,
+	f: Filters
+): FeedPageQuery {
+	return { view, sort, page, ...filtersToApi(f) };
+}
+
+/**
+ * The query of the map: the same filters, no sort and no page (it loads every matching pin), and
+ * its own switch for ads that left their portal. A saved filter id that is not a number narrows
+ * nothing (the map has always ignored a stale link's `saved`; the list sends it and is refused).
+ */
+export function toMapQuery(view: FeedView, includeInactive: boolean, f: Filters): FeedQuery {
+	const saved = Number.isFinite(Number(f.saved)) ? f.saved : '';
+	return { view, ...filtersToApi({ ...f, saved }), include_inactive: includeInactive };
+}
+
+/** The filters the map has no control for: what is left of `f` when its own controls are off. */
+export function listOnlyFilters(f: Filters): Filters {
+	return { ...f, types: [], showHidden: false, saved: '' };
+}
+
+/** The URL parameters of `listOnlyFilters`: the ones the map's "Valyti" removes, and nothing else. */
+export const LIST_ONLY_PARAMS = [
+	'q',
+	'min_price',
+	'max_price',
+	'min_area',
+	'min_plot',
+	'max_plot',
+	'max_km',
+	'hide_reserved',
+	'land',
+	'utilities',
+	'stage'
+] as const;
