@@ -1190,7 +1190,7 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   the browser 403 (both reached the router before); a write from the app's own page and
   from a tool pass. The same through the dev server. On `main`: backend 3258 passed.
 - 09:12 A trap for anyone probing your app: **`localhost:5173` can be another project.**
-  A dev server of morrowmill (started 11:10 your time by another session) listens on the
+  A dev server of another project (started 11:10 your time by another session) listens on the
   IPv6 side of that port, and `localhost` picks IPv6 first. `http://127.0.0.1:5173` is
   always this app. My earlier "the live /listings page answers 200" lines went through
   `localhost`, so they may have asked the wrong server; redone at `127.0.0.1`: 200.
@@ -1695,8 +1695,8 @@ its dry-run numbers below.)*
    `pnpm inspect skelbiu`, `pnpm inspect alio`, `pnpm inspect capital`, each on a search
    that has more than one page. These ask the portals, so they are yours to run.
 6. **Other projects' containers** on this Mac were stopped when I restarted Docker Desktop
-   at 13:20 on 28 Nov. Those with a restart policy came back (the Tasker Supabase stack
-   did); start the others when you need them.
+   at 13:20 on 28 Nov. Those with a restart policy came back (another project's Supabase
+   stack did); start the others when you need them.
 7. **Nothing is pushed.** `git status -sb` shows how far `main` is ahead of origin.
 8. The decisions above that are still open: D12 (the committed permission file), D13
    (`PROTECT` on history), D14 (the taste calls), D15 (the build plan), D16 (the two
