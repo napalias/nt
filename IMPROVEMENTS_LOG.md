@@ -1242,8 +1242,9 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   scan sees again; I ran nothing on your database yet.
 - 09:44 **Geocoding and small races merged** (493d121; A12, A13, I6, I8). A geocode hit
   from a query that leaves the municipality out counts only within 50 km of it
-  (`GEOCODE_FALLBACK_MAX_KM`), also for hits already cached; `regeocode_listings
-  --far-pins --dry-run` finds ads pinned wrong before. The first mark on an ad can no
+  (`GEOCODE_FALLBACK_MAX_KM`), also for hits already cached; a catch-up mode of
+  `regeocode_listings` finds ads pinned wrong before (it was `--far-pins` at this point and
+  became `--wrong-pins` at 10:38, see below). The first mark on an ad can no
   longer collide with the "seen" batch. `sites.yml` is replaced by a rename under a lock,
   never written in place. Removed-ad detection compares links in the stored form.
   `seed_listings` refuses your real database. The keywords list makes 2 queries, not one
@@ -1300,6 +1301,65 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   builder has the evidence and is fixing the parser, the geocoder's guard and the catch-up
   command. Moving the pins of your stored ads is a write to your database: I will give you
   the dry-run numbers and do it on your word.
+- 10:14 The forms builder finished its fix pass: all ten items, each seen failing first; the
+  type check, the build and the whole browser suite (264 tests) pass in its copy. The same
+  auditor is reading the changes before I merge.
+- 10:18 **Store merged** (1875f60; I4, I5). A field the spider did not read this time keeps
+  its stored value and writes nothing: no false price-history row from a price that failed
+  to parse, no blanked description. Eleven columns that the hash does not cover (floors,
+  building and heating type, energy class, new build, city, municipality, district, address
+  key, cadastral number) and the pin now follow a better reading, without a change-log row.
+  A pin never gets less precise for the same address. On `main` after it: backend 3493
+  passed, scrapers 751, lint clean, no migration drift.
+  Gaps the builder named, and what I do with them: (1) on nine spiders "Kaina sutartinė"
+  reaches the pipeline as an empty price, exactly like a missed selector, so a price the
+  seller really withdraws would now keep the last price; the spiders must pass the price
+  text on, which is the next task. (2) A missed "reserved" badge still logs "taip → ne"
+  (kept as it was). (3) A municipality-centre fallback carries the same precision label as
+  a village hit, so it can replace one; telling them apart needs a new precision value,
+  which is a change to the data model and so yours.
+- 10:22 The geocoding fix came back: the parser sends place names only ("Kluonalių k."
+  becomes "Kluonaliai", a house number stays with its street, a part that is only an
+  abbreviation or a number is dropped), the geocoder refuses a query that names no place
+  even when an old answer is cached (no cache row is deleted), and `regeocode_listings
+  --wrong-pins` sorts the geocoder's pins into junk, stale and far. One refinement went back
+  before I merge: a "stale" pin (made by an old spelling of a query) is not known to be
+  wrong, so it may only move to an answer at least as precise, never down to a district
+  centre.
+- 10:25 **Forms and dialogs merged** after the second audit said "merge" and my own read of
+  the rewritten guard and date fields. The note dialog opens with focus in the field;
+  viewing and reminder dates save once, one after another, never a half-typed or emptied
+  value, and a save belongs to the ad it was started for; leaving a changed form asks, and
+  a confirmed Back, Forward or outside link really goes there; an explicit "Atšaukti" on a
+  form closes it without asking. What that audit left (a stage save that can land on the
+  next ad, a repaint while a newer save waits, two weak tests) is in the last frontend
+  batch, started now with Sonnet: late answers, undo toasts, a failed triage decision,
+  "seen" lost on leaving, the settings switches, address search, two map timing bugs, and
+  two flows nobody tested (a failed save; the instant-alert switch).
+- 10:27 The scraper-walks branch came back (P6, P7, P10), all five findings shown first:
+  pamario-nt's walk now ends (its removed ads can be detected for the first time); a walk
+  counts as complete only when a page itself says it is the last (a pager, a result count),
+  not when a page merely brings nothing new; skelbiu stops fetching cards that name a place
+  outside the area (9 of 24 on the saved page); realu passes its status row on; and the
+  browser-profile lock, where the builder got up to six processes holding one profile at
+  once, can no longer be held twice. **One part I did not take as built:** with the new
+  rule skelbiu and alio would never be complete, because no saved page of theirs shows
+  where their list ends, so ads those two portals remove would have stayed active in your
+  list for ever. I sent it back: those two keep today's rule (the end is inferred) until a
+  last page of each is saved; the other seven sources get the stricter rule. The same
+  builder also closes the store's gap: every spider hands on what the page said about the
+  price when it read no number, so "Kaina sutartinė" is told from a missed selector.
+- 10:34 The whole browser suite on `main` with the forms branch in: **266 tests pass**, the
+  type check has 0 errors and the build is done; no restart of the app under test.
+- 10:38 **Geocoder fix merged** (262adba). On `main`: backend 3566 passed, scrapers 751,
+  lint clean, no migration drift. Its dry run on your real database, nothing written:
+  **of 514 active ads, 143 sit on a pin made by a query that names no place** ("junk"), and
+  10 on a pin made by an old spelling of a query ("stale"; these may well be right and
+  only move to an answer at least as precise). From now on new ads are geocoded by place
+  name only. The 143 stored ones keep their wrong pin until
+  `manage.py regeocode_listings --wrong-pins` runs for real, because the store now (rightly)
+  refuses to swap a stored pin for a less precise one. That run is a write to your
+  database, so it waits for your word.
 
 ### What you need to do after this round
 
