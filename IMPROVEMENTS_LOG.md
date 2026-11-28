@@ -1585,10 +1585,14 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   written at 12:56. On your real data the final rule logs the one true edit and nothing
   else.
 - 15:30 **End state.** Suites on the last code commit (8a50951): whole backend 3,595 pass,
-  scrapers 822, listings 1,670, lint clean, migrations in step; the browser suite's result
-  on it is in the next line. Nothing is pushed. The scan worker, the scheduler and every
-  other container run the final code. Change-log rows written today: 21 real (a seller's
-  edit), 22 to 25 false (the cause is fixed), 26 real, 27 the announced echo of 25.
+  none skipped; scrapers 822 (the one allowed skip); the whole browser suite 300 pass in
+  512 s, run after that commit; type check 0 errors and build done (at 444f701, no
+  frontend change since); lint clean; migrations in step. Nothing is pushed: `main` is
+  170 commits ahead of origin. All eleven containers run the final code (the scan worker
+  and the live browser since 17:20 your time, the rest since 16:39); the app answers at
+  `127.0.0.1`; no private copy of the app is left running. Change-log rows written today:
+  21 real (a seller's edit), 22 to 25 false (the cause is fixed), 26 real, 27 the
+  announced echo of 25.
 
 ### What you need to do after this round
 
