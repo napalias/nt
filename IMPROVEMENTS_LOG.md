@@ -951,7 +951,7 @@ items are yours to judge: 28 GB of images (6 GB unused) and 13 GB of build cache
 | R4-U1 | Triage-flow page fixes: U1, U4, U6, U7, U8, U10, U12, U13, part of U15, plus eleven items from the independent check. 16 new browser tests | Sonnet with the design skill; checked by Opus from screenshots at three widths | merged (b8733a9). On `main` after it: type check 0 errors, browser suite 183 pass |
 | R4-U2 | Health pages and the shell: V1 to V6, V8, V10, V11, V13, V14, the shell text in `DESIGN.md` | Sonnet with the design skill; checked by Opus from screenshots at three widths | merged 28 Nov (a1430b8), after your "do all" and my look at the fix-pass screenshots at full size (entry of 08:55 below). Built on branch `worktree-agent-a2dd8881e6d28c309`, 12 commits; the check said merge after three fixes, and all three and seven small ones went in first. The whole browser run this row was waiting for: 300 pass on `main` after the day's last code commit (8a50951) |
 | R4-I1 | Scan bookkeeping: I1, I2 and the cause of V1. A crawl that never finished is not the day's scan; a row left running past the source's time limit is closed as interrupted at every catch-up check; catch-up and health are judged per target, the worst target stands for the source and `last_error` names it. No schema or API change. 30 new tests, the expected ones failed first | Opus | merged (4f3c6d7) after you plugged in; I read the whole diff. Suites on `main` after it: backend 3192 passed, 2 skipped |
-| R4-P2 | Scraper data: P4 (one number and plot-size reader) and P3 (broker signatures cut from descriptions). 36 new or rewritten scraper tests | Opus | P4 merged (7f9bc8c, 948157f). P3 merged 28 Nov by option (b) of D20, which your "do all" chose: the filter (bfdfb13) with the store's side (ff850be), then four corrections from that day's live scans (27179a7, 5951d20, f0fa43d, 8a50951). Scrapers on `main` after the last of them: 822 pass, 1 skipped by design. A real broker's name, phone and e-mail in one saved test page are replaced by placeholders on `main` (25e110b); the old page remains in git history, and it is what GitHub still shows until `main` is pushed (entry of 17:15 on 28 Nov). P6 and P7 merged 28 Nov (6f80779) |
+| R4-P2 | Scraper data: P4 (one number and plot-size reader) and P3 (broker signatures cut from descriptions). 36 new or rewritten scraper tests | Opus | P4 merged (7f9bc8c, 948157f). P3 merged 28 Nov by option (b) of D20, which your "do all" chose: the filter (bfdfb13) with the store's side (ff850be), then four corrections from that day's live scans (27179a7, 5951d20, f0fa43d, 8a50951), and in the evening a fifth, the largest: the filter cut whole lines and with them facts; it now judges by the sentence (b51d938, entries of 19:10 and 21:00). Scrapers on `main` after the fourth: 822 pass, 1 skipped by design. A real broker's name, phone and e-mail in one saved test page are replaced by placeholders on `main` (25e110b); the old page remains in git history, and it is what GitHub still shows until `main` is pushed (entry of 17:15 on 28 Nov). P6 and P7 merged 28 Nov (6f80779) |
 | R4-C1 | Frontend input safety: note dialog focus, viewing dates, unsaved-edit guard: C1, C3, C4 (C5 went to R4-U2). I confirmed C3 and C4 in the source; C1 had to be shown by a failing browser test first | Sonnet | merged 28 Nov (22ca100), after your "do all" and an independent Opus audit that said "merge after fixes" (entry of 09:20 below). Built on branch `worktree-agent-ab0dfb9d0820fd63b`, 7 commits. All three were shown by failing browser tests and fixed: typing a note in triage right after opening it left the field empty (4 of 5 tests red); emptying one part of a viewing date sent an empty value, and three key presses sent three saves (8 of 14 red); leaving a changed form asked nothing (9 of 15 red). The whole browser run this row was waiting for: 300 pass on `main` after the day's last code commit (8a50951) |
 | R4-S1 | Origin check on every write and a real `ALLOWED_HOSTS`: S3, S4 | Opus | merged 28 Nov (e3fc4c5), after your "do all". Built on branch `worktree-agent-afd10706c6b81aa16`, 2 commits; before the fix a cross-site POST created a row (201). I read the middleware and its 65 tests. Both things this row was waiting for are done (entry of 09:10 below): the suites on `main` (backend 3258 passed right after the merge) and probes against your live app (a foreign Host gets 400, a write from another site 403, a write from the app's own page and from a tool pass). Your live backend knows the Mac's Wi-Fi address, which phones need under the new rule |
 
@@ -1730,6 +1730,41 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   the instant from the page's own clock and tries again (b64cd4d). After that it ran clean
   five times alone, and the whole map file ran clean (30 tests). A whole run with no error
   is still owed; it comes after the filter fix merges, on the final code.
+- 20:31 **Docker's virtual machine crashed again and your app was down for 11 minutes**
+  (22:31 to 22:42 your time). Docker's own log says its Linux kernel crashed, the same
+  kind of stop as at midday. You were away, so I brought it back as I did then: Docker
+  Desktop sat on its crash dialog (its two buttons are "Quit" and "Reset to factory
+  defaults"; the second would erase every volume and is never an option), I asked the app
+  to quit, started it again and ran `pnpm start`. After it: 11 containers up, list, map,
+  triage and API answer, Postgres ran its automatic recovery and is ready, and the row
+  counts are what they were (521 ads, 28 change rows, 115 scans) or higher (marks: the
+  duplicate check joined listings after the realu scan). No scan and no write of mine was
+  in flight. What was running: a builder's test runs and a read-only scan of mine. For the
+  rest of the night I ran one Docker job at a time. The lasting fix is item 2 below.
+- 21:00 **The description filter fix is merged** (b51d938), after three passes and my own
+  checks of each. The rule now:
+  - A call-me and a contact are judged by the **sentence**, not the line. A paragraph that
+    also holds "skambinkite" or a phone number loses that sentence only. "Kaina derinama,
+    skambinkite." stays, because real content comes before the call-me and nobody is named.
+  - A sentence that names a person, a job title, an agency or a contact still goes whole,
+    whatever fact it holds: no contact and no name is stored, even at the cost of a fact.
+  - Older gaps closed on the way, found by scanning all 521 stored descriptions: a phone
+    number typed "0+370…" or "06…" that the scrub missed (one ad had one stored), "Telefonu :"
+    as a contact label, "vadovas / vadovė" as a job title, and a name on the line *under* a
+    job title, also in capital letters. The next scan cuts those lines; no write to your
+    data was needed.
+  - The text that comes back at the next scan logs no "description changed". For a call-me
+    sentence the filter now keeps, until 5 Dec; for whole lines, only until 30 Nov
+    (`SIGNATURE_RETIRED_LINES_QUIET_UNTIL`), because a line a seller adds looks the same.
+  What I checked myself, not from the builder's word: 25 page-shaped lines through the
+  filter; the day's 173 real before-and-after texts through the store's own comparison in
+  both directions (the first scan logs nothing; of the returns one row is a seller's real
+  edit, ad 198, and one is a known false row to come, ad 468, a slogan in a text with no
+  line breaks); all six ads get their facts back (ad 263 from 92 words to 320); no text the
+  filter keeps holds an e-mail or a phone number; its own tests and the saved-pages proof,
+  which now also appends a contact to an existing line (384 more cases). The first version
+  the builder handed back failed my probes (a paragraph with a phone number was still cut
+  whole) and went back twice.
 
 ### What you need to do after this round
 
@@ -1751,28 +1786,31 @@ its dry-run numbers below.)*
      had already looked at.
    - **Broker signatures in ads no scan sees again:** cut from 3 inactive ads.
 2. **Give Docker's virtual machine room** (Docker Desktop, Settings, Resources): it has 8 GB
-   and no swap, and it killed processes for memory three times in two days, the third time
-   taking the whole app down for 24 minutes. Swap of 2 GB or more, or more memory, either
+   and no swap. In two days it killed processes for memory three times, and on 28 Nov its
+   kernel crashed twice under load, at midday (the app was down 24 minutes) and at 22:31
+   (11 minutes). Each time the app comes back only when someone restarts Docker; I did,
+   both times, but at night nobody would. Swap of 2 GB or more, or more memory, either
    helps. Your app uses about 2.7 GB of it; another project's Supabase stack 1.75 GB.
-3. **Four false rows in your change log** (ids 22, 23, 24, 25: three scrubbing leftovers and
-   one "Parduoda savininkas" lost with its phone number). They stay unless you remove them;
-   removing them is yours, by your own rule. Row 27 is their echo: when the ad of row 25
-   (ad 189, alio) was scanned again, "Parduoda savininkas" came back into its text and
-   that was logged too. Row 26 (a capital house marked reserved) is a real change. The
-   last entries of the log above say what was done about the cause; alio's full scan after
-   it wrote no other row. **realu (217 ads, houses and plots) gets its first scan on the
-   new rule tomorrow at 07:10, with nobody watching:** if an ad's history then shows a
-   "description changed" you do not believe, tell me the row. Or say "scan realu now" and I
-   start it with `pnpm scrape realu` and read what it writes; I do not start portal scans
-   on my own.
+3. **Six false rows in your change log** (ids 22, 23, 24, 25, 27 and 28), and one more to
+   come. They stay unless you remove them; removing them is yours, by your own rule.
+   - 22 to 25: three scrubbing leftovers and one "Parduoda savininkas" lost with its phone
+     number. 27 is the echo of 25: the fact came back at the next scan of ad 189.
+   - 28 (ad 465, realu): the filter cut a sentence about the neighbouring plots. That row
+     is how I found that the filter was cutting facts; the entries of 19:10 and 21:00 say
+     what was done.
+   - Still to come, once: ad 468 (realu). A slogan comes back into a text with no line
+     breaks, where it cannot be told from a sentence a seller added.
+   - Row 26 (a capital house marked reserved) and row 21 (ad 198) are real changes.
+   The morning scans of 29 Nov are the first on the final rule, on every source. If an
+   ad's history then shows a "description changed" you do not believe, tell me the row.
 4. **Look at `/duplicates`:** the duplicate check joined 29 new groups on 28 Nov (23 of
    plots), the effect of the corrected plot sizes. A wrong one can be split there.
 5. **Save a last page of three lists**, so their end need not be inferred:
    `pnpm inspect skelbiu`, `pnpm inspect alio`, `pnpm inspect capital`, each on a search
    that has more than one page. These ask the portals, so they are yours to run.
-6. **Other projects' containers** on this Mac were stopped when I restarted Docker Desktop
-   at 13:20 on 28 Nov. Those with a restart policy came back (another project's Supabase
-   stack did); start the others when you need them.
+6. **Other projects' containers** on this Mac were stopped when Docker went down and I
+   restarted it, at 13:20 and at 22:41 on 28 Nov. Those with a restart policy came back
+   (another project's Supabase stack did); start the others when you need them.
 7. **Nothing is pushed.** `git status -sb` shows how far `main` is ahead of origin.
 8. The decisions above that are still open: D12 (the committed permission file), D13
    (`PROTECT` on history), D14 (the taste calls), D15 (the build plan), D16 (the two
@@ -1804,21 +1842,34 @@ its dry-run numbers below.)*
 - **Phones.** The origin check and the phone gateway were tested against the private
   gateway in the browser suite and probed on your live app at `127.0.0.1`. No real phone
   on your Wi-Fi was used.
-- **Scans on the real sites.** Seen on 28 Nov with the merged code: domoplius, skelbiu,
-  meguvosbustas, pamario-nt, alginosnt, kretingosskelbimai, capital and alio. Only alio
-  (and capital's houses) scanned on the final description rule; the others scanned on the
-  rule as it stood at their hour and have nothing left to rewrite. **Not seen on any
-  version of it: realu**, whose first such scan is tomorrow at 07:10. The final rule is
-  proven on 22 saved pages, on alio's live scan and by the replay of today's 120 real
-  rewrites (texts of the 12:39 backup against the texts stored now); realu's live texts
-  were in none of the three. Never
-  seen on any real or saved page: a negotiable price ("Kaina sutartinė"); the tests
-  rewrite a saved page for it. Tomorrow's scans are also the first for capital's plots on
-  the fixed end-of-list rule.
-- **Pins.** The parser and the catch-up are proven by tests built from the queries found
-  in your geocode cache; the catch-up itself has only been dry-run on your data, and the
-  guessed name endings ("Kluonalių k." becomes "Kluonaliai") were never checked against
-  the real geocoder.
+- **Scans on the real sites.** Seen on 28 Nov with the merged code of their hour:
+  domoplius, skelbiu, meguvosbustas, pamario-nt, alginosnt, kretingosskelbimai, capital,
+  alio and, in the evening, realu (both targets complete). **The final description rule,
+  merged at 23:00 your time, has been on no live scan yet.** The morning scans of 29 Nov
+  are its first, on every source. What it is proven on: 22 saved pages (396 cases with a
+  contact on its own line, 384 with a contact appended to a line), and the day's 173 real
+  before-and-after texts read from the stored side, which stands in for the pages I do
+  not have. Never seen on any real or saved page: a negotiable price ("Kaina sutartinė");
+  the tests rewrite a saved page for it. Tomorrow's scans are also the first for
+  capital's plots on the fixed end-of-list rule.
+- **The description filter's limits**, known and accepted:
+  - A sentence that holds a person's name, a job title, an agency or a contact goes whole,
+    with any fact in it. Where the two goals meet, no stored contact wins.
+  - A short line with a job title in it goes as a signature: "Statybos darbų vadovas
+    prižiūrėjo visus darbus." would be cut. None is in your data today.
+  - Until 5 Dec a line a seller adds that holds a call-me word, and until 30 Nov any whole
+    line a seller adds with nothing else changed, logs no "description changed", and an
+    AI-cleaned text of that ad stays as it was. That is the price of putting the cut facts
+    back without false rows.
+  - Where the scrub removed a number long ago, a name that stood beside it cannot be told
+    from other words and stays.
+  - Noise that now stays because cutting it would risk a fact: "Susitarsime dėl apžiūros."
+    (13 ads of one broker), an agency's photo notice, a few slogans. None holds a contact.
+- **Pins.** The parser is proven by tests built from the queries found in your geocode
+  cache. The catch-up ran on your data on 28 Nov and moved 131 pins; I measured where
+  they went, not whether each is the right place: 117 of them are approximate pins at a
+  settlement or municipality. The guessed name endings ("Kluonalių k." becomes
+  "Kluonaliai") were never checked one by one against the real geocoder.
 - **Pages.** Every page that changed was compared before and after at three widths by a
   model that did not build it, on seed data; photos and map tiles do not load there, by
   design of the seed. Not checked on a real phone: the date pickers of iOS Safari. The five
