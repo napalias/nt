@@ -29,6 +29,7 @@ export { default as Toaster } from './Toaster.svelte';
 
 export { attention } from './attention.svelte';
 export { toast } from './toast.svelte';
+export { UnsavedGuard, unsavedDialog } from './unsaved.svelte';
 export { cx } from './cx';
 export * from './format';
 export type { IconName } from './Icon.svelte';

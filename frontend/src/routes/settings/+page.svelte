@@ -4,12 +4,15 @@
 	import {
 		ActionBar,
 		Button,
+		ConfirmDialog,
 		ErrorNotice,
 		Field,
 		NumberInput,
 		PageHeader,
 		Skeleton,
 		Switch,
+		UnsavedGuard,
+		unsavedDialog,
 		formatDistance,
 		toast
 	} from '$lib/ui';
@@ -44,6 +47,8 @@
 	const dirty = $derived(current !== baseline);
 
 	let saving = $state(false);
+	// Leaving with changes in the form asks first (not while the form is still loading).
+	const guard = new UnsavedGuard(() => !loading && !loadError && dirty);
 	let errors = $state<Partial<Record<'radius' | 'home' | 'limit' | 'form', string>>>({});
 	let savedSummary = $state('');
 
@@ -130,7 +135,12 @@
 	<title>Nustatymai — NT Paieška</title>
 </svelte:head>
 
-<PageHeader title="Nustatymai" description="Numatytasis spindulys ir namų taškas." />
+<PageHeader
+	title="Nustatymai"
+	description="Numatytasis spindulys, namų taškas, atstumo riba, dienos suvestinė ir telefono prieiga."
+/>
+
+<ConfirmDialog bind:open={guard.open} {...unsavedDialog} onconfirm={guard.proceed} />
 
 <div class="page-container pb-10">
 	{#if loading}

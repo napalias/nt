@@ -13,6 +13,8 @@ Do:
 - Put view/filter state in the URL (`SegmentedControl param="view"`).
 - Stick header-like and footer-like bars with `top-header` / `ActionBar`; content scrolls under them.
 - Text in Lithuanian; use `format.ts` for prices, areas, plots, distances, dates and `plural`.
+- A form that can lose what the owner typed uses `UnsavedGuard` with `unsavedDialog` (`lib/ui/unsaved.svelte.ts`, used by `/settings`, `FilterForm`, `/keywords`): `const guard = new UnsavedGuard(() => dirty)` and `<ConfirmDialog bind:open={guard.open} {...unsavedDialog} onconfirm={guard.proceed} />`. It asks when the form has changes and the owner leaves the page (link, Back, Forward, `goto`; the browser's own prompt covers closing the tab) or opens another form over it (`guard.ask`). It does not ask when nothing changed, for a link to the page he is already on, after a save, or for the form's own "Atšaukti" (`guard.bypass`): the owner already said discard.
+- A dialog with a text field opens with focus in the field (the caret after any text); a dialog without one keeps focus on its close button, so a stray Enter or Space cannot confirm. `Dialog` does this itself; focus returns to the opener on close.
 
 Don't:
 - No cards inside cards, no boxes around things that need no box, no hover fills on non-interactive things, no decorative icons (an icon must add meaning), no gradients, no coloured side borders, no shadows on cards (shadows are for overlays only).
