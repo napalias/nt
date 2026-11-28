@@ -11,7 +11,7 @@
 		class="group inline-flex h-10 min-w-10 items-center justify-center"
 	>
 		<span
-			class="inline-flex h-8 items-center gap-1.5 rounded-full bg-status-warning-soft px-2.5 text-sm font-medium text-status-warning ring-1 ring-inset ring-status-warning-line group-hover:brightness-95"
+			class="inline-flex h-8 items-center gap-1.5 rounded-full bg-status-warning-soft px-2 text-sm sm:px-2.5 font-medium text-status-warning ring-1 ring-inset ring-status-warning-line group-hover:brightness-95"
 		>
 			<Icon name="alert-triangle" size={14} />
 			<span class="tabular-nums">{attention.count}</span>

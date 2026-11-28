@@ -118,7 +118,7 @@
 	</a>
 
 	<header class="sticky top-0 z-40 h-header border-b border-line bg-surface">
-		<div class="page-container flex h-full items-center gap-1.5 sm:gap-6">
+		<div class="page-container flex h-full items-center gap-1 sm:gap-6">
 			<a href="/listings" class="shrink-0 text-base font-semibold tracking-tight text-ink">
 				NT<span class="hidden sm:inline">&nbsp;Paieška</span>
 			</a>
