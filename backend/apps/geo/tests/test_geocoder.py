@@ -152,17 +152,22 @@ class TestQueries:
     def test_queries_are_tried_in_order_and_the_first_hit_wins(self, get):
         get.side_effect = [answer(), answer(house(rank=26)), answer(house(rank=19))]
 
-        hit = geocode(["a, b", "a", "c"])
+        # Place names, not one-letter stand-ins: a one-letter part names no place and is
+        # refused unasked (lt_address.is_place_query).
+        hit = geocode(["Žinių g., Stančiai", "Stančiai", "Kretinga"])
 
-        assert [call.kwargs["params"]["q"] for call in get.call_args_list] == ["a, b", "a"]
-        assert hit.query == "a"
+        assert [call.kwargs["params"]["q"] for call in get.call_args_list] == [
+            "Žinių g., Stančiai",
+            "Stančiai",
+        ]
+        assert hit.query == "Stančiai"
         assert hit.precision == "street"
 
     @patch(GET)
     def test_all_queries_missing_gives_none(self, get):
         get.return_value = answer()
 
-        assert geocode(["a", "b"]) is None
+        assert geocode(["Stančiai", "Kretinga"]) is None
         assert GeocodeCache.objects.filter(found=False).count() == 2
 
     @patch(GET)
