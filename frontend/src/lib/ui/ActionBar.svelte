@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { bottomBars } from './bars.svelte';
 	import { cx } from './cx';
 
 	interface Props {
@@ -10,10 +11,17 @@
 	}
 
 	let { position = 'bottom', children, class: className = '' }: Props = $props();
+
+	let bar = $state<HTMLElement>();
+	// A bottom bar tells the toasts how high it is, so they stack above it.
+	$effect(() => {
+		if (position === 'bottom' && bar) return bottomBars.track(bar);
+	});
 </script>
 
 <!-- The pinned strip of a page: stays on screen while the content scrolls under it. -->
 <div
+	bind:this={bar}
 	class={cx(
 		'sticky z-20 border-line bg-surface',
 		position === 'bottom' ? 'bottom-0 border-t pb-[env(safe-area-inset-bottom)]' : 'top-header border-b',
