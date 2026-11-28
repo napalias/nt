@@ -24,6 +24,7 @@ import re
 import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
 from apps.listings.scrub import EMAIL_RE, PHONE_RE
 
@@ -406,3 +407,36 @@ def without_cut_signature(stored: str, incoming: str) -> str:
     if stored != incoming and _differs_only_by_leftovers(stored, gone, incoming):
         return incoming
     return _without(stored, gone) if gone else stored
+
+
+# --- The rollout quiet rule (store._changes, settings.SIGNATURE_ROLLOUT_*) -------------------
+
+_WORD_CHARS = re.compile(r"[^\W_]+")
+
+
+def _word_keys(text: str) -> list[str]:
+    """The words of a text (runs of letters and digits), NFKC, case folded."""
+    return [unicodedata.normalize("NFKC", w).casefold() for w in _WORD_CHARS.findall(text)]
+
+
+def only_short_cuts(stored: str, incoming: str, *, max_run_words: int, max_share: float) -> bool:
+    """Whether `incoming` is `stored` with a few short runs of words deleted and nothing added,
+    replaced or moved. Words only: punctuation and spacing never count, so a text that differs
+    in them alone passes. Each deleted run is at most `max_run_words` words, all deleted words
+    together at most `max_share` of the stored text's words.
+
+    The page side cuts a contact line by what only the page has (a number next to its cue);
+    the scrubbed stored text keeps a leftover no stored-side rule can know for one ("Daugiau
+    informacijos" of "Daugiau informacijos tel. +370 ..."). This is what such a cut looks like."""
+    old, new = _word_keys(stored or ""), _word_keys(incoming or "")
+    if old == new:
+        return True
+    deleted = 0
+    matcher = SequenceMatcher(None, old, new, autojunk=False)
+    for tag, start, end, _, _ in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        if tag != "delete" or end - start > max_run_words:
+            return False
+        deleted += end - start
+    return deleted <= max_share * len(old)

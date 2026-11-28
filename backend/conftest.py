@@ -44,6 +44,14 @@ def houses_only_scans(settings):
 
 
 @pytest.fixture(autouse=True)
+def signature_rollout_window_closed(settings):
+    """The change log's tests describe the rule outside the signature rollout window (a seller
+    who deletes a line is logged), whatever today's date. A test of the window opens it with
+    SIGNATURE_ROLLOUT_QUIET_UNTIL itself (apps/listings/tests/test_store_signature.py)."""
+    settings.SIGNATURE_ROLLOUT_QUIET_UNTIL = ""
+
+
+@pytest.fixture(autouse=True)
 def notify_recipient(settings):
     """Digest emails need a recipient. Tests use a placeholder, never a real address."""
     settings.NOTIFY_EMAIL = "digest@example.test"

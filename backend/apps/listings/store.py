@@ -48,7 +48,7 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
@@ -67,7 +67,7 @@ from apps.listings.normalize import (
     reserved_from_raw,
     utilities_from_raw,
 )
-from apps.listings.signature import without_cut_signature
+from apps.listings.signature import only_short_cuts, without_cut_signature
 
 logger = logging.getLogger(__name__)
 
@@ -393,6 +393,30 @@ def _old_values(row: Listing) -> dict[str, Any]:
     return old
 
 
+def _rollout_quiet(before: object, after: object) -> bool:
+    """Whether, inside the signature rollout window, a description difference is the parser's:
+    the sighting only lost a few short runs of words (signature.only_short_cuts), the shape of
+    a contact line the spiders now cut whole by its number while the scrubbed stored text kept
+    a leftover nobody can recognise. Off when SIGNATURE_ROLLOUT_QUIET_UNTIL is empty, after
+    that date, or when it is not an ISO date (logged): then the rule above alone decides."""
+    until = str(settings.SIGNATURE_ROLLOUT_QUIET_UNTIL or "").strip()
+    if not until:
+        return False
+    try:
+        last_day = date.fromisoformat(until)
+    except ValueError:
+        logger.warning("SIGNATURE_ROLLOUT_QUIET_UNTIL is not an ISO date: %r; rule off", until)
+        return False
+    if timezone.localdate() > last_day:
+        return False
+    return only_short_cuts(
+        str(before or ""),
+        str(after or ""),
+        max_run_words=int(settings.SIGNATURE_ROLLOUT_MAX_CUT_WORDS),
+        max_share=float(settings.SIGNATURE_ROLLOUT_MAX_CUT_SHARE),
+    )
+
+
 def _changes(row: Listing, new: Mapping[str, Any]) -> list[tuple[str, str, str]]:
     """(column, old text, new text) for each CHANGE_LOG_FIELDS column the sighting changes.
 
@@ -407,8 +431,10 @@ def _changes(row: Listing, new: Mapping[str, Any]) -> list[tuple[str, str, str]]
     The stored description is compared without the signature lines the scrapers' filter now
     cuts and the sighting no longer has (signature.without_cut_signature): that difference is
     the parser's, not the seller's, so it is no change, and next to a real edit the row shows
-    the edit only."""
+    the edit only. Until SIGNATURE_ROLLOUT_QUIET_UNTIL a description that still differs only by
+    a few short deleted runs of words is the parser's change too (_rollout_quiet)."""
     old = _old_values(row)
+    stored_description = old.get("description")
     if "description" in new:
         old["description"] = without_cut_signature(old["description"], new["description"])
     found: list[tuple[str, str, str]] = []
@@ -417,6 +443,12 @@ def _changes(row: Listing, new: Mapping[str, Any]) -> list[tuple[str, str, str]]
             continue
         before, after = old[name], new[name]
         if compared(before) == compared(after):
+            continue
+        # Against the text with the recognised signature out, or as stored: the stored-side
+        # reading of a text joined with spaces can cut more than the page did.
+        if name == "description" and (
+            _rollout_quiet(before, after) or _rollout_quiet(stored_description, after)
+        ):
             continue
         if name == "description":
             found.append((name, *_text_excerpts(before, after)))

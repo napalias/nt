@@ -4,7 +4,10 @@ new text and hash quietly (no ListingChange row, the AI-cleaned text kept); any 
 difference is the seller's, as before. The saved pages of each spider: scrapers/tests/
 test_description_rescan.py."""
 
+from datetime import timedelta
+
 import pytest
+from django.utils import timezone
 
 from apps.listings.models import Listing, ListingChange, PriceChange
 from apps.listings.signature import clean_lines
@@ -246,3 +249,59 @@ def test_who_sells_in_the_middle_of_the_text_is_no_change_either():
     listing = held("Namas.\nParduoda savininkas,\nŠildymas dujinis.")
     rescan(clean_lines(["Namas.", "Parduoda savininkas, tel. +370 600 00000", "Šildymas dujinis."]))
     assert rows(listing) == []
+
+
+STORED = "Namas su sodu. Daugiau informacijos Šildymas dujinis, vanduo miesto. Kaina 90 000 Eur."
+INCOMING = "Namas su sodu. Šildymas dujinis, vanduo miesto. Kaina 90 000 Eur."
+
+
+class TestRolloutWindow:
+    """SIGNATURE_ROLLOUT_QUIET_UNTIL: a short deletion nothing else explains is the parser's
+    change until the date, the seller's after it. A real edit is always logged."""
+
+    def window_ends(self, settings, days_from_today: int) -> None:
+        end = timezone.localdate() + timedelta(days=days_from_today)
+        settings.SIGNATURE_ROLLOUT_QUIET_UNTIL = end.isoformat()
+
+    def test_inside_the_window_the_new_text_is_stored_quietly(self, settings):
+        self.window_ends(settings, 0)
+        listing = held(STORED)
+        rescan(INCOMING)
+        assert rows(listing) == []
+        listing.refresh_from_db()
+        assert listing.description_raw == INCOMING
+        assert listing.description_clean == CLEAN
+
+    def test_one_day_after_the_window_the_same_input_logs_a_row(self, settings):
+        self.window_ends(settings, -1)
+        listing = held(STORED)
+        rescan(INCOMING)
+        assert [field for field, _, _ in rows(listing)] == ["description"]
+
+    def test_an_empty_date_switches_it_off(self, settings):
+        settings.SIGNATURE_ROLLOUT_QUIET_UNTIL = ""
+        listing = held(STORED)
+        rescan(INCOMING)
+        assert [field for field, _, _ in rows(listing)] == ["description"]
+
+    @pytest.mark.parametrize(
+        "incoming",
+        [
+            STORED + " Naujas stogas.",  # a sentence added
+            STORED.replace("90 000", "85 000"),  # a price word changed
+            "Šildymas dujinis, vanduo miesto. Namas su sodu. Kaina 90 000 Eur.",  # moved
+        ],
+    )
+    def test_a_real_edit_inside_the_window_is_logged(self, settings, incoming):
+        self.window_ends(settings, 3)
+        listing = held(STORED)
+        rescan(incoming)
+        assert [field for field, _, _ in rows(listing)] == ["description"]
+        listing.refresh_from_db()
+        assert listing.description_clean == ""
+
+    def test_a_line_that_comes_back_is_an_addition_and_is_logged(self, settings):
+        self.window_ends(settings, 3)
+        listing = held(INCOMING)
+        rescan(STORED)
+        assert [field for field, _, _ in rows(listing)] == ["description"]
