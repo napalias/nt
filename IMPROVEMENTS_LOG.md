@@ -1097,6 +1097,19 @@ Times in this list are UTC; your clock in Vilnius is two hours ahead.
   None of the three is merged. Their private copies are still up (three, paused with the
   machine). When the Mac wakes they carry on; each merges only after its check, like the
   ones before.
+- 28 Nov, 08:00 (10:00 your time). The Mac is awake again, on battery at 46% with about half
+  an hour left, and you are away. The origin-check builder reported in the night: built,
+  backend 3257 pass and the browser suite 187 pass in its copy, `test_lan` included.
+  **I did not merge it.** It is the one change that can lock a real page or your phone out
+  (it refuses every write from an unknown origin and every unknown Host), and proving it
+  against your live app takes about twenty minutes of heavy work the battery does not have.
+  It waits on branch `worktree-agent-afd10706c6b81aa16` (4a5b627, 285b4bd). One thing to
+  know before it lands: with it, a phone on the Wi-Fi can mark ads only while the backend
+  knows the Mac's Wi-Fi address (`LAN_HOST`, set by `pnpm start` and `pnpm restart`); after
+  a plain `docker compose up` a phone could still read, and every mark would be refused.
+- 08:03 The two builders still working (health pages fix pass; forms and dialogs) were told
+  to commit what is green, stop their private copies and report: your pause rule. The
+  origin-check builder's dependency cache and test databases are removed; disk 1.6 GB.
 
 ### What you need to do after this round
 
