@@ -41,23 +41,27 @@ class Sites(E2ETestCase):
 
     def test_the_same_source_state_has_the_same_word_here_and_on_scans(self):
         self.open("/sites")
-        here = {}
-        for name in ("Aruodas.lt", "Realu.lt"):
+        self.open("/sites")
+
+        def badge(name: str):
             row = self.page.get_by_role("listitem").filter(has_text=name).first
-            badge = row.locator("span.rounded-full").last
-            here[name] = badge.inner_text().strip()
-            if name == "Realu.lt":
-                # Never scanned: grey "Tikrinama", not the green of a scan that worked.
-                self.assertNotIn("success", badge.get_attribute("class") or "")
+            return row.locator("span.rounded-full").last
+
+        # A site that is switched off is "Išjungta" (grey), one that is scanned "Tikrinama"
+        # (green), and the two never look alike or share a colour with "Netikrinama".
+        off, on, skipped = badge("Aruodas.lt"), badge("Domoplius.lt"), badge("NT Kretinga")
+        expect(off).to_have_text("Išjungta")
+        expect(on).to_have_text("Tikrinama")
+        expect(skipped).to_have_text("Netikrinama")
+        self.assertIn("text-status-success", on.get_attribute("class") or "")
+        self.assertNotIn("text-status-success", off.get_attribute("class") or "")
+        self.assertNotEqual(on.get_attribute("class"), skipped.get_attribute("class"))
+        # /scans says "Išjungta" for the same off source, in the same words.
         self.open("/scans")
         sources = self.page.get_by_role("region", name="Šaltiniai")
-        off = sources.get_by_text("Aruodas.lt", exact=True).locator("..").inner_text()
-        self.assertIn(here["Aruodas.lt"], off)
-        scans_row = sources.get_by_role("listitem").filter(
-            has=self.page.get_by_role("link", name="Realu.lt")
+        expect(sources.get_by_text("Aruodas.lt", exact=True).locator("..")).to_contain_text(
+            "Išjungta"
         )
-        expect(scans_row.get_by_text(here["Realu.lt"], exact=True)).to_be_visible()
-        self.assertEqual({"Aruodas.lt": "Išjungta", "Realu.lt": "Tikrinama"}, here)
 
     def test_a_list_that_does_not_match_the_crawlers_is_an_error_not_a_green_card(self):
         def answer(route) -> None:

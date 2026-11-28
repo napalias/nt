@@ -33,10 +33,14 @@ class Duplicates(E2ETestCase):
         expect(self.page.get_by_text("Kodėl neaišku.")).to_be_visible()
         # What agrees and what differs are two lines, never one sentence that says both.
         agree = self.page.get_by_text(re.compile(r"^Sutampa: "))
-        differ = self.page.get_by_text(re.compile(r"^Skiriasi: "))
+        differ = self.page.get_by_text(re.compile(r"^Skiriasi arba nežinoma: "))
         expect(agree).to_have_count(1)
         expect(differ).to_have_count(1)
-        self.assertNotIn("sutampa tik", self.page.locator("body").inner_text().lower())
+        body = self.page.locator("body").inner_text().lower()
+        self.assertNotIn("sutampa tik", body)
+        # The label carries the verb, so the items do not repeat it ("Sutampa: adresas sutampa").
+        self.assertNotRegex(agree.inner_text(), r"^Sutampa: .*\bsutampa\b")
+        self.assertNotRegex(differ.inner_text(), r"skiriasi\b.*skiriasi\b|nesutampa")
 
         # Answer: the verdict is sent at once, not held back.
         self.page.get_by_role("button", name="Skirtingi objektai").click()

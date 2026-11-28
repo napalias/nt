@@ -37,14 +37,37 @@ class Scans(E2ETestCase):
         # The count leads to the item.
         link = row.get_by_role("link", name="1 laukia")
         expect(link).to_have_attribute("href", "#attention-capital")
+        # ...and is a 40 px target although it reads as a 16 px line.
+        self.assertGreaterEqual(link.bounding_box()["height"], 40)
         link.click()
         item = self.page.locator("#attention-capital")
-        expect(item).to_be_in_viewport()
         expect(item.get_by_role("heading", name="Capital.lt")).to_be_visible()
+        # The page scrolled the item up under the header (it sat about 300 px down before;
+        # the scroll is animated, so wait for it to arrive).
+        self.retry(lambda: self.assertLess(item.bounding_box()["y"], 140), "scrolling to the item")
 
     def test_a_link_from_another_page_scrolls_to_the_item(self):
         self.open("/scans#attention-capital")
-        expect(self.page.locator("#attention-capital")).to_be_in_viewport()
+        item = self.page.locator("#attention-capital")
+        expect(item).to_be_in_viewport()
+        self.retry(lambda: self.assertLess(item.bounding_box()["y"], 140), "scrolling to the item")
+
+    def test_the_steps_reader_copes_with_an_indented_first_line(self):
+        self.open("/scans")
+        counts = self.page.evaluate(
+            """async () => {
+                const { parseSteps } = await import('/src/lib/scans/steps.ts');
+                const steps = (text) => parseSteps(text).steps.length;
+                return [
+                    steps('  1. indented first\\n2. second'),
+                    steps('   docker compose exec x\\n1. later'),
+                    steps(''),
+                    steps('1. one\\n   continued\\n2. two'),
+                    steps('plain line\\nanother')
+                ];
+            }"""
+        )
+        self.assertEqual([2, 2, 0, 2, 2], counts)
 
     def test_the_history_columns_and_source_states_use_one_word_each(self):
         self.open("/scans")
@@ -60,16 +83,18 @@ class Scans(E2ETestCase):
             has_text=re.compile(r"^\s*(Nauji)?\s*\d+\s*$")
         )
         self.assertEqual(0, green_counts.count())  # ("Sėkminga" badges are green, as they should)
-        # A source that is off is "Išjungta", a source never scanned is "Tikrinama" (grey).
+        # A source that is off is "Išjungta"; one never scanned has its own grey word, because
+        # "Tikrinama" is the green word of /sites.
         sources = self.page.get_by_role("region", name="Šaltiniai")
         expect(sources.get_by_text("Sustabdyta")).to_have_count(0)
         expect(sources.get_by_text("Nežinoma")).to_have_count(0)
+        expect(sources.get_by_text("Tikrinama", exact=True)).to_have_count(0)
         aruodas = sources.get_by_text("Aruodas.lt", exact=True).locator("..")
         expect(aruodas).to_contain_text("Išjungta")
         realu = sources.get_by_role("listitem").filter(
             has=self.page.get_by_role("link", name="Realu.lt")
         )
-        never = realu.get_by_text("Tikrinama", exact=True)
+        never = realu.get_by_text("Dar nenuskaitytas", exact=True)
         expect(never).to_be_visible()
         self.assertNotIn("success", never.get_attribute("class") or "")
 
@@ -96,26 +121,37 @@ class Scans(E2ETestCase):
         expect(steps.nth(0)).to_contain_text("Atsidarykite")
         expect(steps.nth(1)).to_contain_text("Jei nuskaitymas veikia")
         expect(steps.nth(1)).to_contain_text("Jei sąraše tik seni skelbimai")
-        expect(steps.nth(2)).to_contain_text("Tada čia paspauskite „Sutvarkyta, tęsti skenavimą“")
+        # Step 3 names the button that sits under it, in the same words.
+        button = item.get_by_role("button", name="Sutvarkyta, nuskaityti")
+        expect(button).to_be_visible()
+        label = button.inner_text().strip()
+        self.assertEqual("Sutvarkyta, nuskaityti", label)
+        expect(steps.nth(2)).to_contain_text(f"Tada čia paspauskite „{label}“")
         # The address is a link that opens in a new tab.
         address = steps.nth(0).get_by_role("link")
         expect(address).to_have_text("https://capital.e2e.invalid/paieska")
         expect(address).to_have_attribute("href", "https://capital.e2e.invalid/paieska")
         expect(address).to_have_attribute("target", "_blank")
-        # The command is in the code row of step 2, with its copy button, on one line.
+        # The command is in the code row of step 2, with its copy button, and the whole of it
+        # can be read: it wraps instead of being cut off behind a sideways scroll.
         command = steps.nth(1).locator("code")
         expect(command).to_have_count(1)
         expect(command).to_contain_text(
             "retire_listings --source capital --property-type house --not-seen-since"
         )
         expect(command).to_contain_text("--dry-run")
-        self.assertEqual(
-            "nowrap", command.evaluate("e => getComputedStyle(e).whiteSpace"), "the command wraps"
-        )
-        expect(steps.nth(1).get_by_role("button", name="Kopijuoti")).to_be_visible()
+        fits = command.evaluate("e => e.scrollWidth <= e.clientWidth")
+        self.assertTrue(fits, "the command scrolls sideways instead of wrapping")
+        # "Kopijuoti" copies exactly the command that is shown.
+        self._context.grant_permissions(["clipboard-read", "clipboard-write"])
+        shown = command.inner_text()
+        self.assertEqual(shown, shown.strip(), "the code row has stray spaces around the command")
+        steps.nth(1).get_by_role("button", name="Kopijuoti").click()
+        expect(self.toast("Komanda nukopijuota")).to_be_visible()
+        self.assertEqual(shown, self.page.evaluate("navigator.clipboard.readText()"))
         # The prose has no command inside it: it is not repeated as running text.
         expect(item.get_by_text("retire_listings")).to_have_count(1)
-        expect(item.get_by_role("button", name="Sutvarkyta, nuskaityti iš naujo")).to_be_visible()
+        expect(item.get_by_role("button", name="Sutvarkyta, nuskaityti")).to_be_visible()
         # The header says the same number.
         expect(self.indicator()).to_have_accessible_name("Reikia dėmesio: 1")
 

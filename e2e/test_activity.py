@@ -46,7 +46,7 @@ class Activity(E2ETestCase):
         expect(item).to_contain_text("Nuskaitymas nerado daugumos skelbimų")
         expect(item).to_contain_text("nerado 9 iš 12 aktyvių skelbimų")
         # The same two buttons as /scans, worded the same way ("nuskaitymas", not "skenavimas").
-        expect(item.get_by_role("button", name="Sutvarkyta, nuskaityti iš naujo")).to_be_enabled()
+        expect(item.get_by_role("button", name="Sutvarkyta, nuskaityti")).to_be_enabled()
         expect(item.get_by_role("button", name="Atmesti")).to_be_enabled()
         expect(item.get_by_role("button", name="Išspręsta")).to_have_count(0)
         # A mass-miss item is not solved in a browser: no button for it, and no "unavailable" line.
@@ -94,7 +94,7 @@ class Activity(E2ETestCase):
         expect(browser).to_be_visible()
         expect(browser).to_be_disabled()  # the live browser is not running
         expect(block.get_by_text("Gyva naršyklė neprieinama")).to_be_visible()
-        expect(block.get_by_role("button", name="Sutvarkyta, nuskaityti iš naujo")).to_be_visible()
+        expect(block.get_by_role("button", name="Sutvarkyta, nuskaityti")).to_be_visible()
         expect(block.get_by_role("button", name="Atmesti")).to_be_visible()
         mass_miss = section.get_by_role("listitem").filter(
             has=self.page.get_by_role("heading", name="Capital.lt")
@@ -240,6 +240,57 @@ class ActivityOnAPhone(E2ETestCase):
         ordered = sorted(boxes.values(), key=lambda b: b["x"])
         for left, right in zip(ordered, ordered[1:]):
             self.assertLessEqual(left["x"] + left["width"], right["x"] + 0.5)
+
+    def test_a_two_digit_count_in_the_pill_overlaps_nothing(self):
+        # Twelve open items, answered in the browser: only the header count follows.
+        def answer(route) -> None:
+            response = route.fetch()
+            items = response.json()
+            if not items:
+                route.fulfill(response=response, json=items)
+                return
+            route.fulfill(
+                response=response,
+                json=[{**items[0], "id": items[0]["id"] + n} for n in range(12)],
+            )
+
+        self.page.route(lambda url: "/api/attention/" in url and "status=open" in url, answer)
+        self.open("/activity")
+        header = self.page.locator("header").first
+        pill = header.get_by_role("link", name="Reikia dėmesio: 12")
+        expect(pill).to_be_visible()
+        links = header.get_by_role("navigation", name="Pagrindinė").get_by_role("link").all()
+        boxes = [link.bounding_box() for link in links]
+        boxes.append(pill.bounding_box())
+        boxes.append(header.get_by_role("button", name="Daugiau").bounding_box())
+        for box in boxes:
+            self.assertGreaterEqual(box["width"], 40)
+            self.assertGreaterEqual(box["height"], 40)
+            self.assertLessEqual(box["x"] + box["width"], PHONE["width"])
+        ordered = sorted(boxes, key=lambda b: b["x"])
+        for left, right in zip(ordered, ordered[1:]):
+            self.assertLessEqual(left["x"] + left["width"], right["x"] + 0.5, "header items overlap")
+        # The pill text does not wrap and the page does not scroll sideways.
+        self.assertEqual(56, header.bounding_box()["height"])
+        self.assertEqual(
+            1, pill.locator("span.tabular-nums").evaluate("e => e.getClientRects().length")
+        )
+        widths = self.page.evaluate(
+            "({doc: document.documentElement.scrollWidth, view: window.innerWidth})"
+        )
+        self.assertLessEqual(widths["doc"], widths["view"])
+
+    def test_the_two_buttons_of_an_item_share_one_row(self):
+        if not self.api.get("/attention/?status=open"):
+            self.fail("no open attention item: run `bash scripts/wt.sh e2e seed`")
+        self.open("/activity")
+        item = self.page.get_by_role("region", name=re.compile(r"^Reikia jūsų")).get_by_role(
+            "listitem"
+        ).first
+        resolve = item.get_by_role("button", name="Sutvarkyta, nuskaityti").bounding_box()
+        dismiss = item.get_by_role("button", name="Atmesti").bounding_box()
+        self.assertEqual(round(resolve["y"]), round(dismiss["y"]), "Atmesti wrapped to its own line")
+        self.assertLessEqual(dismiss["x"] + dismiss["width"], PHONE["width"] - 16)
 
     def test_only_one_compact_row_is_pinned_under_the_app_header(self):
         self.open("/activity")
