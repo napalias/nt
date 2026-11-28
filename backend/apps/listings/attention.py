@@ -141,8 +141,8 @@ def what_to_do(
             "profilis su užblokuotu puslapiu (jei ne, spauskite „Spręsti naršyklėje“).\n"
             "2. Ten išspręskite patikrą arba prisijunkite patys (programa slaptažodžių "
             "nesaugo).\n"
-            "3. Paspauskite „Uždaryti“ arba „Sutvarkyta, nuskaityti“: šaltinis bus nuskaitytas iš naujo "
-            "toje pačioje naršyklėje su ta pačia sesija."
+            "3. Paspauskite „Uždaryti“ arba „Sutvarkyta, nuskaityti“: šaltinis bus nuskaitytas iš "
+            "naujo toje pačioje naršyklėje su ta pačia sesija."
         )
     if kind in SESSION_KINDS:
         where = f" ({url})" if url else ""
