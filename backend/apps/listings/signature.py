@@ -55,6 +55,13 @@ ROLE_LINE = re.compile(
 )
 # A role line longer than this is a sentence about the property, not a job title.
 ROLE_LINE_MAX_CHARS = 60
+# A line about who sells or lets ("Namą parduoda pats savininkas", "Savininkas parduoda be
+# tarpininkų", "Butą parduoda savininkai") is a fact about the offer (no broker, no commission),
+# never a job title. No signature on the saved pages has a selling or letting verb: "Įmonės
+# savininkė", "Pardavimų vadybininkė", "Sertifikuota brokerė nr. ...", "NT agentams – kviečiame
+# bendradarbiauti!". "parduo" is the verb (parduoda, parduodu, parduos), not "pardavimų", the
+# sales department; "nuomoj" is the verb (nuomoja, išnuomojamas), not "nuomos".
+WHO_SELLS = re.compile(r"parduo|nuomoj|be\s+tarpinink|\bpats\b|\bpati\b", re.IGNORECASE)
 # Two or three capitalised words, nothing else: what an agent's name looks like on its own line.
 NAME_LINE = re.compile(r"^[A-ZĄČĘĖĮŠŲŪŽ][a-ząčęėįšųūž]+(?:\s+[A-ZĄČĘĖĮŠŲŪŽ][a-ząčęėįšųūž-]+){1,2}$")
 # A web address inside a line that is otherwise kept ("... puslapyje www.agency.lt."), and the
@@ -115,7 +122,11 @@ def _verdicts(
         ):
             texts.append(None)
             continue
-        if ROLE_LINE.search(line) and len(line) < ROLE_LINE_MAX_CHARS:
+        if (
+            ROLE_LINE.search(line)
+            and len(line) < ROLE_LINE_MAX_CHARS
+            and not WHO_SELLS.search(line)
+        ):
             # the line above a job title is the person's name
             if kept and NAME_LINE.match(texts[kept[-1]] or ""):
                 texts[kept.pop()] = None

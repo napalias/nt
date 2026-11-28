@@ -81,3 +81,35 @@ class TestWithoutCutSignature:
     def test_empty_texts(self):
         assert without_cut_signature("", "Namas.") == ""
         assert strip_signature("") == ""
+
+
+# Who is selling is a fact about the offer (no broker, no commission), not a job title.
+SELLER_LINES = (
+    "Namą parduoda pats savininkas",
+    "Parduoda savininkas.",
+    "Savininkas parduoda be tarpininkų",
+    "Savininkė nuomoja trumpam laikui.",
+)
+OWNER_SIGNED = "\n".join(
+    [
+        "Parduodamas namas su 12 a sklypu.",
+        *SELLER_LINES,
+        "Agentas Pavardenis",
+        "Įmonės savininkė",
+    ]
+)
+
+
+class TestWhoIsSelling:
+    def test_a_line_saying_who_sells_is_kept_and_the_title_under_a_name_is_cut(self):
+        expected = "\n".join(["Parduodamas namas su 12 a sklypu.", *SELLER_LINES])
+        assert clean_lines(OWNER_SIGNED.split("\n")) == expected
+        assert strip_signature(OWNER_SIGNED) == expected
+
+    def test_a_name_above_a_line_saying_who_sells_is_not_taken_for_a_signature(self):
+        lines = ["Jonas Petraitis", "Parduoda savininkas."]
+        assert clean_lines(lines) == "Jonas Petraitis\nParduoda savininkas."
+
+    def test_a_text_joined_with_spaces_keeps_the_sentence_too(self):
+        text = "Namas su sodu. Namą parduoda pats savininkas. Sertifikuota brokerė nr. 0000000"
+        assert strip_signature(text) == "Namas su sodu. Namą parduoda pats savininkas."

@@ -17,6 +17,7 @@ from realestate_spiders.spiders.listings.capital import CapitalSpider, clean
 from realestate_spiders.spiders.listings.domoplius import DomopliusSpider
 from realestate_spiders.spiders.listings.realu import RealuSpider
 from realestate_spiders.spiders.listings.skelbiu import SkelbiuSpider
+from realestate_spiders.spiders.listings.text import clean_lines
 
 URL = "https://example.invalid/listing"
 DOMOPLIUS_PLOT = (
@@ -148,6 +149,40 @@ class OtherSpidersSignatureTest(unittest.TestCase):
         # A fact for the buyer, though it sits in the agency's block: kept.
         self.assertIn("Pirkimo atveju taikomas tarpininkavimo mokestis", stored)
         self.assertIn("Kretingos miesto infrastruktūra pasiekiama automobiliu.", stored)
+
+
+class WhoIsSellingTest(unittest.TestCase):
+    """A line saying the owner sells is a fact about the offer (no broker, no commission);
+    "Įmonės savininkė" under a name, as the pamario-nt pages sign, is a job title."""
+
+    def test_the_seller_line_stays_and_the_agencys_title_goes(self) -> None:
+        lines = [
+            "Parduodamas namas su 12 a sklypu.",
+            "Namą parduoda pats savininkas",
+            "Parduoda savininkas.",
+            "Agentas Pavardenis",
+            "Įmonės savininkė",
+        ]
+        self.assertEqual(
+            clean_lines(lines),
+            "Parduodamas namas su 12 a sklypu.\nNamą parduoda pats savininkas\nParduoda savininkas.",
+        )
+
+    def test_the_saved_pamario_nt_signature_is_still_cut(self) -> None:
+        """The name and title as the saved pages set them (in the broker box, which the spider
+        does not read; the filter must still cut them where an agency types them as text)."""
+        for fixture in ("pamario_nt_detail_house.html", "pamario_nt_detail_plot_gargzdai.html"):
+            with self.subTest(fixture):
+                box = response(fixture).css(".objektai_brokeriai .sus_inline_block")[0]
+                lines = [t.strip() for t in box.css("span::text").getall()]
+                self.assertEqual(lines, ["Agentas Pavardenis", "Įmonės savininkė"])
+                self.assertEqual(clean_lines(["Namas su sodu.", *lines]), "Namas su sodu.")
+
+    def test_the_saved_skelbiu_seller_sentence_stays(self) -> None:
+        line = "Butą parduoda savininkai, kviečiame apžiūrėti, galbūt tai Jūsų naujieji namai?!"
+        self.assertIn(line, skelbiu_lines("skelbiu_detail_flat.html"))
+        singular = line.replace("savininkai", "savininkas")
+        self.assertEqual(clean_lines([line, singular]), f"{line}\n{singular}")
 
 
 class OrdinaryDescriptionTest(unittest.TestCase):

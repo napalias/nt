@@ -7,6 +7,7 @@ test_description_rescan.py."""
 import pytest
 
 from apps.listings.models import Listing, ListingChange, PriceChange
+from apps.listings.signature import clean_lines
 from apps.listings.store import _text_excerpts, save_scraped
 from apps.listings.tests.test_store import fields
 
@@ -162,3 +163,21 @@ def test_the_excerpt_ignores_a_space_before_punctuation(settings):
     old, new = _text_excerpts("Grindys: laminatas,, PVC. Stogas.", "Grindys: laminatas, , PVC.")
     assert "Stogas." in old
     assert "PVC" not in old and "PVC" not in new
+
+
+def test_a_line_saying_who_sells_stays_when_the_signature_beside_it_goes():
+    """The page as the spider now reads it keeps "Namą parduoda pats savininkas"; the stored
+    text loses only the name and title under it."""
+    page = [*FACTS.split("\n"), "Namą parduoda pats savininkas", "Agentas Pavardenis"]
+    page.append("Įmonės savininkė")
+    stored = "\n".join(page)
+    listing = held(stored)
+    incoming = clean_lines(page)
+    assert "Namą parduoda pats savininkas" in incoming
+
+    rescan(incoming)
+
+    assert rows(listing) == []
+    listing.refresh_from_db()
+    assert listing.description_raw == f"{FACTS}\nNamą parduoda pats savininkas"
+    assert listing.description_clean == CLEAN
