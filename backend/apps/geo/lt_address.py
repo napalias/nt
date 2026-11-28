@@ -83,7 +83,18 @@ def _is_street(part: str) -> bool:
     return part.lower().endswith(STREET_SUFFIXES)
 
 
-def geocode_queries(address: str, city: str = "") -> list[str]:
+class Candidates(list[str]):
+    """Candidate queries, most specific first, plus `anchor`: the municipality the address
+    names ("" when it names none). Some candidates leave the municipality out, so a village
+    or street name that exists elsewhere in Lithuania can match there; the geocoder keeps such
+    a hit only near the anchor (apps/geo/geocoder.py)."""
+
+    def __init__(self, queries: list[str], anchor: str = "") -> None:
+        super().__init__(queries)
+        self.anchor = anchor
+
+
+def geocode_queries(address: str, city: str = "") -> Candidates:
     """Candidate Nominatim queries for an address, most specific first, original last."""
     street = ""
     municipality = ""
@@ -127,4 +138,4 @@ def geocode_queries(address: str, city: str = "") -> list[str]:
         add(city)
 
     add(address.strip())
-    return candidates
+    return Candidates(candidates, anchor=municipality)
