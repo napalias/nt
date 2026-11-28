@@ -30,6 +30,8 @@ def run_session(tmp_path: Path, test_source: str, allowed: str = "") -> subproce
         LOAD_GUARD + (f"guard.ALLOWED_SKIPS.update({allowed})\n" if allowed else "")
     )
     (tmp_path / "test_sample.py").write_text(textwrap.dedent(test_source))
+    # A second module that passes: a session where every module skipped already exits 5.
+    (tmp_path / "test_other.py").write_text("def test_other():\n    pass\n")
     return subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", "no:django", "-p", "no:cacheprovider"],
         cwd=tmp_path,
@@ -53,7 +55,7 @@ def test_an_unlisted_skip_fails_the_run_and_says_why(tmp_path):
         """,
     )
     assert result.returncode == 1, result.stdout
-    assert "1 passed, 1 skipped" in result.stdout
+    assert "2 passed, 1 skipped" in result.stdout
     assert "test_sample.py::test_skips: repo root is not mounted" in result.stdout
 
 
@@ -70,7 +72,7 @@ def test_a_module_that_skips_itself_at_import_fails_the_run(tmp_path):
         """,
     )
     assert result.returncode == 1, result.stdout
-    assert "test_sample.py: " in result.stdout and "a_package_that_is_not_installed" in result.stdout
+    assert "test_sample.py: could not import 'a_package_that_is_not_installed'" in result.stdout
 
 
 def test_a_listed_skip_passes(tmp_path):
