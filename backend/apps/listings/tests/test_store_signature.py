@@ -10,7 +10,7 @@ import pytest
 from django.utils import timezone
 
 from apps.listings.models import Listing, ListingChange, PriceChange
-from apps.listings.signature import clean_lines
+from apps.listings.signature import clean_lines, strip_signature
 from apps.listings.store import _text_excerpts, save_scraped
 from apps.listings.tests.test_store import fields
 
@@ -304,4 +304,39 @@ class TestRolloutWindow:
         self.window_ends(settings, 3)
         listing = held(INCOMING)
         rescan(STORED)
+        assert [field for field, _, _ in rows(listing)] == ["description"]
+
+
+class TestCutOnEitherSide:
+    """A piece the filter cuts is the parser's, whichever text has it. The page side keeps a
+    line that only reads like a scrubbed contact line ("Visą platesnę informaciją suteiksiu
+    telefonu.", no number on the page); the stored-side reading cuts it. So
+    `scrub_descriptions` takes it out of a stored text and the next sighting brings it back:
+    on 28 Nov that would have logged a false row on 37 active ads."""
+
+    PAGE = f"{FACTS}\nVisą platesnę informaciją suteiksiu telefonu."
+
+    def test_the_page_keeps_the_line_and_the_stored_reading_cuts_it(self):
+        assert clean_lines(self.PAGE.split("\n")) == self.PAGE
+        assert strip_signature(self.PAGE) == FACTS
+
+    def test_the_line_comes_back_without_a_row_and_the_clean_text_stays(self):
+        listing = held(FACTS)  # what scrub_descriptions left of PAGE
+        rescan(self.PAGE)
+        assert rows(listing) == []
+        listing.refresh_from_db()
+        assert listing.description_raw == self.PAGE
+        assert listing.description_clean == CLEAN
+
+    def test_the_same_one_day_after_the_rollout_window(self, settings):
+        settings.SIGNATURE_ROLLOUT_QUIET_UNTIL = (
+            timezone.localdate() - timedelta(days=1)
+        ).isoformat()
+        listing = held(FACTS)
+        rescan(self.PAGE)
+        assert rows(listing) == []
+
+    def test_a_real_edit_beside_the_line_is_logged(self):
+        listing = held(FACTS)
+        rescan(self.PAGE + "\nNaujas stogas.")
         assert [field for field, _, _ in rows(listing)] == ["description"]

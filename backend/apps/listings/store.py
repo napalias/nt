@@ -67,7 +67,7 @@ from apps.listings.normalize import (
     reserved_from_raw,
     utilities_from_raw,
 )
-from apps.listings.signature import only_short_cuts, without_cut_signature
+from apps.listings.signature import only_short_cuts, strip_signature, without_cut_signature
 
 logger = logging.getLogger(__name__)
 
@@ -431,8 +431,10 @@ def _changes(row: Listing, new: Mapping[str, Any]) -> list[tuple[str, str, str]]
     The stored description is compared without the signature lines the scrapers' filter now
     cuts and the sighting no longer has (signature.without_cut_signature): that difference is
     the parser's, not the seller's, so it is no change, and next to a real edit the row shows
-    the edit only. Until SIGNATURE_ROLLOUT_QUIET_UNTIL a description that still differs only by
-    a few short deleted runs of words is the parser's change too (_rollout_quiet)."""
+    the edit only. Two texts that are equal once the filter has read both (strip_signature)
+    are no change either: a piece it cuts may be on the incoming side. Until
+    SIGNATURE_ROLLOUT_QUIET_UNTIL a description that still differs only by a few short deleted
+    runs of words is the parser's change too (_rollout_quiet)."""
     old = _old_values(row)
     stored_description = old.get("description")
     if "description" in new:
@@ -443,6 +445,14 @@ def _changes(row: Listing, new: Mapping[str, Any]) -> list[tuple[str, str, str]]
             continue
         before, after = old[name], new[name]
         if compared(before) == compared(after):
+            continue
+        # A piece the filter cuts is the parser's whichever text has it. The page side keeps a
+        # line that only reads like a scrubbed contact line ("... suteiksiu telefonu.", no
+        # number on the page), the stored-side reading cuts it: `scrub_descriptions` takes it
+        # out of a stored text and the next sighting brings it back. Not the seller's change.
+        if name == "description" and compared(
+            strip_signature(str(stored_description or ""))
+        ) == compared(strip_signature(str(after or ""))):
             continue
         # Against the text with the recognised signature out, or as stored: the stored-side
         # reading of a text joined with spaces can cut more than the page did.
