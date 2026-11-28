@@ -181,6 +181,91 @@ class Triage(E2ETestCase):
         self.assertFalse(self.detail(first)["is_favourite"])
         expect(self.button("Atgal")).to_be_disabled()
 
+    # -- a decision whose save failed
+
+    def refuse_marks(self) -> list[dict]:
+        """Answer every mark write with 500 until `self.accept_marks()`; returns the bodies of
+        the writes seen (refused or not)."""
+        import json
+
+        self.mark_writes: list[dict] = []
+        self.marks_ok = False
+
+        def handler(route) -> None:
+            if route.request.method != "PUT":
+                route.fallback()
+                return
+            self.mark_writes.append(json.loads(route.request.post_data or "{}"))
+            if self.marks_ok:
+                route.fallback()
+            else:
+                route.fulfill(status=500, json={"detail": "boom"})
+
+        self.expect_api_error(500, "/mark")
+        self.page.route("**/api/me/listings/*/mark", handler)
+        return self.mark_writes
+
+    def summary(self) -> str:
+        return self.page.get_by_role("region", name="Peržiūra baigta").inner_text()
+
+    def test_a_decision_that_failed_is_not_counted(self):
+        a, b = self.ids[:2]
+        self.set_unseen([a, b])
+        self.refuse_marks()
+        self.open("/triage")
+        expect(self.counter(1, 2)).to_be_visible()
+        self.button("Patinka").click()
+        expect(self.toast("Nepavyko išsaugoti „Patinka“")).to_be_visible()
+        self.button("Praleisti").click()
+        expect(self.page.get_by_role("heading", name="Peržiūra baigta")).to_be_visible()
+        # The like was never saved, so it is not in the sum: 0 liked, 1 skipped.
+        self.assertRegex(self.summary(), r"0\s+Patiko\s+1\s+Praleista\s+0\s+Atmesta")
+        # Nothing reached the server.
+        self.assertEqual(
+            0, len([r for r in self.api.listings(view="all")["results"] if r["is_favourite"]])
+        )
+
+    def test_the_retry_of_a_decision_that_was_taken_back_sends_nothing(self):
+        a, b = self.ids[:2]
+        self.set_unseen([a, b])
+        writes = self.refuse_marks()
+        self.open("/triage")
+        expect(self.counter(1, 2)).to_be_visible()
+        first = self.title()
+        self.button("Patinka").click()
+        retry = self.page.get_by_role("button", name="Bandyti dar kartą")
+        expect(retry).to_be_visible()
+        # The server comes back to life, then he takes the decision back (Back).
+        self.marks_ok = True
+        self.button("Atgal").click()
+        expect(self.counter(1, 2)).to_be_visible()
+        self.assertEqual(first, self.title())
+        # The retry is gone with the decision it belonged to; if it is there, it does nothing.
+        if retry.count():
+            retry.click()
+        self.page.wait_for_timeout(700)
+        likes = [w for w in writes if w.get("is_favourite") is True]
+        self.assertEqual(1, len(likes), f"the undone like was sent again: {writes}")
+        self.assertFalse(self.detail(first)["is_favourite"])
+        expect(retry).to_have_count(0)
+
+    def test_the_retry_of_a_failed_decision_saves_it_and_counts_it_once(self):
+        a, b = self.ids[:2]
+        self.set_unseen([a, b])
+        self.refuse_marks()
+        self.open("/triage")
+        expect(self.counter(1, 2)).to_be_visible()
+        first = self.title()
+        self.button("Patinka").click()
+        self.marks_ok = True
+        self.page.get_by_role("button", name="Bandyti dar kartą").click()
+        self.retry(
+            lambda: self.assertTrue(self.detail(first)["is_favourite"]), "the retry reaching it"
+        )
+        self.button("Praleisti").click()
+        expect(self.page.get_by_role("heading", name="Peržiūra baigta")).to_be_visible()
+        self.assertRegex(self.summary(), r"1\s+Patiko\s+1\s+Praleista\s+0\s+Atmesta")
+
     # -- the keyboard
 
     def test_keys_decide_go_back_and_browse_photos(self):
