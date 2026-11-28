@@ -1150,6 +1150,157 @@ Two worktree folders (`agent-ab0dfb9d0820fd63b`, `agent-afd10706c6b81aa16`) are 
 disk because the session holds a lock on them; they are clean and hold nothing the branches
 do not.
 
+### 28 Nov, after your "do all" (times UTC; yours are two hours later)
+
+You answered "do all" at 08:50 to three open items: free Docker disk, merge the three built
+branches, roll out the signature scrubbing by option (b). The night before you had been told
+the planned rows were unbuilt, so I read it as: finish the round. I took in the merge queue,
+D20 by option (b) and every row marked "planned". I left as yours: D12 to D19, the real runs
+of `reconcile_marks` and of the new description scrub on your database (dry runs only), and
+the live browser's move to a sandboxed Chromium (S6, see below).
+
+- 08:51 On mains, 87%. **Docker disk 2.0 GB → 7.5 GB free**: I removed the build cache
+  (13 GB; it holds no data) and one image an old agent build had left. No volume and no
+  image in use was touched. The price: the next `pnpm start --build` downloads its
+  dependencies again.
+- 08:52 Found: **the scheduler (`celery_beat`) had stopped at 08:28** with "failed to resolve
+  host 'postgres'", the network blink of a wake. Nothing has been scheduled since. It comes
+  back with the one restart at the end of this run (see the last entry).
+- 08:53 Your Mac sleeps after one idle minute even on mains (`pmset`: `sleep 1`). That is
+  what stalled the night's runs. While this run works a `caffeinate` holds it awake; it ends
+  by itself.
+- 08:55 **Health pages and shell merged** (a1430b8) after I looked at the fix-pass
+  screenshots at full size. One change of mine on top: a command now wraps at its spaces;
+  it used to break anywhere and cut a flag in half (`--no` / `t-seen-since`).
+- 09:04 The first whole browser run on `main` after it: 198 of 200. The two failures were
+  new tests of that branch which required the page to scroll more than 100 px to reach a
+  needs-attention item. That was true only while the "disk nearly full" notice sat above
+  the item, and it sat there in every run the builder made. Fixed in the tests (they check
+  that the page scrolled and where the item ends up, not how far), 15540b9.
+- 09:10 **Origin check merged** (e3fc4c5) after I read the middleware, its 65 tests, and
+  which Host each real caller sends (the dev proxy and the phone gateway both send
+  `backend:8000`; pages call `/api` relatively). Probes against your live app the moment it
+  reloaded, on a route that does not exist so nothing could change: a foreign Host now gets
+  400 (it was answered before), a write from another site 403, a write marked cross-site by
+  the browser 403 (both reached the router before); a write from the app's own page and
+  from a tool pass. The same through the dev server. On `main`: backend 3258 passed.
+- 09:12 A trap for anyone probing your app: **`localhost:5173` can be another project.**
+  A dev server of morrowmill (started 11:10 your time by another session) listens on the
+  IPv6 side of that port, and `localhost` picks IPv6 first. `http://127.0.0.1:5173` is
+  always this app. My earlier "the live /listings page answers 200" lines went through
+  `localhost`, so they may have asked the wrong server; redone at `127.0.0.1`: 200.
+- 09:15 **Backups you can restore (S1, D17): fixed, and my plan for it was wrong.** I had
+  written that the Postgres client must be pinned to version 16 in the backend image. That
+  would not have helped: every 2025 release of `pg_dump` writes `\restrict`, and only a
+  16.10 server reads it; yours is 16.4. The fix is in the drill instead: `pnpm restore-check`
+  and the restore command it prints leave out the three lines only newer tools know (none
+  carries data) and say so. I ran the drill on last night's real file first and saw it fail
+  ("invalid command \restrict"), then pass: restored without errors, and its row counts
+  differ from the live database only in the three tables the scans wrote since 03:23.
+  `scripts/test_stack.sh` has the case. No image was rebuilt. (766aa88)
+- 09:17 Image builds leave your backups out (S9): neither build folder had a
+  `.dockerignore`, so every build copied `backend/backups/` into an image layer. (6964b82)
+- 09:18 A miss of mine: I merged the health pages without running the linter; one line was
+  105 characters. Fixed (007219a); lint now runs after every merge.
+- From 08:55 on, in their own worktrees, each told "failing test first, and 'did not
+  reproduce' is a good answer": Opus audits the forms branch (read-only); Opus builds the
+  signature rollout; Opus on message delivery (A9, A10, A11, I7); Opus on geocoding and
+  small races (A12, A13, I6, I8); Opus on the photo fetcher and Claude call limits (S7,
+  A13); Sonnet on tooling (B1 to B3, B6, B8, P9).
+- 09:20 The audit of the forms branch: "merge after fixes". All three fixes hold on the main
+  paths; the new unsaved-changes guard got two cases wrong (confirming a Back added a
+  history entry instead of going back; confirming on an outside link stuck with an error),
+  and the date fields could send two saves at once or paint a save onto the next ad. The
+  list (two required, eight smaller) went back to its builder.
+- 09:28 **A miss of mine, and a rule from it.** The whole browser run on `main` after the
+  origin check failed in 49 places, almost all "the API answered 500 with an empty body".
+  That is the dev proxy saying the backend was not there: I had edited a backend file (the
+  lint fix) and a server hook while the suite ran, and each edit restarts the app under
+  test. Nothing is edited in the checkout while a suite runs on it any more; the clean
+  rerun is below.
+- 09:33 **A page built for a phone fetches with the phone's rights (S8)**, cf267f6. Shown on
+  the private copy first: `/search`, asked for the way the phone gateway passes a page on,
+  came back with the seeded ads in its HTML; with the fix the backend answers its three
+  server-side fetches 401 and the HTML holds none. No page a phone may open does such a
+  fetch today, so nothing had leaked.
+- 09:35 **Photo fetcher and Claude limits merged** (e00d1f6; S7, A13). The fetcher resolves
+  a name once, checks every answer and opens the socket to the checked address, so it can
+  never be led to the machine, the Docker network or your router, also not by a redirect
+  or by a name that answers differently the second time; each redirect hop gets its own
+  robots.txt and its own 3 s pacing; a photo that failed for a passing reason is tried
+  again (at most 4 times, 4 hours apart) instead of never. Claude calls have a 120 s limit
+  (the library's own is 600 s); a duplicate pair whose question fails three runs in a row
+  is left to you as undecided. I read the code and added one range it missed (the old IPv6
+  site-local range, which Python calls public; 42a7871).
+- 09:40 **Signature rollout merged** (ff850be; P3, D20 by option b). Descriptions lose the
+  broker's signature before they are stored, and the store takes a description that
+  differs only by those lines for the parser's change: no change-log row, the AI-cleaned
+  text kept, no paid cleanup again. Proven on nine signed saved pages (each wrote a
+  "description changed" row before, none after). One fix I asked for before merging: a
+  line that says who sells ("Parduoda savininkas", "be tarpininkų") is a fact about the
+  offer, not a job title, and stays. `manage.py scrub_descriptions --dry-run` covers ads no
+  scan sees again; I ran nothing on your database yet.
+- 09:44 **Geocoding and small races merged** (493d121; A12, A13, I6, I8). A geocode hit
+  from a query that leaves the municipality out counts only within 50 km of it
+  (`GEOCODE_FALLBACK_MAX_KM`), also for hits already cached; `regeocode_listings
+  --far-pins --dry-run` finds ads pinned wrong before. The first mark on an ad can no
+  longer collide with the "seen" batch. `sites.yml` is replaced by a rename under a lock,
+  never written in place. Removed-ad detection compares links in the stored form.
+  `seed_listings` refuses your real database. The keywords list makes 2 queries, not one
+  per rule; the two other one-query-per-row places were left (no real saving).
+- 09:47 **Message delivery merged** (4a8b006; A9, A10, A11, I7), with no change to the
+  data model. A Telegram digest that arrives in part is recorded as what arrived, and the
+  hourly retry sends only the rest, as "(tęsinys)"; an ad is never split over two messages.
+  The one case nobody can know (Telegram took a part but never answered) counts as
+  arrived, so nothing is posted twice. Instant alerts that never went out are now said in
+  the next digest ("SKUBŪS PRANEŠIMAI", per filter, counted from rows that already exist).
+  A re-post of an old property is not announced as new. E-mail gives up after 15 s.
+- 09:50 Started: Opus on what the store freezes or falsely removes (I4, I5); Opus on how a
+  scraper's walk ends (P6, P7, P10).
+- 09:56 **The clean rerun: the whole browser suite passes on `main`, 206 tests**, with no
+  restart of the app under test (I touched nothing while it ran). With it on `main`
+  (4a8b006): backend 3437 passed, scrapers 725, lint clean, no migration drift. Your live
+  app at `127.0.0.1`: health, the list page, the feed through the dev server and keywords
+  all answer 200.
+- 09:58 **Tooling merged** (B1, B2, B3, B6, B8, P9). Two tests skipped in every normal run
+  and one passed without asserting anything; they now run, and a skip that is not on a
+  short named list fails the run. Both hooks read their input from stdin and report so the
+  model sees it (they had never fired). `wt.sh` labels what it makes with the checkout's
+  path and refuses, naming both folders, when two checkouts would share a database or
+  containers; `bash scripts/wt.sh clean` removes a finished checkout's containers, its two
+  test databases and its dependency cache, and cannot touch `realestate`, a restored copy
+  or a drill's scratch copy. The two slash commands scan once through `pnpm scrape`. The
+  `lint` script that called a tool that is not installed is gone. `scrapy crawl test`
+  writes nothing. On `main` after it: backend 3444 passed and none skipped, scrapers 732,
+  lint clean, type check 0 errors.
+- 10:05 **Dry runs on your real database. Nothing was written, and the text of your notes
+  was never printed.**
+  - `reconcile_marks --dry-run`: 21 fields on 21 listings in 17 groups, every one of them
+    "seen" (a copy of a property you have already looked at). No stage, viewing time,
+    reminder or note would change.
+  - `scrub_descriptions --dry-run`: 2 inactive ads still hold a broker's signature (alio 1,
+    skelbiu 1). Counting active ads it is 202 (skelbiu 73, realu 54, alio 27, domoplius 27,
+    capital 21); those lose it quietly at their next scan.
+  - `regeocode_listings --far-pins --dry-run`: 81 of 328 pinned ads lie more than 50 km
+    from the municipality their address names.
+- 10:10 **That 81 was too high to believe, so I looked, and it is worse than the review
+  thought (A12).** The address parser sends the geocoder bare abbreviations, and the
+  geocoder finds *something* for them:
+  - `k.` (village) is answered with "Taxiway K" at Šiauliai airport. **70 active ads** from
+    villages of Kretinga district (Vydmantai, Jokūbavas, Rubuliai, Kūlupėnai, Padvariai…)
+    sit on that taxiway, 133 km from where they are.
+  - `m., Kretingos, …` (town) is answered with M. Valančiaus street in Salantai. **50 active
+    ads** of Kretinga town are pinned there, 25 km off; this morning's 50 km rule does not
+    catch that one.
+  - `mstl.` gives a cemetery in Rozalimas, `vs.` a shop in Šiauliai, `km.` a riding trail
+    in Anykščiai; a bare "5" or "12" gives a house in Vilnius.
+  The ads come from alginosnt, capital and realu. What it means for you: about 120 ads in
+  the very area you search are pinned somewhere else, so the map shows them wrong and your
+  distance limit leaves them out of the list, the digest and the alerts. The geocoding
+  builder has the evidence and is fixing the parser, the geocoder's guard and the catch-up
+  command. Moving the pins of your stored ads is a write to your database: I will give you
+  the dry-run numbers and do it on your word.
+
 ### What you need to do after this round
 
 1. **Free Docker disk** (D9, D17). 1.9 GB is free. Below 5 GB the restore drill refuses to
