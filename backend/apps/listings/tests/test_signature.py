@@ -1,6 +1,8 @@
 """apps/listings/signature.py on stored texts: what `strip_signature` cuts, and when
 `without_cut_signature` calls a difference the parser's. Pure Python, no database."""
 
+import time
+
 from apps.listings.signature import (
     clean_lines,
     only_short_cuts,
@@ -217,3 +219,199 @@ class TestOnlyShortCuts:
             "Daugiau informacijos Kretingos centre, šalia mokyklos ir parduotuvės."
         )
         assert not self.short(self.TEXT, moved)  # a sentence moved
+
+
+# --- A "call me" word is judged by its sentence, not by its line (28 Nov) -------------------
+# Real sentences about the property from the ads the whole-line rule cut on 28 Nov (no names
+# in them); every person, agency and contact below is made up.
+
+HOMESTEAD = (
+    "SKAMBINKIT, DERĖKIMĖS, TEGUL SVAJONĖS PILDOSI. Sodyboje gausu vaismedžių ir vaiskrūmių: "
+    "trešnės, vyšnios, serbentai, avietės, šilauogės, obelys, kriaušės, slyvos, lazdyno ir "
+    "graikinių riešutų medžiai. Namui priklauso – ūkinis pastatas (garažas, daržinė, malkinė), "
+    "priestatas – pavėsinė su židiniu (55 kv.m.), terasa. Kieme yra šulinys, supynės, voljeras "
+    "šunims. Namas dalinai renovuotas: keistas ir apšiltintas stogas, pakeistos durys, langai, "
+    "yra kieto kuro krosnis (Išsaugota senovinė koklinė krosnis), oras-oras sistema. "
+    "BENDRA INFORMACIJA - Bendras namo plotas 106,13 kv.m.; - Kambarių skaičius 4. "
+    "- Statybos metai – 1975 m.; ŪKINIS PASTATAS – Garažas 33 kv.m., Daržinė 39 kv.m."
+)
+HOMESTEAD_FACTS = HOMESTEAD.removeprefix("SKAMBINKIT, DERĖKIMĖS, TEGUL SVAJONĖS PILDOSI. ")
+NEIGHBOUR_PLOTS = (
+    "Yra galimybė įsigyti ir gretimus sklypus – jei reikia didesnio ploto (1.6188 ha) arba "
+    "ieškote kelių sklypų vienoje vietoje, susisiekite, aptarsime galimybes!"
+)
+UTILITIES = (
+    "Komunikacijos: miesto tinklai – vanduo šalia sklypo, nuotekos kiek toliau (reikia kreiptis "
+    "į Kretingos savivaldybę dėl prisijungimo sąlygų)"
+)
+HANDED_OVER = (
+    "- Namas bus priduotas 100 proc. ( dėl namo statybos detalių ir terminų kreiptis atskirai)."
+)
+NEGOTIABLE = "Kaina galime derinti,arba galite siūlyti savo kainaParduoda savininkas"
+# As stored (the scrub took the number after "telefonu") and as the page has it.
+OWNER_LINE = f"Daugiau informacijos telefonu. Skambinti galite bet kada.{NEGOTIABLE}"
+OWNER_PAGE_LINE = (
+    f"Daugiau informacijos telefonu +370 600 00000. Skambinti galite bet kada.{NEGOTIABLE}"
+)
+HEAD = "Parduodama sodyba Kretingos rajone."
+TAIL = "Vanduo: šulinys, vietinis vandentiekis"
+
+
+def both_readings(line: str, page_line: str | None = None) -> tuple[str, str]:
+    """(the spiders' filter over a page with this line, the stored-side reading of the text)."""
+    page = clean_lines([HEAD, page_line or line, TAIL])
+    stored = strip_signature("\n".join([HEAD, line, TAIL]))
+    return page, stored
+
+
+class TestFactsAroundACallMeWordAreKept:
+    """K1 of the 28 Nov fix: the whole-line rule cut these facts, silently."""
+
+    def test_a_paragraph_that_opens_with_a_call_me_sentence(self):
+        for kept in both_readings(HOMESTEAD):
+            assert kept == "\n".join([HEAD, HOMESTEAD_FACTS, TAIL])
+
+    def test_the_same_paragraph_in_a_text_joined_with_spaces(self):
+        assert strip_signature(f"{HEAD} {HOMESTEAD} {TAIL}") == f"{HEAD} {HOMESTEAD_FACTS} {TAIL}"
+
+    def test_a_sentence_offering_the_neighbouring_plots_is_kept_whole(self):
+        for kept in both_readings(NEIGHBOUR_PLOTS):
+            assert NEIGHBOUR_PLOTS in kept.split("\n")
+
+    def test_applying_to_the_municipality_is_not_a_call_me(self):
+        for kept in both_readings(UTILITIES):
+            assert UTILITIES in kept.split("\n")
+
+    def test_a_handover_fact_with_a_contact_aside_keeps_the_fact(self):
+        for kept in both_readings(HANDED_OVER):
+            assert "Namas bus priduotas 100 proc." in kept
+
+    def test_a_run_on_line_keeps_the_price_and_who_sells(self):
+        for kept in both_readings(OWNER_LINE, OWNER_PAGE_LINE):
+            assert kept == "\n".join([HEAD, NEGOTIABLE, TAIL])
+
+    def test_the_one_line_readings_of_the_same_facts(self):
+        """realu and aruodas join their lines with spaces: the stored text has no line breaks."""
+        facts = "Žemės ūkio naudmenų našumo balas: 45.8; Atlikti kadastriniai matavimai."
+        contact = (
+            "Dėl išsamesnės informacijos ar apžiūros kreiptis: Vardenė Pavardenė | "
+            "Agentūra Pavyzdys El. p.: [email protected]"
+        )
+        kept = strip_signature(f"{facts} {NEIGHBOUR_PLOTS} {contact}")
+        assert kept == f"{facts} {NEIGHBOUR_PLOTS}"
+        windows = (
+            "Langų rėmai iš vidaus balti, iš lauko tamsiai pilkos (antracito) spalvos. - Lauko "
+            f"durys - atitinkančios A+ klasę. {HANDED_OVER} INŽINERINIAI TINKLAI: - Šildymas"
+        )
+        assert strip_signature(windows) == windows
+
+
+class TestCallMeSentencesStillGo:
+    """K2: a sentence whose whole point is "call me" goes, however long, and whoever it names;
+    so do a contact label, a separator and a name with its title under it."""
+
+    FACTS = "Namas su sodu."
+
+    def assert_cut(self, line: str, kept: str = "") -> None:
+        expected = "\n".join(part for part in (self.FACTS, kept) if part)
+        assert clean_lines([self.FACTS, line]) == expected, line
+        assert strip_signature(f"{self.FACTS}\n{line}") == expected, line
+
+    def test_call_me_sentences(self):
+        for line in (
+            "PARDUODATE? Kreipkitės dėl nemokamos konsultacijos, padėsime nustatyti Jūsų "
+            "objekto rinkos kainą.",
+            "Netinka objektas? Kreipkitės – rasime alternatyvų.",
+            "Reikia profesionalios fotosesijos, publikavimo ar NT atstovavimo? — Susisiekite.",
+            "Dėl išsamesnės informacijos ar apžiūros kreiptis į nekilnojamojo turto brokerę "
+            "Vardenę Pavardenę.",
+            "DĖL IŠSAMESNĖS INFORMACIJOS AR APŽIŪROS KREIPTIS Į NT BROKERĘ VARDENĘ PAVARDENĘ.",
+            "Todėl kviečiame kreiptis tiesiai į „Pavyzdžio būstą“, nes išsamesnę ir dar "
+            "detalesnę informaciją Jūs sužinosite pokalbio ar susitikimo metu.",
+            "Darbo dienomis geriau skambinti nuo 15:00 iki 20:00 val. Jei neatsiliepiu, "
+            "parašykite žinutę – perskambinsiu.",
+            "DĖL SMULKESNĖS informacijos paskambinkite man žemiau nurodytu telefonu, mielai "
+            "atsakysiu į visus Jūsų klausimus, turiu planus, ir kitą informaciją apie šį objektą.",
+            "Dėl 12 a sklypo apžiūros kreipkitės į Vardenę Pavardenę.",
+            "Dėl apžiūros skambinkite V. Pavardenei.",
+            "Teiraukitės telefonu: Vardenė",
+            "Dėl kainos ir apžiūros kreipkitės – Vardenė",
+            "Sudomino šis objektas? Drąsiai kreipkitės skambučiu ar žinute, suteiksime visą jums "
+            "reikalingą informaciją.",
+            "DĖL IŠSAMESNĖS INFORMACIJOS AR APŽIŪROS KREIPTIS Tel. 060000000",
+            "Sklypas 12 a, skambinkite tel. +370 600 00000",
+        ):
+            self.assert_cut(line)
+
+    def test_a_pitch_keeps_only_what_is_not_call_me(self):
+        self.assert_cut(
+            "PIRKĖJAI, kyla klausimų? Norite apžiūrėti? Skambinkite ar rašykite! "
+            "Susitarsime dėl apžiūros.",
+            kept="Susitarsime dėl apžiūros.",
+        )
+
+    def test_labels_separators_and_a_titled_name(self):
+        for line in ("El. p.: [email protected]", "Tel.: +370 600 00000", "www.pavyzdys.lt"):
+            self.assert_cut(line)
+        lines = [self.FACTS, "-----------", "Vardenė Pavardenė", "Sertifikuota NT brokerė"]
+        assert clean_lines(lines) == self.FACTS
+        assert strip_signature("\n".join(lines)) == self.FACTS
+
+    def test_a_contact_lead_glued_to_the_ads_heading(self):
+        """realu joins the lines with spaces: the call-me, the name and the heading run together.
+        The lead goes, the heading stays, the name does not come back."""
+        heading = "22 ARAI VOS 4 KM IKI PALANGOS – VIETA, KURIĄ GALITE PERKURTI PAGAL SAVE"
+        kept = strip_signature(f"Teiraukitės telefonu: Vardenė {heading} Jeigu ieškote vietos.")
+        assert kept == f"{heading} Jeigu ieškote vietos."
+
+    def test_no_sentence_split_after_an_initial_or_an_abbreviation(self):
+        text = "Dėl apžiūros skambinkite J. Pavardenei. Plotas 120 kv.m. ir 6 a sklypas."
+        assert strip_signature(text) == "Plotas 120 kv.m. ir 6 a sklypas."
+        assert clean_lines([text]) == "Plotas 120 kv.m. ir 6 a sklypas."
+
+    def test_a_name_with_its_title_glued_into_a_kept_sentence(self):
+        """realu joins its lines with spaces: the signature runs into the next sentence."""
+        text = (
+            "Pirkėjams paslaugos nekainuoja. Vardenė Pavardenė, NT brokerė Daugiau pasiūlymų "
+            "rasite svetainėje. Pardavimų vadybininkė Vardenė"
+        )
+        kept = strip_signature(text)
+        assert "Pavardenė" not in kept and "Vardenė" not in kept
+        assert "Daugiau pasiūlymų rasite svetainėje." in kept
+        rest = "Daugiau pasiūlymų rasite mūsų svetainėje ir socialiniuose tinkluose."
+        assert clean_lines([f"Vardenė Pavardenė, NT brokerė {rest}"]) == rest
+        # a short line is a job title line, and goes whole as it always did
+        assert clean_lines(["Vardenė Pavardenė, NT brokerė Daugiau pasiūlymų."]) == ""
+
+    def test_a_signature_glued_into_one_sentence(self):
+        text = 'Namas su sodu. NT brokeriai UAB "Pavyzdys" el. p.: [email protected] Vardenė'
+        assert strip_signature(text) == "Namas su sodu."
+
+    def test_a_question_before_a_call_me_sentence_of_a_text_joined_with_spaces(self):
+        text = "Namas su sodu. PARDUODATE? Kreipkitės dėl nemokamos konsultacijos."
+        assert strip_signature(text) == "Namas su sodu."
+
+    def test_a_question_line_above_a_call_me_line_stays_as_it_always_did(self):
+        """Noise, but the retired rule kept it too: cutting it now would make the first scan of
+        every such ad differ from its stored text."""
+        lines = ["Namas su sodu.", "Norite parduoti?", "Skambinkite mums."]
+        assert clean_lines(lines) == "Namas su sodu.\nNorite parduoti?"
+
+
+# One long line must not stall the filter (the precedent and its bound: test_scrub.py). The
+# sentence splitter and the measure test were quadratic on these: 20 000 dots took 22 s, a run
+# of 20 000 digits 69 s; linear, each takes well under a second.
+LONG_LINES = {
+    "a separator of dots": "Namas. " + "." * 20_000 + " Skambinkite.",
+    "a run of digits in a call-me": "Skambinkite " + "1 " * 20_000 + "x",
+    "a call-me with no colon": "Skambinkite " + "žodis " * 20_000,
+    "questions before a call-me": "Ar? " * 5_000 + "Skambinkite.",
+}
+
+
+def test_a_long_line_is_read_in_linear_time():
+    for name, text in LONG_LINES.items():
+        started = time.perf_counter()
+        strip_signature(text)
+        clean_lines([text])
+        assert time.perf_counter() - started < 5.0, name

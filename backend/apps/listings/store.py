@@ -67,7 +67,12 @@ from apps.listings.normalize import (
     reserved_from_raw,
     utilities_from_raw,
 )
-from apps.listings.signature import only_short_cuts, strip_signature, without_cut_signature
+from apps.listings.signature import (
+    back_from_retired_rule,
+    only_short_cuts,
+    strip_signature,
+    without_cut_signature,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -393,12 +398,10 @@ def _old_values(row: Listing) -> dict[str, Any]:
     return old
 
 
-def _rollout_quiet(before: object, after: object) -> bool:
-    """Whether, inside the signature rollout window, a description difference is the parser's:
-    the sighting only lost a few short runs of words (signature.only_short_cuts), the shape of
-    a contact line the spiders now cut whole by its number while the scrubbed stored text kept
-    a leftover nobody can recognise. Off when SIGNATURE_ROLLOUT_QUIET_UNTIL is empty, after
-    that date, or when it is not an ISO date (logged): then the rule above alone decides."""
+def _rollout_window_open() -> bool:
+    """Whether today is inside the signature rollout window. Closed when
+    SIGNATURE_ROLLOUT_QUIET_UNTIL is empty, after that date, or when it is not an ISO date
+    (logged): then the rules of _changes outside the window alone decide."""
     until = str(settings.SIGNATURE_ROLLOUT_QUIET_UNTIL or "").strip()
     if not until:
         return False
@@ -407,13 +410,43 @@ def _rollout_quiet(before: object, after: object) -> bool:
     except ValueError:
         logger.warning("SIGNATURE_ROLLOUT_QUIET_UNTIL is not an ISO date: %r; rule off", until)
         return False
-    if timezone.localdate() > last_day:
-        return False
+    return timezone.localdate() <= last_day
+
+
+def _short_cuts(before: object, after: object) -> bool:
     return only_short_cuts(
         str(before or ""),
         str(after or ""),
         max_run_words=int(settings.SIGNATURE_ROLLOUT_MAX_CUT_WORDS),
         max_share=float(settings.SIGNATURE_ROLLOUT_MAX_CUT_SHARE),
+    )
+
+
+def _rollout_quiet(before: object, after: object) -> bool:
+    """Whether, inside the signature rollout window, a description difference is the parser's:
+    the sighting only lost a few short runs of words (signature.only_short_cuts), the shape of
+    a contact line the spiders now cut whole by its number while the scrubbed stored text kept
+    a leftover nobody can recognise."""
+    return _rollout_window_open() and _short_cuts(before, after)
+
+
+def _retired_rule_quiet(stored: str, before: str, after: str) -> bool:
+    """Whether, inside the signature rollout window, the sighting brings back what the retired
+    whole-line call-me rule cut (signature.back_from_retired_rule; the rule is kept, retired,
+    in signature.py until SIGNATURE_ROLLOUT_QUIET_UNTIL): the parser's change, not the
+    seller's. Against the stored text, or the stored text less what today's filter cuts from
+    it (`before`)."""
+    if not _rollout_window_open():
+        return False
+    return any(
+        back_from_retired_rule(
+            old,
+            after,
+            stored=stored,
+            max_run_words=int(settings.SIGNATURE_ROLLOUT_MAX_CUT_WORDS),
+            max_share=float(settings.SIGNATURE_ROLLOUT_MAX_CUT_SHARE),
+        )
+        for old in (stored, before)
     )
 
 
@@ -434,7 +467,8 @@ def _changes(row: Listing, new: Mapping[str, Any]) -> list[tuple[str, str, str]]
     the edit only. Two texts that are equal once the filter has read both (strip_signature)
     are no change either: a piece it cuts may be on the incoming side. Until
     SIGNATURE_ROLLOUT_QUIET_UNTIL a description that still differs only by a few short deleted
-    runs of words is the parser's change too (_rollout_quiet)."""
+    runs of words is the parser's change too (_rollout_quiet), and so is one that brings back
+    what the retired whole-line call-me rule cut (_retired_rule_quiet)."""
     old = _old_values(row)
     stored_description = old.get("description")
     if "description" in new:
@@ -458,6 +492,11 @@ def _changes(row: Listing, new: Mapping[str, Any]) -> list[tuple[str, str, str]]
         # reading of a text joined with spaces can cut more than the page did.
         if name == "description" and (
             _rollout_quiet(before, after) or _rollout_quiet(stored_description, after)
+        ):
+            continue
+        # The retired whole-line rule cut facts on 28 Nov; the next sighting brings them back.
+        if name == "description" and _retired_rule_quiet(
+            str(stored_description or ""), str(before or ""), str(after or "")
         ):
             continue
         if name == "description":

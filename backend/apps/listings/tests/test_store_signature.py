@@ -340,3 +340,96 @@ class TestCutOnEitherSide:
         listing = held(FACTS)
         rescan(self.PAGE + "\nNaujas stogas.")
         assert [field for field, _, _ in rows(listing)] == ["description"]
+
+
+# --- Facts the retired whole-line rule cut come back (28 Nov) ---------------------------------
+
+from apps.listings.tests.test_signature import (  # noqa: E402
+    HEAD,
+    HOMESTEAD,
+    NEGOTIABLE,
+    NEIGHBOUR_PLOTS,
+    OWNER_PAGE_LINE,
+    TAIL,
+)
+
+# What the retired rule stored: the line with the call-me word went whole.
+OVER_CUT = f"{HEAD}\n{TAIL}"
+
+
+class TestFactsComeBack:
+    """K3 (b) and K4: until SIGNATURE_ROLLOUT_QUIET_UNTIL, a sighting that brings back what the
+    retired whole-line rule cut is the parser's change: no row, the AI-cleaned text is kept.
+    A real edit beside it is still logged, and after the window it is logged too."""
+
+    def window_ends(self, settings, days_from_today: int) -> None:
+        end = timezone.localdate() + timedelta(days=days_from_today)
+        settings.SIGNATURE_ROLLOUT_QUIET_UNTIL = end.isoformat()
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            NEIGHBOUR_PLOTS,  # today's filter keeps the call-me sentence: the retired rule cuts it
+            HOMESTEAD,  # today's filter cuts the call-me sentence, the paragraph comes back
+            OWNER_PAGE_LINE,  # two call-me sentences go, the price and who sells come back
+        ],
+    )
+    def test_the_facts_come_back_quietly_and_the_clean_text_stays(self, settings, line):
+        self.window_ends(settings, 0)
+        listing = held(OVER_CUT)
+        incoming = clean_lines([HEAD, line, TAIL])
+        assert incoming != OVER_CUT
+        _, outcome = rescan(incoming)
+        assert outcome == "updated"
+        assert rows(listing) == []
+        listing.refresh_from_db()
+        assert listing.description_raw == incoming
+        assert listing.description_clean == CLEAN
+        assert listing.description == CLEAN
+
+    def test_in_a_text_joined_with_spaces(self, settings):
+        self.window_ends(settings, 0)
+        listing = held(f"{HEAD} {TAIL}")
+        rescan(f"{HEAD} {NEIGHBOUR_PLOTS} {TAIL}")
+        assert rows(listing) == []
+        listing.refresh_from_db()
+        assert listing.description_clean == CLEAN
+
+    def test_one_day_after_the_window_the_return_is_logged(self, settings):
+        self.window_ends(settings, -1)
+        listing = held(OVER_CUT)
+        rescan(clean_lines([HEAD, HOMESTEAD, TAIL]))
+        assert [field for field, _, _ in rows(listing)] == ["description"]
+
+    @pytest.mark.parametrize("line", [NEIGHBOUR_PLOTS, HOMESTEAD])
+    def test_a_real_edit_beside_the_return_is_logged(self, settings, line):
+        self.window_ends(settings, 3)
+        listing = held(OVER_CUT)
+        rescan(clean_lines([HEAD.replace("sodyba", "sodyba su tvenkiniu"), line, TAIL]))
+        ((field, old, new),) = rows(listing)
+        assert field == "description" and "tvenkiniu" in new
+        listing.refresh_from_db()
+        assert listing.description_clean == ""
+
+    def test_a_deleted_line_beside_the_return_is_logged(self, settings):
+        self.window_ends(settings, 3)
+        listing = held(f"{HEAD}\nŠildymas dujinis, vanduo miesto, nuotekos vietinės.\n{TAIL}")
+        rescan(clean_lines([HEAD, NEGOTIABLE, TAIL]))
+        assert [field for field, _, _ in rows(listing)] == ["description"]
+
+    def test_not_for_a_text_the_retired_rule_never_wrote(self, settings):
+        """A stored text that still holds a line the retired rule cuts was not written by it:
+        a line that appears beside that line's going is the seller's."""
+        self.window_ends(settings, 3)
+        listing = held(f"{HEAD}\nDėl apžiūros skambinkite.\n{TAIL}")
+        rescan(f"{HEAD}\nNaujas stogas, sutvarkytas kiemas.\n{TAIL}")
+        assert [field for field, _, _ in rows(listing)] == ["description"]
+
+    def test_the_known_limit_a_whole_line_added_inside_the_window(self, settings):
+        """What the two texts cannot tell apart: today's filter cut a call-me sentence from a
+        line the retired rule cut whole, or the seller added that line. Inside the window it
+        is taken for the first; after it, for the second (test above)."""
+        self.window_ends(settings, 3)
+        listing = held(OVER_CUT)
+        rescan(f"{HEAD}\nNaujas stogas, sutvarkytas kiemas.\n{TAIL}")
+        assert rows(listing) == []
