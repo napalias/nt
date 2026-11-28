@@ -3,26 +3,24 @@ logs an error, an /api/ call answers 4xx/5xx, or something asks for a site outsi
 Also the seed's guard: it clears the owner's tables, so it must refuse anything but a private
 app copy."""
 
-import re
 import unittest
 from pathlib import Path
 
 from support import E2ETestCase
 
 SEED = Path(__file__).with_name("seed.py")
+GUARD = Path(__file__).parents[1] / "backend" / "apps" / "listings" / "private_copy.py"
 
 
 def load_guard() -> dict:
-    """Run the seed's guard block (between its begin and end markers) and return its names.
+    """Run the guard the seed imports (backend/apps/listings/private_copy.py, also behind
+    `manage.py seed_listings`) and return its names.
 
     The seed itself needs Django and a database and is fed to `manage.py shell` inside the
-    private backend, where only backend/ is mounted; this suite runs elsewhere. The block is
-    plain Python on purpose, so the very text the seed executes is what is tested here."""
-    source = SEED.read_text()
-    match = re.search(r"# --- The guard \(begin\).*?\n(.*?)# --- The guard \(end\)", source, re.S)
-    assert match, "e2e/seed.py has lost its guard markers"
+    private backend; this suite runs elsewhere. The guard file is plain Python with no
+    imports on purpose, so the very text the seed executes is what is tested here."""
     namespace: dict = {}
-    exec(compile(match.group(1), str(SEED), "exec"), namespace)  # noqa: S102
+    exec(compile(GUARD.read_text(), str(GUARD), "exec"), namespace)  # noqa: S102
     return namespace
 
 
@@ -59,6 +57,8 @@ class SeedGuard(unittest.TestCase):
 
     def test_the_seed_calls_the_guard_before_it_wipes_anything(self) -> None:
         source = SEED.read_text()
+        self.assertIn("from apps.listings.private_copy import refusal\n", source)
+        self.assertNotIn("def refusal(", source)  # the shared guard, not a copy
         call = source.index("refusal(db_name, os.environ)")
         self.assertLess(call, source.index("def wipe()"))
         self.assertLess(call, source.index("wipe()\n", source.index("def main()")))

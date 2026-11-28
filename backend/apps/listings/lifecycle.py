@@ -85,6 +85,7 @@ from django.utils import timezone
 
 from apps.listings import attention
 from apps.listings.models import AttentionItem, Listing, ScrapeRun
+from apps.listings.normalize import stored_source_url
 from apps.listings.sources import Kind, Source, get_source
 
 logger = logging.getLogger(__name__)
@@ -142,7 +143,10 @@ def _count_misses(
             source=run.spider, property_type=run.property_type, is_active=True
         )
         unseen = active.filter(last_seen_at__lt=_seen_since(run))
-        present = {url for url in present_urls if url}
+        # Links reach this step as found on the page (tracking parameters, a fragment, any
+        # length); stored URLs are in the stored form. The raw link stays in the set for rows
+        # saved before URLs were stored canonical.
+        present = {form for url in present_urls if url for form in (url, stored_source_url(url))}
         if present:
             unseen = unseen.exclude(source_url__in=present)
         active_count = active.count()

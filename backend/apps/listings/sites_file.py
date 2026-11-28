@@ -14,9 +14,14 @@ does not scan yet.
 
 from __future__ import annotations
 
+import fcntl
 import json
+import os
 import re
-from collections.abc import Iterable
+import stat
+import tempfile
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -248,8 +253,21 @@ def add_links(text: str, path: Path = SITES_FILE, today: date | None = None) -> 
     """Append every pasted link whose site is not in the file yet, as a site waiting for a
     crawler. One item per site: a link to a site already listed (by host, www. ignored),
     or pasted twice, is reported, not added. Appends text, so the owner's comments and
-    layout stay; the file is checked before it is written and left alone on any doubt."""
-    original = path.read_text(encoding="utf-8")
+    layout stay byte for byte; the file is checked before it is written and left alone on
+    any doubt. `path` may be the link at the repository root: the file it points at is
+    written, the link stays.
+
+    The read and the write happen under a lock (two pastes at once are applied one after the
+    other), and the new text replaces the file by a rename (a crash or a full disk leaves the
+    old file or the new one, never half of it)."""
+    target = path.resolve()
+    with _locked(target):
+        return _add_links(text, target, today)
+
+
+def _add_links(text: str, path: Path, today: date | None) -> AddResult:
+    with open(path, encoding="utf-8", newline="") as handle:  # newline="": keep \r\n as is
+        original = handle.read()
     report = parse(original)
     if report.errors:
         raise ValueError("sites.yml has problems; fix them first: " + "; ".join(report.errors))
@@ -283,5 +301,54 @@ def add_links(text: str, path: Path = SITES_FILE, today: date | None = None) -> 
     after = parse(updated)
     if after.errors or len(after.sites) != len(report.sites) + len(result.added):
         raise ValueError("Adding the links would break sites.yml; nothing was written")
-    path.write_text(updated, encoding="utf-8")
+    _replace(path, updated)
     return result
+
+
+@contextmanager
+def _locked(target: Path) -> Iterator[None]:
+    """An exclusive lock for one read-and-write of `target` (the /sites box, "Pridėti į
+    sąrašą" and `pnpm sites add` may run at once, in different processes). It is held on a
+    file of its own beside the list, because the list itself is replaced by a rename. The
+    wait has no timeout on purpose: a holder only reads, checks and writes one small file,
+    and the kernel drops the lock when the holder's process ends."""
+    lock_path = target.with_name(f".{target.name}.lock")
+    with open(lock_path, "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def _replace(target: Path, text: str) -> None:
+    """Write `text` to a temporary file beside `target`, flush it to disk, then rename it over
+    `target`. The file keeps its permissions (and its owner, where the process may set it)."""
+    before = target.stat()
+    fd, temp_name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+    temp = Path(temp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temp, stat.S_IMODE(before.st_mode))
+        with suppress(PermissionError):
+            os.chown(temp, before.st_uid, before.st_gid)
+        os.replace(temp, target)
+    except BaseException:
+        temp.unlink(missing_ok=True)  # our own temporary file; the list itself is untouched
+        raise
+    _sync_directory(target.parent)
+
+
+def _sync_directory(directory: Path) -> None:
+    """Flush the rename itself to disk. Some file systems (a host folder shared into Docker)
+    refuse fsync on a directory; the rename is still atomic there, so that is not an error."""
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)

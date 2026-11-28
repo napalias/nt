@@ -14,7 +14,7 @@ from enum import Enum
 from django.conf import settings
 from django.contrib.gis.geos import Point
 from django.contrib.gis.measure import D
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import (
     BooleanField,
     Count,
@@ -166,10 +166,9 @@ def apply_mark(
     if stage and stage not in ListingMark.Stage.values:
         raise ValueError(f"Unknown stage {stage!r}")
     now = now or timezone.now()
-    with transaction.atomic():
-        mark = ListingMark.objects.select_for_update().filter(listing=listing).first()
-        if mark is None:
-            mark = ListingMark(listing=listing)
+
+    def change(mark: ListingMark) -> bool:
+        """Apply the change to `mark` in memory; True when a value moved."""
         changed = False
         if is_favourite is not None and is_favourite != mark.is_favourite:
             mark.is_favourite = is_favourite
@@ -201,9 +200,36 @@ def apply_mark(
         elif hidden is False and mark.hidden_at is not None:
             mark.hidden_at = None
             changed = True
-        if changed:
-            mark.save()
+        return changed
+
+    with transaction.atomic():
+        mark = ListingMark.objects.select_for_update().filter(listing=listing).first()
+        if mark is not None:
+            if change(mark):
+                mark.save()
+            return mark
+        mark = ListingMark(listing=listing)
+        if change(mark) and not _insert_first_mark(mark):
+            # Another request made the ad's first mark between the read above and this insert
+            # (the seen batch as the card scrolled into view): apply the change to its row.
+            mark = ListingMark.objects.select_for_update().get(listing=listing)
+            if change(mark):
+                mark.save()
     return mark
+
+
+def _insert_first_mark(mark: ListingMark) -> bool:
+    """Insert a listing's first mark row. False when the listing has a row by now: a row no
+    lock could guard (it did not exist when it was read), made by a request that committed
+    meanwhile. Any other integrity error is raised."""
+    try:
+        with transaction.atomic():  # a savepoint: the caller's transaction stays usable
+            mark.save(force_insert=True)
+    except IntegrityError:
+        if ListingMark.objects.filter(listing_id=mark.listing_id).exists():
+            return False
+        raise
+    return True
 
 
 def apply_mark_to_property(
@@ -319,6 +345,16 @@ def reconcile_property_marks(
     member_ids = sorted({m.pk for group in sources_for(given).values() for m in group})
     if len(member_ids) < 2:
         return []
+    try:
+        return _reconcile(member_ids, dry_run=dry_run, now=now)
+    except IntegrityError:
+        # A listing that had no mark row got its first one (an owner click) between the read
+        # and the insert here; the transaction rolled back. Read again and spread on top of it.
+        return _reconcile(member_ids, dry_run=dry_run, now=now)
+
+
+def _reconcile(member_ids: list[int], *, dry_run: bool, now: datetime) -> list[MarkFix]:
+    """reconcile_property_marks for one property's listing ids, in one transaction."""
     with transaction.atomic():
         rows = ListingMark.objects.filter(listing_id__in=member_ids).order_by("listing_id")
         if not dry_run:
@@ -374,24 +410,24 @@ class SeenResult:
 
 def mark_seen(ids: list[int], now: datetime | None = None) -> SeenResult:
     """Mark many ads seen in a fixed number of queries. Unknown ids are counted, not errors;
-    ads seen before keep their first `seen_at`."""
+    ads seen before keep their first `seen_at`.
+
+    Every known ad first gets a mark row if it has none, with conflicts ignored (ON CONFLICT
+    DO NOTHING): a first mark another request makes meanwhile (a favourite click on the card
+    that just scrolled into view) is kept, never an error. One update then stamps every row
+    not seen yet, the other request's included."""
     now = now or timezone.now()
     wanted = set(ids)
     with transaction.atomic():
         known = set(Listing.objects.filter(pk__in=wanted).values_list("pk", flat=True))
-        marks = {
-            m.listing_id: m.seen_at
-            for m in ListingMark.objects.select_for_update().filter(listing_id__in=known)
-        }
-        already = {pk for pk, seen_at in marks.items() if seen_at is not None}
-        unseen_marked = [pk for pk, seen_at in marks.items() if seen_at is None]
-        unmarked = known - marks.keys()
-        ListingMark.objects.filter(listing_id__in=unseen_marked).update(seen_at=now, updated_at=now)
         ListingMark.objects.bulk_create(
-            [ListingMark(listing_id=pk, seen_at=now) for pk in sorted(unmarked)]
+            [ListingMark(listing_id=pk) for pk in sorted(known)], ignore_conflicts=True
+        )
+        marked = ListingMark.objects.filter(listing_id__in=known, seen_at__isnull=True).update(
+            seen_at=now, updated_at=now
         )
     return SeenResult(
-        marked=len(unseen_marked) + len(unmarked),
-        already_seen=len(already),
+        marked=marked,
+        already_seen=len(known) - marked,
         unknown=len(wanted - known),
     )

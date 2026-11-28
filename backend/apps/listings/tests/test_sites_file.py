@@ -1,10 +1,16 @@
 """sites.yml, the owner's site list, against the source registry."""
 
+import errno
+import io
+import stat
+import threading
 from io import StringIO
+from pathlib import Path
 
 import pytest
 from django.core.management import CommandError, call_command
 
+from apps.listings import sites_file
 from apps.listings.sites_file import SITES_FILE, check, load
 from apps.listings.sources import SOURCES
 
@@ -313,6 +319,122 @@ def test_another_website_cannot_write_the_list(client, tmp_path, monkeypatch):
     )
     assert resp.status_code == 403
     assert path.read_text(encoding="utf-8") == BASE
+
+
+# --- Writing the owner's file safely (ingest review F9) --------------------------------------
+
+
+class _DiskFillsUp:
+    """A file opened for writing that takes half of what it is given, then reports a full
+    disk: what a crash or a full Docker disk does to a write in progress."""
+
+    def __init__(self, handle):
+        self._handle = handle
+
+    def write(self, text: str) -> int:
+        self._handle.write(text[: len(text) // 2])
+        self._handle.flush()
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    def __getattr__(self, name):
+        return getattr(self._handle, name)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        self._handle.close()
+
+
+def test_a_write_cut_short_leaves_the_file_byte_for_byte(list_file, monkeypatch):
+    real_open = io.open
+
+    def failing_open(file, mode="r", *args, **kwargs):
+        handle = real_open(file, mode, *args, **kwargs)
+        return _DiskFillsUp(handle) if "w" in mode else handle
+
+    monkeypatch.setattr(io, "open", failing_open)
+    with pytest.raises(OSError, match="No space left"):
+        add_links("naujas.lt", path=list_file)
+    monkeypatch.undo()
+
+    assert list_file.read_bytes() == BASE.encode("utf-8")
+    assert sorted(p.name for p in list_file.parent.glob("*.tmp")) == []  # no temp file left
+
+
+def test_two_pastes_at_once_are_both_kept(list_file, monkeypatch):
+    """The second paste reads the file only after the first one wrote it. Without the lock
+    both read the same original and the later write drops the earlier site."""
+    first_read = threading.Event()
+    second_read = threading.Event()
+    real_parse = sites_file.parse
+
+    def parse(text):
+        if threading.current_thread().name == "first" and not first_read.is_set():
+            first_read.set()
+            # Give the second paste the chance to read the same original, if it can.
+            second_read.wait(timeout=1.5)
+        elif threading.current_thread().name == "second" and not second_read.is_set():
+            second_read.set()
+        return real_parse(text)
+
+    monkeypatch.setattr(sites_file, "parse", parse)
+    errors: list[BaseException] = []
+
+    def paste(link: str) -> None:
+        try:
+            add_links(link, path=list_file)
+        except BaseException as exc:  # handed to the test thread below
+            errors.append(exc)
+
+    first = threading.Thread(target=paste, args=("pirmas.lt",), name="first")
+    second = threading.Thread(target=paste, args=("antras.lt",), name="second")
+    first.start()
+    assert first_read.wait(timeout=5)
+    second.start()
+    first.join(timeout=10)
+    second.join(timeout=10)
+
+    assert errors == []
+    names = [s.name for s in parse(list_file.read_text(encoding="utf-8")).sites]
+    assert "pirmas.lt" in names and "antras.lt" in names
+    assert list_file.read_text(encoding="utf-8").startswith(BASE)
+
+
+def test_a_write_through_a_link_keeps_the_link(tmp_path):
+    real = tmp_path / "backend" / "sites.yml"
+    real.parent.mkdir()
+    real.write_text(BASE, encoding="utf-8")
+    link = tmp_path / "sites.yml"
+    link.symlink_to(Path("backend") / "sites.yml")
+
+    add_links("naujas.lt", path=link)
+
+    assert link.is_symlink()
+    assert link.resolve() == real.resolve()
+    text = real.read_text(encoding="utf-8")
+    assert text.startswith(BASE) and "naujas.lt" in text
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["backend", "sites.yml"]
+
+
+def test_the_file_keeps_its_permissions(list_file):
+    list_file.chmod(0o664)
+
+    add_links("naujas.lt", path=list_file)
+
+    assert stat.S_IMODE(list_file.stat().st_mode) == 0o664
+
+
+def test_windows_line_endings_stay_byte_for_byte(tmp_path):
+    path = tmp_path / "sites.yml"
+    original = BASE.replace("\n", "\r\n").encode("utf-8")
+    path.write_bytes(original)
+
+    add_links("naujas.lt", path=path)
+
+    written = path.read_bytes()
+    assert written.startswith(original)
+    assert [s.name for s in parse(written.decode("utf-8")).sites][-1] == "naujas.lt"
 
 
 def test_the_add_command_reads_pasted_text_from_stdin(list_file, monkeypatch):

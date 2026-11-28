@@ -44,38 +44,15 @@ from apps.listings.models import (
     SourceState,
 )
 from apps.listings.normalize import address_key
+from apps.listings.private_copy import refusal
 from apps.listings.store import save_scraped
 from apps.personal.models import DislikedLocation, KeywordRule, ListingMark, UserSettings
 from apps.search.models import DigestItem, DigestLog, InstantAlert, SavedSearch
 
-# --- The guard (begin) ---------------------------------------------------------------------
 # The first thing the seed does is clear every table it fills, so it runs only in the private
-# app copy that `scripts/wt.sh up` starts, which carries NT_PRIVATE_APP=1 (the main stack never
-# does). The database name is a second, independent check: never the live `realestate`, and
-# never a restored copy (scripts/stack.sh tells the owner to point DATABASE_URL at
-# `realestate_restored_<date>` after a restore, which then IS the live database).
-# e2e/test_harness.py executes exactly this block, so keep it free of imports and of Django.
-
-PRIVATE_MARKER = "NT_PRIVATE_APP"
-LIVE_DB_PREFIXES = ("realestate_restored", "realestate_restorecheck")
-
-
-def refusal(db_name: str, env) -> str | None:
-    """Why the seed must not run on this database in this environment; None when it may."""
-    if env.get(PRIVATE_MARKER) != "1":
-        return (
-            f"{PRIVATE_MARKER}=1 is not set: this is not a private app copy "
-            "started by `bash scripts/wt.sh up`."
-        )
-    if db_name == "realestate" or db_name.startswith(LIVE_DB_PREFIXES):
-        return f"database {db_name!r} is, or may be, the live one (the real or a restored copy)."
-    if not db_name.startswith("realestate_"):
-        return f"database {db_name!r} is not named realestate_<checkout>."
-    return None
-
-
-# --- The guard (end) -----------------------------------------------------------------------
-
+# app copy that `scripts/wt.sh up` starts, on a realestate_<checkout> database. The guard is
+# backend/apps/listings/private_copy.py, shared with `manage.py seed_listings`;
+# e2e/test_harness.py tests that file.
 db_name = connection.settings_dict["NAME"]
 _reason = refusal(db_name, os.environ)
 if _reason:

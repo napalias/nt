@@ -57,6 +57,10 @@ backups/
 # Site inspector output (screenshots, page maps)
 scrapers/recon/out/
 
+# The lock and temporary file of a write to sites.yml (apps/listings/sites_file.py)
+backend/.sites.yml.lock
+backend/.sites.yml.*.tmp
+
 # Agent worktrees and local tool state
 .claude/worktrees/
 .serena/

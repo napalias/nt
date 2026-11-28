@@ -235,6 +235,11 @@ GEOCODE_SEARCH_RESULTS = 5
 GEOCODE_SEARCH_CACHE_S = 24 * 60 * 60
 # regeocode_listings: listings with a city-level or blank precision tried again per run.
 REGEOCODE_BATCH_SIZE = 50
+# An address that names a municipality ("Kretingos r. sav., Stančiuose") is also tried without
+# it, and village and street names repeat across Lithuania. Such a hit is kept only this close
+# to the municipality's own point (the largest district municipalities reach about 45 km from
+# theirs), so it can never land in a far district and stay there for good.
+GEOCODE_FALLBACK_MAX_KM = env.float("GEOCODE_FALLBACK_MAX_KM", default=50.0)
 
 # --- Keyword scoring (apps/personal/scoring.py) ---
 # A rule's weight must lie in [-KEYWORD_WEIGHT_LIMIT, +KEYWORD_WEIGHT_LIMIT]; the seeded rules use

@@ -24,6 +24,8 @@ from django.contrib.gis.geos import Point
 from django.db.models import F
 from django.utils import timezone
 
+from apps.classifier.fuzzy import distance_m
+from apps.geo.lt_address import Candidates
 from apps.geo.models import GeocodeCache
 from apps.listings.textnorm import fold
 
@@ -211,11 +213,39 @@ def _resolve(query: str, key: str) -> GeocodeHit | None:
     return hit
 
 
+def anchor_point(anchor: str) -> GeocodeHit | None:
+    """The geocoder's own point for a municipality, through the cache like any query (so each
+    one is asked once). None when Nominatim does not know it."""
+    return _resolve(anchor, cache_key(anchor))
+
+
+def is_far(lat: float, lng: float, centre: GeocodeHit) -> bool:
+    """True when (lat, lng) lies more than settings.GEOCODE_FALLBACK_MAX_KM from `centre`."""
+    return distance_m(lat, lng, centre.lat, centre.lng) > settings.GEOCODE_FALLBACK_MAX_KM * 1000
+
+
+def _far_from(hit: GeocodeHit, anchor: str) -> bool:
+    """True when `hit` lies too far from the anchor's own point. False when the geocoder does
+    not know the anchor: there is nothing to measure from, so the hit is kept as it was before
+    this rule."""
+    centre = anchor_point(anchor)
+    if centre is None or not is_far(hit.lat, hit.lng, centre):
+        return False
+    logger.info("Geocode hit for '%s' is far from %s; trying the next query", hit.query, anchor)
+    return True
+
+
 def geocode(queries: Sequence[str]) -> GeocodeHit | None:
     """The first query (most specific first) with a match, or None when none matches.
 
+    When `queries` are Candidates naming a municipality (lt_address.geocode_queries), a hit
+    of a query that leaves the municipality out counts only within GEOCODE_FALLBACK_MAX_KM of
+    it: village and street names repeat across Lithuania, and a hit is cached for good. The
+    rule runs on cached hits too, so a far hit cached before it is refused on its next read.
+
     Cached answers cost no network call. Raises GeocoderUnavailable when a query had to be
     asked and Nominatim gave no answer: the caller must not treat that as "not found"."""
+    anchor = queries.anchor if isinstance(queries, Candidates) else ""
     seen: set[str] = set()
     for query in queries:
         key = cache_key(query)
@@ -223,6 +253,9 @@ def geocode(queries: Sequence[str]) -> GeocodeHit | None:
             continue
         seen.add(key)
         hit = _resolve(query, key)
-        if hit is not None:
-            return hit
+        if hit is None:
+            continue
+        if anchor and fold(anchor) not in fold(query) and _far_from(hit, anchor):
+            continue
+        return hit
     return None

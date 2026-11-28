@@ -1,12 +1,19 @@
+"""Fake listings for a private app copy only (apps/listings/private_copy.py, the e2e seed's
+guard): made-up ads under real source names would otherwise reach the list, the digest and
+the alerts, and count as missed by every scan, and nothing is ever deleted."""
+
 import hashlib
+import os
 import random
 from decimal import Decimal
 
 from django.contrib.gis.geos import Point
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
+from django.db import connection
 from django.utils import timezone
 
 from apps.listings.models import Listing
+from apps.listings.private_copy import refusal
 
 KRETINGA_LOCATIONS = [
     {"name": "Kretinga centras", "lat": 55.8835, "lng": 21.2420},
@@ -38,12 +45,19 @@ HOUSE_TITLES = [
 
 
 class Command(BaseCommand):
-    help = "Seed the database with fake listings around Kretinga"
+    help = (
+        "Seed a private app copy (bash scripts/wt.sh up) with fake listings around Kretinga. "
+        "Refuses every other database: the ads carry real source names, and nothing is ever "
+        "deleted."
+    )
 
     def add_arguments(self, parser):
         parser.add_argument("count", type=int, default=20, nargs="?")
 
     def handle(self, *args, **options):
+        reason = refusal(connection.settings_dict["NAME"], os.environ)
+        if reason:
+            raise CommandError(f"seed_listings refused: {reason}")
         count = options["count"]
         now = timezone.now()
         created = 0
