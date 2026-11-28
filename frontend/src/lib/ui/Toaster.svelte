@@ -50,7 +50,8 @@
 
 <svelte:window onkeydown={onwindowkeydown} />
 
-<!-- Mounted once in +layout.svelte. Sits above any sticky bottom bar (z-50) and above the pinned
+<!-- Mounted once in +layout.svelte. Only a toast with an action holds its clock for the pointer or the focus: a plain
+     one must never stay up under a pointer that is waiting to click what it covers.  Sits above any sticky bottom bar (z-50) and above the pinned
      bottom ActionBar of the page, whose height the bar reports (bottomBars). -->
 <div
 	aria-live="polite"
@@ -62,10 +63,10 @@
 			role={item.tone === 'error' ? 'alert' : 'status'}
 			data-toast={item.id}
 			class="pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-card border border-line bg-surface py-2.5 pl-3.5 pr-2 shadow-overlay"
-			onpointerenter={() => toast.hold(item.id, 'pointer')}
-			onpointerleave={() => toast.release(item.id, 'pointer')}
-			onfocusin={() => toast.hold(item.id, 'focus')}
-			onfocusout={() => toast.release(item.id, 'focus')}
+			onpointerenter={item.actionLabel ? () => toast.hold(item.id, 'pointer') : undefined}
+			onpointerleave={item.actionLabel ? () => toast.release(item.id, 'pointer') : undefined}
+			onfocusin={item.actionLabel ? () => toast.hold(item.id, 'focus') : undefined}
+			onfocusout={item.actionLabel ? () => toast.release(item.id, 'focus') : undefined}
 			onkeydown={(e) => onkeydown(e, item.id)}
 		>
 			<Icon name={icons[item.tone]} size={18} class={iconColor[item.tone]} />

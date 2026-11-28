@@ -25,7 +25,7 @@ export interface ToastOptions {
 	onaction?: () => void;
 	/**
 	 * Milliseconds before it disappears. 0 keeps it until dismissed. Default 5000; errors 8000;
-	 * a toast with an action (an undo) 10000. The clock stops while the pointer or the keyboard
+	 * a toast with an action (an undo) 10000. The clock of a toast with an action stops while the pointer or the keyboard
 	 * focus is on the toast (`hold`) and runs on from where it stopped when both leave (`release`).
 	 */
 	duration?: number;
