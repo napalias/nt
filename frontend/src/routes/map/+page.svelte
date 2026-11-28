@@ -10,7 +10,7 @@
 	 * Loading: the points endpoint is light and capped (settings.FEED_MAP_MAX_POINTS), so every
 	 * matching ad is loaded once per filter change; the map is not re-queried while panning.
 	 */
-	import { untrack } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { goto, replaceState } from '$app/navigation';
 	import { page } from '$app/stores';
 	import {
@@ -104,7 +104,9 @@
 	});
 
 	function setParam(key: string, value: string | null): void {
-		const url = new URL($page.url);
+		// From the address as it is now: the camera is written with a shallow replaceState, which
+		// leaves `$page.url` at what it was when the page loaded.
+		const url = new URL(window.location.href);
 		if (value) url.searchParams.set(key, value);
 		else url.searchParams.delete(key);
 		void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
@@ -218,6 +220,8 @@
 	});
 
 	let writeTimer: ReturnType<typeof setTimeout> | undefined;
+	// A write still waiting when he leaves would land on the next page's address.
+	onDestroy(() => clearTimeout(writeTimer));
 	function onviewchange(next: ViewState): void {
 		clearTimeout(writeTimer);
 		writeTimer = setTimeout(() => {

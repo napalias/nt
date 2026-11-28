@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
 	import { cx } from './cx';
 	import type { SegmentOption } from './types';
@@ -40,13 +41,28 @@
 		param ? known($page.url.searchParams.get(param)) : value
 	);
 
-	function hrefFor(optionValue: string): string {
-		const url = new URL($page.url);
+	function hrefFor(optionValue: string, base: URL = $page.url): string {
+		const url = new URL(base);
 		if (optionValue === fallback) url.searchParams.delete(param!);
 		else url.searchParams.set(param!, optionValue);
 		// A different view starts at the first page again.
 		url.searchParams.delete('page');
 		return url.pathname + url.search;
+	}
+
+	/**
+	 * A page may rewrite its own address without SvelteKit's `$page.url` hearing of it (the map
+	 * writes its camera with a shallow replaceState). So a plain click builds the link again from
+	 * the address as it is now; the href in the markup stays the one for a new tab or a copy.
+	 */
+	function follow(event: MouseEvent, optionValue: string) {
+		if (event.defaultPrevented || event.button !== 0) return;
+		if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+		const fresh = hrefFor(optionValue, new URL(window.location.href));
+		if (fresh === hrefFor(optionValue)) return;
+		event.preventDefault();
+		event.stopPropagation(); // SvelteKit's own link handler would follow the stale href
+		void goto(fresh, { noScroll: true });
 	}
 
 	function select(optionValue: string) {
@@ -75,6 +91,7 @@
 		{#if param}
 			<a
 				href={hrefFor(option.value)}
+				onclickcapture={(e) => follow(e, option.value)}
 				aria-current={active ? 'true' : undefined}
 				data-sveltekit-noscroll
 				class={cx(item, active ? on : off)}
