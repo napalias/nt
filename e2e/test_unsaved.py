@@ -314,6 +314,12 @@ class GuardNavigation(_Asks, E2ETestCase):
     def radius(self):
         return self.page.get_by_role("spinbutton", name="Spindulys")
 
+    def rendered(self, title: str) -> None:
+        """The page the URL names is on screen. The address changes before the router has built
+        the page, and a Back sent in between is taken for a step back to the old page."""
+        expect(self.page.get_by_role("heading", name=title, level=1)).to_be_visible()
+        self.page.wait_for_load_state("networkidle")
+
     def test_confirming_back_goes_back_one_step_not_forward_to_a_copy(self):
         self.open("/listings")
         self.follow("/keywords")
@@ -325,6 +331,7 @@ class GuardNavigation(_Asks, E2ETestCase):
         expect(self.asked()).to_be_visible()
         self.leave()
         expect(self.page).to_have_url(re.compile(r"/keywords$"))
+        self.rendered("Raktažodžiai")
         # One more Back lands on the page before /keywords, not on /settings again.
         self.page.go_back()
         expect(self.page).to_have_url(re.compile(r"/listings"))
@@ -344,8 +351,13 @@ class GuardNavigation(_Asks, E2ETestCase):
         expect(self.page).to_have_url(re.compile(r"/settings$"))
         self.leave()
         expect(self.page).to_have_url(re.compile(r"/keywords$"))
+        self.rendered("Raktažodžiai")
         self.page.go_back()
         expect(self.page).to_have_url(re.compile(r"/settings$"))
+        # The page is whole again (its form loaded, and the discarded edit did not come back)
+        # before the next step: a Back sent into a half-built page is lost on a loaded machine.
+        expect(self.radius()).to_have_value("3")
+        self.page.wait_for_load_state("networkidle")
         self.page.go_back()
         expect(self.page).to_have_url(re.compile(r"/listings"))
 
