@@ -151,15 +151,16 @@ class WriteFieldsTest(unittest.TestCase):
         self.assertEqual(fields["land_purpose"], "house_plot")
         self.assertEqual(fields["utilities"], ["water", "gas"])
 
-    def test_an_item_that_skipped_the_pipelines_writes_the_defaults(self) -> None:
+    def test_an_item_that_skipped_the_pipelines_is_not_reserved_and_reads_no_land(self) -> None:
         item = normalized(make_item())
         del item["land_purpose"], item["utilities"]
         item["location_precision"] = "exact"
         DjangoWritePipeline().process_item(item, pipeline_spider())
         fields = self.save.call_args.args[0]
-        self.assertEqual(
-            (fields["is_reserved"], fields["land_purpose"], fields["utilities"]), (False, "", [])
-        )
+        self.assertIs(fields["is_reserved"], False)
+        # Not read: left out, so the store keeps a held row's values (a new row: "" and []).
+        self.assertNotIn("land_purpose", fields)
+        self.assertNotIn("utilities", fields)
 
 
 class SavedPlotPagesTest(unittest.TestCase):
