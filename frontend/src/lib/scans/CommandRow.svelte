@@ -1,5 +1,5 @@
 <script lang="ts">
-	/* A shell command on one scrollable line with its "Kopijuoti" button. */
+	/* A shell command, wrapped so all of it can be read, with its "Kopijuoti" button. */
 	import { Button, toast } from '$lib/ui';
 
 	interface Props {
@@ -19,11 +19,10 @@
 	}
 </script>
 
-<div class="flex max-w-prose items-center gap-2 {className}">
+<div class="flex max-w-prose items-start gap-2 {className}">
+	<!-- pre-wrap keeps the text exactly as given; break-all lets a long path or flag wrap. -->
 	<code
-		class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap rounded-control bg-gray-100 px-3 py-2 font-mono text-sm text-ink"
+		class="min-w-0 flex-1 whitespace-pre-wrap break-all rounded-control bg-gray-100 px-3 py-2 font-mono text-sm text-ink">{command}</code
 	>
-		{command}
-	</code>
-	<Button size="sm" onclick={copy}>Kopijuoti</Button>
+	<Button size="sm" class="shrink-0" onclick={copy}>Kopijuoti</Button>
 </div>

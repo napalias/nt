@@ -70,8 +70,9 @@ export function parseSteps(whatToDo: string): ParsedSteps {
 	for (const line of lines) {
 		const trimmed = line.trim();
 		// A new step starts at a number that is not indented; an indented "1. x" belongs to the
-		// step above (it is a sub-line of a command or an example).
-		if (NUMBERED.test(trimmed) && !/^\s/.test(line)) {
+		// step above (it is a sub-line of a command or an example). The first line always
+		// starts a step, indented or not: there is no step above it to join.
+		if (steps.length === 0 || (NUMBERED.test(trimmed) && !/^\s/.test(line))) {
 			steps.push({ blocks: [block(trimmed.replace(NUMBERED, ''))] });
 		} else {
 			steps[steps.length - 1].blocks.push(block(trimmed));
