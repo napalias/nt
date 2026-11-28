@@ -169,7 +169,8 @@ class JevScreenPipeline:
 
 def _rejected(spider: Spider, field: str, count: int = 1) -> None:
     """Count a value normalize.py could not use (stat nt/normalize/<field>_rejected). The ad
-    is kept with the field blank; only an unknown property or listing type drops it."""
+    is kept without the field (a number is taken out of the item, so the store keeps what it
+    holds); only an unknown property or listing type drops it."""
     crawler = getattr(spider, "crawler", None)
     if crawler is not None and count:
         crawler.stats.inc_value(f"nt/normalize/{field}_rejected", count)
