@@ -28,7 +28,7 @@
 
 <div
 	class={cx(
-		'control flex items-center gap-2 p-0 pr-3 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand-500',
+		'control flex items-center gap-2 p-0 pr-3 has-[:disabled]:cursor-not-allowed has-[:disabled]:bg-gray-100 has-[:disabled]:text-ink-subtle has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand-500',
 		className
 	)}
 	aria-invalid={invalid || undefined}
@@ -41,7 +41,7 @@
 		{max}
 		{step}
 		aria-invalid={invalid || undefined}
-		class="h-full min-w-0 flex-1 rounded-control bg-transparent px-3 text-sm text-ink outline-none placeholder:text-ink-subtle disabled:cursor-not-allowed"
+		class="h-full min-w-0 flex-1 rounded-control bg-transparent px-3 text-sm text-ink outline-none placeholder:text-ink-subtle disabled:cursor-not-allowed disabled:text-ink-subtle"
 		{...rest}
 	/>
 	{#if unit}

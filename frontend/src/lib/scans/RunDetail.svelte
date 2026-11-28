@@ -126,7 +126,7 @@
 	<!-- The counts alone, for runs without the list of ads (older runs, or while it loads). -->
 	{#if reasons.length && droppedGroups.length === 0}
 		<div>
-			<p class="text-xs text-ink-subtle">Kodėl atmesta</p>
+			<p class="text-xs text-ink-subtle">Kodėl nepriimta</p>
 			<ul class="mt-1 text-sm text-ink">
 				{#each reasons as [reason, count] (reason)}
 					<li class="break-words">
@@ -140,7 +140,7 @@
 
 	{#if droppedGroups.length > 0}
 		<div>
-			<p class="text-xs text-ink-subtle">Atmesti skelbimai</p>
+			<p class="text-xs text-ink-subtle">Nepriimti skelbimai</p>
 			<div class="mt-1 divide-y divide-line text-sm">
 				{#each droppedGroups as [reason, ads] (reason)}
 					<details class="pb-2" open={droppedGroups.length === 1}>
@@ -167,7 +167,7 @@
 			</div>
 			{#if droppedCut > 0}
 				<p class="mt-1 text-xs text-ink-subtle">
-					Rodoma {droppedShown} iš {droppedShown + droppedCut} atmestų skelbimų; likusieji tik
+					Rodoma {droppedShown} iš {droppedShown + droppedCut} nepriimtų skelbimų; likusieji tik
 					suskaičiuoti.
 				</p>
 			{/if}
@@ -227,7 +227,7 @@
 		{#if detail.error !== undefined}
 			<ErrorNotice
 				title={run.items_dropped > 0
-					? 'Nepavyko užkrauti žurnalo ir atmestų skelbimų'
+					? 'Nepavyko užkrauti žurnalo ir nepriimtų skelbimų'
 					: 'Nepavyko užkrauti žurnalo'}
 				error={detail.error}
 				onretry={() => detail.load()}

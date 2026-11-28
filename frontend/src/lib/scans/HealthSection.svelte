@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { SourceHealth } from '$lib/api/scrapes';
 	import { Badge, Card, cx, formatRelativeDate, plural } from '$lib/ui';
-	import { healthTone, propertyTypeLabel, sessionStatus, sourceStateLabel } from './labels';
+	import { propertyTypeLabel, sessionStatus, sourceHealth, sourceStateLabel } from './labels';
 	import { formatClock, formatDateTime, formatUntil } from './time';
 
 	interface Props {
@@ -62,6 +62,7 @@
 				{#each active as row (row.spider)}
 					{@const session = sessionStatus(row.session_status)}
 					{@const retry = retryText(row)}
+					{@const state = sourceHealth(row.health, row.health_label, row.open_attention)}
 					<li class={cx(COLUMNS, 'flex flex-col gap-3 px-4 py-4 sm:px-5 lg:items-start lg:gap-y-0')}>
 						<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 lg:contents">
 							<div class="min-w-0">
@@ -71,21 +72,24 @@
 								>
 									{row.label}
 								</a>
-								{#if session || row.open_attention > 0}
+								{#if session}
 									<div class="mt-1 flex flex-wrap items-center gap-1.5">
-										{#if row.open_attention > 0}
-											<Badge tone="warning">
-												{row.open_attention} laukia
-											</Badge>
-										{/if}
-										{#if session}
-											<Badge tone={session.tone}>Sesija: {session.label.toLowerCase()}</Badge>
-										{/if}
+										<Badge tone={session.tone}>Sesija: {session.label.toLowerCase()}</Badge>
 									</div>
 								{/if}
 							</div>
-							<div class="lg:pt-0.5">
-								<Badge tone={healthTone(row.health)}>{row.health_label}</Badge>
+							<div class="flex flex-col items-start gap-1 lg:pt-0.5">
+								<Badge tone={state.tone}>{state.label}</Badge>
+								{#if row.open_attention > 0}
+									<!-- The way to the item and its steps, at the top of the page. The padding makes
+									     it a 40 px target; the negative margin keeps the layout of a 16 px line. -->
+									<a
+										href="#attention-{row.spider}"
+										class="-my-3 inline-block py-3 text-xs font-medium text-status-warning underline underline-offset-2 hover:brightness-90"
+									>
+										{row.open_attention} laukia
+									</a>
+								{/if}
 							</div>
 						</div>
 

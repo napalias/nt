@@ -37,9 +37,16 @@ Controls are 40 px tall (`md`), 32 px (`sm`, dense toolbars only). Touch targets
 
 ## Shell (`routes/+layout.svelte`)
 
-Sticky header, 56 px: brand "NT Paieška" ("NT" on a phone), primary nav Skelbimai `/listings`, Žemėlapis `/map`, Filtrai `/filters` (active = ink text plus 2 px brand underline), then `AttentionIndicator`, then "Daugiau" (a menu button on a phone) holding Nemėgstamos vietos, Raktažodžiai, Veikla, Nuskaitymai, Nustatymai and the legacy pages. `/search` hides the header (full-screen map). Pages render inside `<div id="content">`; do not add another `<main>` wrapper in new pages beyond one per page.
+Sticky header, 56 px: brand "NT Paieška" ("NT" on a phone), primary nav Skelbimai `/listings`, Peržiūra `/triage`, Eiga `/progress` (the header label of the page titled "Mano eiga"), Žemėlapis `/map` (active = ink text plus 2 px brand underline), then `AttentionIndicator`, then "Daugiau" (a menu button on a phone). "Daugiau" is a menu of three groups, each heading named for what it holds and never like one of its links:
+- Paieškos nustatymai: Filtrai `/filters`, Nemėgstamos vietos `/locations`, Raktažodžiai `/keywords`, Dublikatai `/duplicates`.
+- Sistema: Veikla `/activity`, Nuskaitymai `/scans`, Svetainės `/sites`, Nustatymai `/settings`.
+- Ankstesni puslapiai (the legacy pages, kept on purpose): Pradžia `/`, Atranka `/finder`, Paieška `/search`, Paieškos `/searches`, Prioritetai `/preferences`.
+
+`/search` hides the header (full-screen map). On a phone of the home Wi-Fi (`macOnlyShown()` false) the indicator and "Daugiau" are not shown. Every nav link, the menu button and the indicator have a hit area of at least 40 × 40 px at 390 px (the visible pill stays 32 px inside its 40 px link); nav text is `text-xs` on a phone, `text-sm` from `sm`. Pages render inside `<div id="content">`; do not add another `<main>` wrapper in new pages beyond one per page.
 
 Needs-attention indicator: set `attention.count` (from `$lib/ui`) and the header shows a warning pill linking to `attention.href` (`/scans`). It renders nothing at 0.
+
+Pinned page header: `PageHeader sticky` pins the whole header from `sm` up. On a phone it pins only one compact row (title and actions on one line) and only when the page gives actions to keep within reach; the paragraph scrolls away. A page with no actions pins nothing on a phone.
 
 Page skeleton:
 

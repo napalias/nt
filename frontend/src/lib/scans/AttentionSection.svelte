@@ -23,8 +23,14 @@
 
 <Card padding="none" class="mt-3">
 	<ul class="divide-y divide-line">
-		{#each items as item (item.id)}
-			<AttentionItemRow {item} {now} {runHref} {onchanged} />
+		{#each items as item, i (item.id)}
+			<AttentionItemRow
+				{item}
+				{now}
+				{runHref}
+				{onchanged}
+				anchor={items.findIndex((other) => other.spider === item.spider) === i}
+			/>
 		{/each}
 
 		{#each problems as problem (problem.spider)}

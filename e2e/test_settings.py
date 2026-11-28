@@ -28,13 +28,33 @@ class Settings(E2ETestCase):
         self.open("/settings")
         expect(self.page.get_by_role("spinbutton", name="Spindulys")).to_have_value("5")
 
+    def test_a_disabled_number_field_looks_disabled(self):
+        self.open("/settings")
+        distance = self.page.get_by_role("spinbutton", name="Atstumas")
+        radius = self.page.get_by_role("spinbutton", name="Spindulys")
+        expect(radius).to_be_enabled()
+        if distance.is_enabled():
+            self.skipTest("the distance limit is on in the private database")
+        expect(distance).to_be_disabled()
+        # The wrapper of the field (the box you see) is grey, with muted text and the
+        # not-allowed cursor; the enabled field next to it is white.
+        style = "e => { const s = getComputedStyle(e.parentElement); " + (
+            "return [s.backgroundColor, s.color, s.cursor]; }"
+        )
+        off_bg, off_color, off_cursor = distance.evaluate(style)
+        on_bg, on_color, _ = radius.evaluate(style)
+        self.assertEqual("rgb(255, 255, 255)", on_bg)
+        self.assertNotEqual(on_bg, off_bg)
+        self.assertNotEqual(on_color, off_color)
+        self.assertEqual("not-allowed", off_cursor)
+
     def test_the_digest_card_names_the_missing_channel_variables(self):
         if self.api.get("/digest/status")["channels"]:
             self.skipTest("a notification channel is set in the private backend's environment")
         self.open("/settings")
         card = self.page.get_by_role("region", name="Dienos suvestinė")
         expect(card).to_be_visible()
-        expect(card.get_by_text("Nenustatyta")).to_be_visible()
+        expect(card.get_by_text("Nenustatyti", exact=True)).to_be_visible()
         expect(card).to_contain_text("Nėra nustatyto kanalo.")
         for variable in (
             "NOTIFY_EMAIL",

@@ -149,7 +149,11 @@
 					aria-label="Rodyti žemėlapyje: {location.label || 'vieta be pavadinimo'}"
 				>
 					<span class="flex flex-wrap items-center gap-x-2 gap-y-1">
-						<span class={cx('text-sm font-medium', active ? 'text-ink' : 'text-ink-muted')}>
+						<span
+							class={cx(
+								active ? 'text-base font-semibold text-ink' : 'text-sm font-medium text-ink-muted'
+							)}
+						>
 							{location.label || 'Vieta be pavadinimo'}
 						</span>
 						{#if active}
@@ -165,10 +169,10 @@
 				</button>
 				<div class="flex shrink-0 gap-1">
 					{#if active}
-						<Button variant="quiet" onclick={startEdit} disabled={toggling}>Keisti</Button>
-						<Button variant="quiet" onclick={() => toggle(false)} loading={toggling}>Atšaukti</Button>
+						<Button variant="quiet" onclick={startEdit} disabled={toggling}>Redaguoti</Button>
+						<Button variant="quiet" onclick={() => toggle(false)} loading={toggling}>Išjungti</Button>
 					{:else}
-						<Button onclick={() => toggle(true)} loading={toggling}>Grąžinti</Button>
+						<Button onclick={() => toggle(true)} loading={toggling}>Įjungti</Button>
 					{/if}
 				</div>
 			</div>
@@ -177,7 +181,7 @@
 				<span aria-hidden="true">·</span>
 				Pridėta {formatDate(location.created_at)}
 				{#if !active && location.deactivated_at}
-					<span aria-hidden="true">·</span> Atšaukta {formatDate(location.deactivated_at)}
+					<span aria-hidden="true">·</span> Išjungta {formatDate(location.deactivated_at)}
 				{/if}
 				{#if location.listing_id !== null}
 					<span aria-hidden="true">·</span>
