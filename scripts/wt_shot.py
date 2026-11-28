@@ -61,12 +61,19 @@ def main() -> int:
 def exit_code(status: int | None, problems: list[str]) -> int:
     """1 when the page answered with an error status (4xx, 5xx) or the console logged an error
     (a `console error` or an uncaught `page error`), and says which on stderr; 0 otherwise.
-    A failed request alone (an image or a tile that did not load) is listed but is not a
-    failure. The screenshot is written either way."""
+    A request that never got an answer (an image or tile host that cannot be reached, which
+    Chromium also logs as `Failed to load resource: net::ERR_...`) is listed but is not a
+    failure; a request that was answered with 4xx or 5xx is. The screenshot is written either
+    way."""
     reasons = []
     if status is not None and status >= 400:
         reasons.append(f"the page answered HTTP {status}")
-    errors = [p for p in problems if p.startswith(("console error", "page error"))]
+    unreachable = "Failed to load resource: net::"
+    errors = [
+        p
+        for p in problems
+        if p.startswith(("console error", "page error")) and unreachable not in p
+    ]
     if errors:
         reasons.append(f"{len(errors)} console error(s), listed above")
     if reasons:
