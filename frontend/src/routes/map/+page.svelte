@@ -364,20 +364,21 @@
 			>
 				Rodyti neaktualius
 			</Chip>
-			{#if listOnlyCount > 0}
-				<!-- Filters carried by the list's address that the map has no control for. -->
-				<div class="flex items-center gap-1">
-					<span class="text-sm text-ink-muted">Sąrašo filtrai: {listOnlyCount}</span>
-					<Button
-						variant="quiet"
-						size="sm"
-						class="max-sm:h-10"
-						aria-label="Valyti sąrašo filtrus, kurių žemėlapis neturi"
-						onclick={clearListFilters}>Valyti</Button
-					>
-				</div>
-			{/if}
 		</div>
+		{#if listOnlyCount > 0}
+			<!-- Filters carried by the list's address that the map has no control for: one row of
+			     their own under the controls, so the row above stays as it is. -->
+			<div class="order-4 flex basis-full items-center gap-1">
+				<span class="text-sm text-ink-muted">Sąrašo filtrai: {listOnlyCount}</span>
+				<Button
+					variant="quiet"
+					size="sm"
+					class="max-sm:h-10"
+					aria-label="Valyti sąrašo filtrus, kurių žemėlapis neturi"
+					onclick={clearListFilters}>Valyti</Button
+				>
+			</div>
+		{/if}
 	</ActionBar>
 
 	<div class="relative min-h-0 flex-1 bg-gray-100">

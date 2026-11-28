@@ -377,6 +377,18 @@ class MapListFilters(E2ETestCase):
         self.open_map("?types=house&q=namas&min_price=1000&max_price=300000&max_km=100")
         expect(self.bar_note()).to_have_text("Sąrašo filtrai: 3")
 
+    def test_the_note_leaves_the_controls_row_where_it_was(self):
+        def first_row() -> tuple[float, float]:
+            count = self.page.locator("p[aria-live=polite]").first.bounding_box()
+            chip = self.hidden_chip().bounding_box()
+            return count["y"], chip["y"]
+
+        self.open_map("")
+        plain = first_row()
+        self.open_map("?min_price=60000")
+        expect(self.bar_note()).to_be_visible()
+        self.assertEqual(plain, first_row(), "the note moved the count or the chips")
+
     def test_the_clear_action_removes_only_those_parameters(self):
         self.open_map(
             "?view=new&types=house&hidden=1&inactive=1&min_price=60000&max_price=100000"
