@@ -435,7 +435,10 @@ class AdPageLateAnswers(AdPageCase):
     def hold(self, listing: int, method: str) -> list:
         """Hold every `method` request of this ad's mark (PUT) or detail (GET) until released."""
         held: list = []
-        path = f"**/api/me/listings/{listing}/mark" if method == "PUT" else f"**/api/listings/{listing}"
+        if method == "PUT":
+            path = f"**/api/me/listings/{listing}/mark"
+        else:
+            path = f"**/api/listings/{listing}"
 
         def handler(route) -> None:
             if route.request.method == method:
