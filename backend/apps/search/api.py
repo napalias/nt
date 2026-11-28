@@ -170,8 +170,9 @@ def search_listings(request, params: Query[SearchParams]):
 @ratelimit(rate="60/m", key="ip")
 def geocode(request, q: str):
     """Geocode an address via Nominatim. Returns the top matches, remembered for a day per
-    folded query so typing the same place again does not reach Nominatim. A failure answers
-    [] and is not remembered."""
+    folded query so typing the same place again does not reach Nominatim. [] means "nothing
+    found"; a geocoder that does not answer (or answers with junk) is 503 with a Lithuanian
+    `detail`, so the page can tell the two apart, and is not remembered."""
     key = "geocode:search:" + hashlib.sha1(fold(q).encode()).hexdigest()
     cached = cache.get(key)
     if cached is not None:
@@ -188,7 +189,7 @@ def geocode(request, q: str):
         ]
     except (GeocoderUnavailable, KeyError, TypeError, ValueError):
         logger.warning("Nominatim request failed for q=%s", q, exc_info=True)
-        return []
+        raise HttpError(503, "Adresų paieška dabar neveikia: geokoderis neatsako.") from None
     cache.set(key, found, settings.GEOCODE_SEARCH_CACHE_S)
     return found
 

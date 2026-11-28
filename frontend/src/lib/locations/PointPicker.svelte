@@ -4,7 +4,7 @@
 	 * the owner rename or clear it. Reusable: the home point on /settings uses it, the map page
 	 * may too. Bind `point` and `label`; pass `circles` to draw context (a distance ring, areas).
 	 */
-	import type { GeocodeResult } from '$lib/api/client';
+	import type { GeocodeResult } from '$lib/api/app';
 	import { Button, Field, TextInput, cx } from '$lib/ui';
 	import AddressSearch from './AddressSearch.svelte';
 	import AreaMap, { type MapCircle } from './AreaMap.svelte';
