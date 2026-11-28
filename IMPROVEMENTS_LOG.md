@@ -1784,6 +1784,21 @@ the live browser's move to a sandboxed Chromium (S6, see below).
   and stay). **What no test can show is the first live scan on this rule: that is the
   morning of 29 Nov, from 06:00.** The seven ads get their facts back then, ad 468 logs
   its one known false row, and the stored phone number and names leave.
+- 22:25 **Pushed, by you.** At 00:17 on 29 Nov your time you pushed `main` yourself:
+  GitHub's `main` is this Mac's `main` (a771a10), 199 commits newer than before. Only
+  `main` moved; GitHub's 16 older branches are as they were, and it has no tags. I then
+  read what the push made public, every line the 199 commits added and every current
+  file: no key, no `.env`, no path or network address of this Mac, no real phone number
+  (the number shapes found are made-up test values), no real e-mail address, no dump or
+  backup. Two things are readable in history only, as you were told before you pushed:
+  one old version of this log that names two of your other projects, and the saved page
+  with a broker's contact (D32).
+  You asked two more things. The agent "build-ui-manage" is not working: it built R4-U2
+  (health pages and the shell, merged in a1430b8 at 10:55 your time on 28 Nov), it last
+  wrote at 10:03 that day, and the agent list shows it completed. Docker needs no
+  restart: 11 containers up since the restart at 23:06, none restarted or killed for
+  memory since, the database accepts connections, the pages answer, and the containers
+  use 4.2 of the machine's 7.75 GB. The Mac is on mains power again.
 
 ### What you need to do after this round
 
@@ -1830,10 +1845,10 @@ its dry-run numbers below.)*
 6. **Other projects' containers** on this Mac were stopped when Docker went down and I
    restarted it, at 13:20 and at 22:41 on 28 Nov. Those with a restart policy came back
    (another project's Supabase stack did); start the others when you need them.
-7. **Nothing is pushed.** `git status -sb` shows how far `main` is ahead of origin. You said
-   yes to the push on 28 Nov; I held it for one thing you had not been told: two lines of
-   this log named two of your other projects. The lines are reworded, the old wording
-   stays in the history a push publishes. Say "push" again, knowing that, and it goes.
+7. **Pushed, by you**, at 00:17 on 29 Nov your time: GitHub's `main` was this Mac's `main`
+   (a771a10) at that moment. I never push on my own, so what I commit after it stays on
+   this Mac until you push again or say "push". The first such commit is the note of
+   your push in this log (entry of 22:25 on 28 Nov).
 8. The decisions above that are still open: D12 (the committed permission file), D13
    (`PROTECT` on history), D14 (the taste calls), D15 (the build plan), D16 (the two
    government spiders), D18 (the older session browser), D19 (what a visit is), and the
@@ -1842,13 +1857,13 @@ its dry-run numbers below.)*
    (`agent-a1b406b7f4c6e87e7`, `agent-ab0dfb9d0820fd63b`, `agent-afd10706c6b81aa16`): the
    agent tool held them while the session ran. `git worktree remove <folder>` for each once
    it has ended; their work is on `main` and their branches stay.
-10. **`main` exists only on this Mac**, about 170 commits ahead of GitHub. Say "push" and I
-    send it; I never push on my own. The repository there is public, so I read what a push
-    would publish (entry of 17:15 on 28 Nov): no secret, no address of this Mac, no real
-    contact detail, and it replaces the one saved page that shows a real broker's number
-    on GitHub today (D32). The 48 branch names besides `main` (43 merged, the
-    five stale ones of the 15:58 entry) can go whenever you like: nothing on them is
-    missing from `main`.
+10. **What your push made public.** The repository on GitHub is public, so I read it again
+    after the push (entry of 22:25 on 28 Nov): no secret, no address of this Mac, no real
+    contact detail in any current file. Readable in history only: one old version of this
+    log that names two of your other projects, and the saved page with a real broker's
+    number (D32). The 50 branch names besides `main` on this Mac (45 merged, the five
+    stale ones of the 15:58 entry) can go whenever you like: nothing on them is missing
+    from `main`. GitHub's 16 older branches were not touched by the push.
 
 ### What is not proven
 
@@ -1958,15 +1973,16 @@ its dry-run numbers below.)*
   Say "map link" or "map filters" and I build that one.
 - **D32. A real broker's contact details are in the public repository's history.** The
   repository on GitHub is public. The saved realu page
-  `scrapers/tests/fixtures/realu_detail_site_vydmantai.html`, on GitHub since a commit of
-  21 Nov, holds a broker's name, mobile number and an e-mail in the site's lightly scrambled
-  form. On `main` they are placeholders since 25e110b; a push puts that version on the
-  front, and after it no current file holds a real number or e-mail. The old version stays
-  readable in history. Taking it out of history means rewriting every commit since 21 Nov
-  and a forced push: every commit id from those days that this log cites would change. I
-  would not: it is the contact a broker printed in a public ad, and a plain push already
-  takes it off every current file. If you want it gone for good, the lighter way is yours:
-  make the repository private in GitHub's settings.
+  `scrapers/tests/fixtures/realu_detail_site_vydmantai.html`, as it stood on GitHub from a
+  commit of 21 Nov, holds a broker's name, mobile number and an e-mail in the site's
+  lightly scrambled form. On `main` they are placeholders since 25e110b, and since your
+  push of 29 Nov that is the version GitHub shows: no current file holds a real number or
+  e-mail (read again after the push). The old version stays readable in history. Taking
+  it out of history means rewriting every commit since 21 Nov and a forced push: every
+  commit id from those days that this log cites would change. I would not: it is the
+  contact a broker printed in a public ad, and your push took it off every current file.
+  If you want it gone for good, the lighter way is yours: make the repository private in
+  GitHub's settings.
 
 ### The rows that were "planned" on 27 Nov, one by one
 
