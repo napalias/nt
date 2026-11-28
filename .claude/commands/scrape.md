@@ -1,25 +1,21 @@
 # Scrape new listings
 
-Scrape real estate listings and save them to the database.
+Scan the listing sites now and save the ads to the database.
 
 ## Steps
 
-1. **Choose source** — ask which portal to scrape or default to Domoplius Kretinga area
-2. **Fetch listings** — use WebFetch or the Bash tool to run the spider:
+1. **Run the scan** through the stack's own command. It goes through the source registry
+   (`backend/apps/listings/sources.py`: start URLs, house and plot targets, delays), the retries
+   and the scan bookkeeping, and sends a browser source to the live browser:
    ```bash
-   docker compose run --rm scrapers scrapy crawl domoplius -a max_pages=2 -a region=kretinga -s HTTPCACHE_ENABLED=false
+   pnpm scrape                  # domoplius skelbiu alio realu, 2 pages each
+   pnpm scrape alio 5           # one source, 5 pages
    ```
-   Or for other sources:
-   ```bash
-   docker compose run --rm scrapers scrapy crawl alio -a max_pages=2 -a region=kretinga
-   ```
-3. **Report results** — show how many new listings were created/updated
-4. **Classify** — run `/evaluate` to classify the new listings
-
-## Quick scrape all sources for Kretinga
-
-```bash
-docker compose run --rm scrapers scrapy crawl domoplius -a max_pages=3 -a property_type=namai -a region=kretinga -s HTTPCACHE_ENABLED=false
-docker compose run --rm scrapers scrapy crawl domoplius -a max_pages=2 -a property_type=butai -a region=kretinga -s HTTPCACHE_ENABLED=false
-docker compose run --rm scrapers scrapy crawl domoplius -a max_pages=2 -a property_type=sklypai -a region=kretinga -s HTTPCACHE_ENABLED=false
-```
+   Which sites exist is `pnpm sites` (the owner's `sites.yml`). The area, the start URLs and the
+   house and plot targets come from the registry, so pass no `-a region=` or `-a property_type=`
+   (the registry already sets what a spider takes, and a hand-typed value does not pick a
+   target). Which types are scanned is `SCAN_PROPERTY_TYPES` in `.env` (houses and plots by
+   default).
+2. **Report** the per-source counts the command prints at the end, and any source it lists as
+   failed (details on `/scans`).
+3. **Classify** — run `/evaluate` on the new listings.

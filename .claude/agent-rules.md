@@ -46,7 +46,14 @@ bash scripts/wt.sh up     # private app copy: throwaway migrated DB + backend + 
 bash scripts/wt.sh app python manage.py shell -c "..."               # seed or inspect the private DB
 bash scripts/wt.sh shot /listings list.png [--mobile|--tablet] [--full]   # screenshot -> .shots/list.png
 bash scripts/wt.sh down   # always, when you are done
+bash scripts/wt.sh clean  # when your worktree is finished (last command): drops its databases and volume
+bash scripts/wt.sh backend pytest -q --create-db   # once after your branch adds a migration
 ```
+
+`clean` only touches what carries your checkout's path (it prints what it removed) and refuses the
+owner's databases. If `wt.sh` refuses with "belongs to the checkout ...", two folders flatten to
+the same name: say so in your report, do not work around it. A skipped backend test fails the run
+(`ALLOWED_SKIPS` in `backend/conftest.py`): fix why it cannot run, do not add to the list.
 
 A new Python dependency: add it to the right `pyproject.toml` and run with
 `WT_PIP="package>=1.2" bash scripts/wt.sh backend ...`. Say so in your report (the images must

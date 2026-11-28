@@ -104,9 +104,13 @@ def test_pasted_links_still_end_the_file_when_searches_is_above(tmp_path):
 
 
 def test_the_root_link_points_at_the_same_file():
+    # The container mounts only ./backend as /app, so the repo root is `/` here. scripts/wt.sh
+    # mounts the root `sites.yml` read-only at /sites.yml (never the whole root); Docker hands
+    # over the file the link points at, so this compares what the link leads to. That it is a
+    # link to backend/sites.yml is checked on the host, by scripts/test_wt.sh.
     root = SITES_FILE.parents[1] / "sites.yml"
-    if root.exists():  # the repo root is not mounted in every test container
-        assert root.resolve() == SITES_FILE.resolve()
+    assert root.exists(), f"{root} is not mounted: run the tests through scripts/wt.sh"
+    assert root.read_bytes() == SITES_FILE.read_bytes()
 
 
 def test_a_new_site_without_a_spider_waits_for_a_crawler():

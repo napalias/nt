@@ -264,9 +264,10 @@ class TestSingleSource:
             assert place.patterns, place.name
 
     def test_command_file_points_at_criteria_and_has_no_copy_of_the_lists(self):
+        # The container mounts only ./backend as /app, so the repo root is `/` here. scripts/wt.sh
+        # mounts this one file read-only at /.claude/commands/evaluate.md (never the whole root).
         path = Path(__file__).resolve().parents[4] / ".claude" / "commands" / "evaluate.md"
-        if not path.exists():
-            pytest.skip("repo root is not mounted in this container")
+        assert path.exists(), f"{path} is not mounted: run the tests through scripts/wt.sh"
         text = path.read_text(encoding="utf-8")
         assert "apps.classifier.criteria" in text
         for place in criteria.PLACES:
