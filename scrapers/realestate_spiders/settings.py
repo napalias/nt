@@ -54,6 +54,12 @@ DOWNLOAD_HANDLERS = {
     "http": "scrapy_playwright.handler.ScrapyPlaywrightDownloadHandler",
     "https": "scrapy_playwright.handler.ScrapyPlaywrightDownloadHandler",
 }
+DOWNLOAD_HANDLERS_BY_NAME = {
+    "oxylabs": "realestate_spiders.oxylabs.OxylabsDownloadHandler",
+}
+OXYLABS_SOURCES = [
+    s.strip() for s in os.environ.get("OXYLABS_SOURCES", "").split(",") if s.strip()
+]
 
 PLAYWRIGHT_BROWSER_TYPE = "chromium"
 
@@ -76,6 +82,8 @@ PLAYWRIGHT_LAUNCH_OPTIONS = {"headless": not BROWSER_HEADED}
 # follows it, and every 429 before RetryMiddleware (550) retries it.
 # ---------------------------------------------------------------------------
 DOWNLOADER_MIDDLEWARES = {
+    # Select the handler after robots.txt and cookie processing, before the download.
+    "realestate_spiders.oxylabs.OxylabsRoutingMiddleware": 850,
     "realestate_spiders.middlewares.BlockDetectionMiddleware": 585,
     # Retries with exponential backoff in place of Scrapy's immediate ones (same slot, 550).
     "scrapy.downloadermiddlewares.retry.RetryMiddleware": None,

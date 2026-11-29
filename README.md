@@ -119,6 +119,22 @@ docker compose run --rm scrapers scrapy crawl infostatyba -a max_pages=5
 docker compose run --rm scrapers scrapy crawl tpdris -a max_pages=5
 ```
 
+### Oxylabs Web Scraper API
+
+Set `OXYLABS_USERNAME` and `OXYLABS_PASSWORD` in the local `.env` using your Web Scraper API
+user credentials. Rebuild the scraper image to pick up the Scrapy version required by this
+integration. The smoke test fetches one sample page through Oxylabs without writing listings.
+
+```bash
+docker compose build scrapers
+docker compose run --rm --no-deps scrapers python -m realestate_spiders.oxylabs
+```
+
+To use Oxylabs for a listing spider, add its name to `OXYLABS_SOURCES` in `.env`. Use commas for
+multiple spiders. This routes public GET requests through Oxylabs after Scrapy checks robots.txt.
+Each spider's download delay and concurrency still apply. For scheduled scans, apply the new
+environment with `docker compose up -d --build scraper_worker`.
+
 ## Land plots
 
 Scheduled scans cover houses and land plots. To scan houses only, add this line to `.env` and run `pnpm restart`:

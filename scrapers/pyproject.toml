@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Real estate scrapers"
 requires-python = ">=3.12"
 dependencies = [
-    "scrapy>=2.13",  # spiders use the async start() entry point
+    "scrapy>=2.20",  # Oxylabs uses named download handlers
     "scrapy-playwright>=0.0.42",
     "playwright>=1.47",
     "curl-cffi>=0.7",
