@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 from unittest.mock import Mock, patch
 
@@ -27,7 +28,7 @@ class OxylabsRoutingTest(unittest.TestCase):
         )
         with (
             patch.dict("os.environ", {}, clear=True),
-            self.assertRaisesRegex(OxylabsError, "OXYLABS_USERNAME"),
+            self.assertRaisesRegex(NotConfigured, "Using the default downloader"),
         ):
             OxylabsRoutingMiddleware.from_crawler(crawler)
 
@@ -49,8 +50,37 @@ class OxylabsRoutingTest(unittest.TestCase):
             middleware.process_request(excluded)
             self.assertNotIn("download_handler", excluded.meta)
 
+    def test_api_failure_requeues_request_once_and_disables_routing_for_this_crawl(self):
+        middleware = OxylabsRoutingMiddleware()
+        request = Request(SMOKE_TEST_URL, meta={"retry_times": 1})
+        middleware.process_request(request)
+        failure = OxylabsError("Oxylabs API returned HTTP 401.")
+
+        with self.assertLogs("realestate_spiders.oxylabs", level="WARNING"):
+            fallback = middleware.process_exception(request, failure)
+        self.assertTrue(fallback.dont_filter)
+        self.assertEqual(fallback.url, request.url)
+        self.assertEqual(fallback.meta, {"retry_times": 1})
+
+        middleware.process_request(fallback)
+        self.assertNotIn("download_handler", fallback.meta)
+        self.assertIsNone(middleware.process_exception(fallback, failure))
+
+        next_request = Request(SMOKE_TEST_URL + "next")
+        middleware.process_request(next_request)
+        self.assertNotIn("download_handler", next_request.meta)
+        OxylabsRoutingMiddleware().process_request(next_request)
+        self.assertEqual(next_request.meta["download_handler"], "oxylabs")
+
 
 class OxylabsDownloadTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.crawler = get_crawler()
+        self.routing = OxylabsRoutingMiddleware()
+        self.enterContext(
+            patch.object(self.crawler, "get_downloader_middleware", return_value=self.routing)
+        )
+
     async def test_returns_target_status_and_utf8_content_to_scrapy(self):
         reply = Mock(status_code=200)
         reply.json.return_value = {
@@ -66,14 +96,14 @@ class OxylabsDownloadTest(unittest.IsolatedAsyncioTestCase):
             patch("realestate_spiders.oxylabs.api_credentials", return_value=("user", "secret")),
             patch("realestate_spiders.oxylabs.requests.post", return_value=reply) as post,
         ):
-            handler = OxylabsDownloadHandler(get_crawler())
+            handler = OxylabsDownloadHandler(self.crawler)
             response = await handler.download_request(Request(SMOKE_TEST_URL))
 
         post.assert_called_once_with(
             API_URL,
             auth=("user", "secret"),
             json={"source": "universal", "url": SMOKE_TEST_URL},
-            timeout=(10, 90),
+            timeout=(5, 15),
             allow_redirects=False,
         )
         self.assertEqual(response.status, 403)
@@ -86,5 +116,31 @@ class OxylabsDownloadTest(unittest.IsolatedAsyncioTestCase):
             patch("realestate_spiders.oxylabs.requests.post", return_value=Mock(status_code=401)),
             self.assertRaisesRegex(OxylabsError, "Oxylabs API returned HTTP 401"),
         ):
-            handler = OxylabsDownloadHandler(get_crawler())
+            handler = OxylabsDownloadHandler(self.crawler)
             await handler.download_request(Request(SMOKE_TEST_URL))
+        self.assertFalse(self.routing.use_oxylabs)
+
+    async def test_provider_deadline_becomes_a_fallback_error(self):
+        async def wait_forever(*_):
+            await asyncio.Event().wait()
+
+        with (
+            patch("realestate_spiders.oxylabs.api_credentials", return_value=("user", "secret")),
+            patch("realestate_spiders.oxylabs.PROVIDER_TIMEOUT_S", 0.01),
+            patch("realestate_spiders.oxylabs.asyncio.to_thread", side_effect=wait_forever),
+            self.assertRaisesRegex(OxylabsError, "timed out"),
+        ):
+            handler = OxylabsDownloadHandler(self.crawler)
+            await handler.download_request(Request(SMOKE_TEST_URL))
+        self.assertFalse(self.routing.use_oxylabs)
+
+    async def test_queued_requests_skip_the_api_after_failure(self):
+        self.routing.use_oxylabs = False
+        with (
+            patch("realestate_spiders.oxylabs.api_credentials", return_value=("user", "secret")),
+            patch("realestate_spiders.oxylabs.requests.post") as post,
+            self.assertRaisesRegex(OxylabsError, "disabled for this crawl"),
+        ):
+            handler = OxylabsDownloadHandler(self.crawler)
+            await handler.download_request(Request(SMOKE_TEST_URL))
+        post.assert_not_called()

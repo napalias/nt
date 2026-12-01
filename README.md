@@ -132,8 +132,10 @@ docker compose run --rm --no-deps scrapers python -m realestate_spiders.oxylabs
 
 To use Oxylabs for a listing spider, add its name to `OXYLABS_SOURCES` in `.env`. Use commas for
 multiple spiders. This routes public GET requests through Oxylabs after Scrapy checks robots.txt.
-Each spider's download delay and concurrency still apply. For scheduled scans, apply the new
-environment with `docker compose up -d --build scraper_worker`.
+Scans use the spider's default downloader when credentials are missing. If Oxylabs fails during
+a scan, the scraper retries the affected request through the default downloader and uses it
+for the rest of that scan. For scheduled scans, apply the new environment with
+`docker compose up -d --build scraper_worker`.
 
 ## Land plots
 

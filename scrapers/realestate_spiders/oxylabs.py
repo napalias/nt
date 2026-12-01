@@ -1,17 +1,20 @@
 """Opt-in transport for public listing requests through Oxylabs Web Scraper API."""
 
 import asyncio
+import logging
 import os
 from urllib.parse import urlsplit
 
 import requests
 from scrapy.core.downloader.handlers.base import BaseDownloadHandler
 from scrapy.crawler import Crawler
-from scrapy.exceptions import NotConfigured
+from scrapy.exceptions import NotConfigured, NotSupported
 from scrapy.http import Request, TextResponse
 
 API_URL = "https://realtime.oxylabs.io/v1/queries"
 SMOKE_TEST_URL = "https://example.com/"
+PROVIDER_TIMEOUT_S = 20
+logger = logging.getLogger(__name__)
 
 
 class OxylabsError(RuntimeError):
@@ -32,10 +35,10 @@ def fetch_page(url: str, auth: tuple[str, str]) -> tuple[str, int, bytes]:
             API_URL,
             auth=auth,
             json={"source": "universal", "url": url},
-            timeout=(10, 90),
+            timeout=(5, 15),
             allow_redirects=False,
         )
-    except requests.RequestException as exc:
+    except (requests.RequestException, UnicodeError) as exc:
         raise OxylabsError(f"Oxylabs API request failed ({type(exc).__name__}).") from None
 
     if reply.status_code != 200:
@@ -55,10 +58,16 @@ def fetch_page(url: str, auth: tuple[str, str]) -> tuple[str, int, bytes]:
         or not isinstance(content, str)
     ):
         raise OxylabsError("Oxylabs API returned an invalid page result.")
-    return final_url, status, content.encode("utf-8")
+    try:
+        return final_url, status, content.encode("utf-8")
+    except UnicodeError:
+        raise OxylabsError("Oxylabs API returned invalid page text.") from None
 
 
 class OxylabsRoutingMiddleware:
+    def __init__(self) -> None:
+        self.use_oxylabs = True
+
     @classmethod
     def from_crawler(cls, crawler: Crawler) -> "OxylabsRoutingMiddleware":
         if crawler.spidercls.name not in crawler.settings.getlist(
@@ -69,13 +78,18 @@ class OxylabsRoutingMiddleware:
 
         if not issubclass(crawler.spidercls, ListingSpider):
             raise NotConfigured
-        api_credentials()
+        try:
+            api_credentials()
+        except OxylabsError as exc:
+            raise NotConfigured(f"{exc} Using the default downloader.") from None
         return cls()
 
     def process_request(self, request: Request) -> None:
         # Redirects and retries inherit meta. Re-evaluate eligibility for every request.
         if request.meta.get("download_handler") == "oxylabs":
             request.meta.pop("download_handler")
+        if not self.use_oxylabs:
+            return
 
         url = urlsplit(request.url)
         if (
@@ -93,6 +107,23 @@ class OxylabsRoutingMiddleware:
         ):
             request.meta["download_handler"] = "oxylabs"
 
+    def process_exception(self, request: Request, exception: Exception) -> Request | None:
+        if request.meta.get("download_handler") != "oxylabs" or not isinstance(
+            exception, (OxylabsError, NotSupported)
+        ):
+            return None
+
+        self.disable(exception)
+        # Re-enter the scheduler so the fallback follows the source's normal pacing.
+        fallback = request.replace(dont_filter=True)
+        fallback.meta.pop("download_handler")
+        return fallback
+
+    def disable(self, reason: Exception) -> None:
+        if self.use_oxylabs:
+            self.use_oxylabs = False
+            logger.warning("Using the default downloader for this crawl. %s", reason)
+
 
 class OxylabsDownloadHandler(BaseDownloadHandler):
     def __init__(self, crawler: Crawler) -> None:
@@ -100,8 +131,25 @@ class OxylabsDownloadHandler(BaseDownloadHandler):
         self.auth = api_credentials()
 
     async def download_request(self, request: Request) -> TextResponse:
-        url, status, body = await asyncio.to_thread(fetch_page, request.url, self.auth)
-        return TextResponse(url=url, status=status, body=body, encoding="utf-8")
+        routing = self.crawler.get_downloader_middleware(OxylabsRoutingMiddleware)
+        # A request can already be waiting in a download slot when a previous call fails.
+        if routing is not None and not routing.use_oxylabs:
+            raise OxylabsError("Oxylabs is disabled for this crawl.")
+
+        try:
+            async with asyncio.timeout(PROVIDER_TIMEOUT_S):
+                url, status, body = await asyncio.to_thread(fetch_page, request.url, self.auth)
+            return TextResponse(url=url, status=status, body=body, encoding="utf-8")
+        except (OxylabsError, TimeoutError, ValueError) as exc:
+            if isinstance(exc, TimeoutError):
+                failure = OxylabsError("Oxylabs API request timed out.")
+            elif isinstance(exc, ValueError):
+                failure = OxylabsError("Oxylabs API returned an invalid response URL.")
+            else:
+                failure = exc
+            if routing is not None:
+                routing.disable(failure)
+            raise failure from None
 
 
 if __name__ == "__main__":
