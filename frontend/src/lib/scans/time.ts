@@ -28,6 +28,21 @@ export function formatClock(value: string | Date | null | undefined, now: Date =
 	return d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
 }
 
+/** "šiandien 14:05", "rytoj 06:00", else the full "2026-11-29 04:00". '' when missing. */
+export function formatDayClock(
+	value: string | Date | null | undefined,
+	now: Date = new Date()
+): string {
+	const d = toDate(value);
+	if (!d) return '';
+	const clock = d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+	const tomorrow = new Date(now);
+	tomorrow.setDate(now.getDate() + 1);
+	if (d.toDateString() === now.toDateString()) return `šiandien ${clock}`;
+	if (d.toDateString() === tomorrow.toDateString()) return `rytoj ${clock}`;
+	return formatDateTime(d);
+}
+
 /** "po 12 min." / "po 3 val." / "po 2 d."; a moment already past reads "dabar". */
 export function formatUntil(value: string | Date | null | undefined, now: Date = new Date()): string {
 	const d = toDate(value);

@@ -28,6 +28,16 @@ export type CappedScans = S['CappedScansOut'];
 export const getSourceHealth = (init?: RequestInit) =>
 	getJson<SourceHealth[]>('/api/scrapes/health', undefined, init);
 
+/** What "Skenuoti dabar" did for one source: queued, or why not (running | queued | not_scheduled). */
+export type ManualScan = S['ManualScanOut'];
+
+/**
+ * Start a scan now: of one source, or of every source on the schedule when `spider` is left
+ * out. A source that is running, or already has a hand-started scan waiting, is not queued twice.
+ */
+export const runScansNow = (spider?: string) =>
+	sendJson<ManualScan[]>(`/api/scrapes/run${buildQuery({ spider })}`);
+
 /** Open scan problems, one per source, with what a person should do about each. */
 export const getAttentionProblems = (init?: RequestInit) =>
 	getJson<AttentionProblem[]>('/api/scrapes/attention', undefined, init);

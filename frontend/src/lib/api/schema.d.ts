@@ -1372,6 +1372,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/scrapes/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Now
+         * @description Start a scan now: of one source (`spider`), or of every source on the schedule when it
+         *     is left out. A source already running, or with a hand-started scan still waiting, is not
+         *     queued again (`skipped` says why). Only the Mac's own pages may start scans.
+         */
+        post: operations["apps_listings_api_run_now"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/scrapes/attention": {
         parameters: {
             query?: never;
@@ -4431,6 +4453,27 @@ export interface components {
             open_attention: number;
             /** Capped */
             capped: components["schemas"]["CappedScansOut"][];
+            /** Schedule */
+            schedule: string;
+            /** Next Scan At */
+            next_scan_at: string | null;
+            /** Running Since */
+            running_since: string | null;
+            /** Manual Queued At */
+            manual_queued_at: string | null;
+            /** Can Run */
+            can_run: boolean;
+        };
+        /** ManualScanOut */
+        ManualScanOut: {
+            /** Spider */
+            spider: string;
+            /** Label */
+            label: string;
+            /** Queued */
+            queued: boolean;
+            /** Skipped */
+            skipped: string;
         };
         /** AttentionOut */
         AttentionOut: {
@@ -6788,6 +6831,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceHealthOut"][];
+                };
+            };
+        };
+    };
+    apps_listings_api_run_now: {
+        parameters: {
+            query?: {
+                spider?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualScanOut"][];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };

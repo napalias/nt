@@ -234,7 +234,7 @@ docker compose down -v
 | Settings (radius, home point, digest card) | http://localhost:5173/settings |
 | Duplicates review | http://localhost:5173/duplicates |
 | Activity: live browser, running and queued scans, needs you, done today | http://localhost:5173/activity (the screen comes through the dev server's `/live-browser/socket` proxy; the `live_browser` container publishes no port) |
-| Scan health, needs-attention list and history | http://localhost:5173/scans (ScrapeRun rows written by `realestate_spiders.extensions.ScrapeRunRecorder`) |
+| Scan health, next scheduled scan, "Skenuoti" / "Skenuoti visus" (`POST /api/scrapes/run`, `apps/listings/manual_scan.py`), needs-attention list and history | http://localhost:5173/scans (ScrapeRun rows written by `realestate_spiders.extensions.ScrapeRunRecorder`) |
 | Older pages | `/` (dashboard), `/finder`, `/search`, `/searches`, `/preferences`, `/property/<id>`; `/ui` is the design-system page, not in the menu |
 | Backend API | http://localhost:8000/api |
 | Backend admin | http://localhost:8000/admin |

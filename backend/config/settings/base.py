@@ -300,6 +300,9 @@ SCAN_CATCH_UP_SPACING_MINUTES = 10
 # A scheduled run is skipped when the same source started a run less than this long ago (a
 # catch-up or a retry got there first).
 SCAN_DUPLICATE_WINDOW_MINUTES = 120
+# A scan queued by hand on /scans counts as waiting (no second one is queued) until a run of
+# the source starts, or for at most this long, so a task lost with its worker stops blocking.
+SCAN_MANUAL_QUEUED_MAX_HOURS = env.int("SCAN_MANUAL_QUEUED_MAX_HOURS", default=6)
 
 # --- Scan visibility (apps/listings/scrape_runs.py, health.py) ---
 # Ads a run dropped that are kept on its ScrapeRun row (URL, reason, title); the rest are only

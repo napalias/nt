@@ -60,7 +60,12 @@
 	let now = $state(new Date());
 	let refreshing = $state(false);
 
-	const anyRunning = $derived(history.data?.some((r) => r.status === 'running') ?? false);
+	const anyRunning = $derived(
+		(history.data?.some((r) => r.status === 'running') ?? false) ||
+			(health.data?.some((r) => r.running_since) ?? false)
+	);
+	/** A scan started by hand still waits for its worker: watch it closely too. */
+	const anyQueued = $derived(health.data?.some((r) => r.manual_queued_at) ?? false);
 
 	async function refreshAll(quiet: boolean) {
 		now = new Date();
@@ -94,11 +99,11 @@
 		items.load();
 		problems.load();
 		health.load();
-		// Every 10 s while a scan is running, otherwise every minute.
+		// Every 10 s while a scan is running or waiting, otherwise every minute.
 		let ticks = 0;
 		const timer = setInterval(() => {
 			ticks += 1;
-			if (anyRunning || ticks % 6 === 0) refreshAll(true);
+			if (anyRunning || anyQueued || ticks % 6 === 0) refreshAll(true);
 			else now = new Date();
 		}, 10_000);
 		return () => clearInterval(timer);
@@ -238,7 +243,12 @@
 			</Card>
 		</section>
 	{:else}
-		<HealthSection rows={health.data} {now} historyHref={(name) => href({ spider: name })} />
+		<HealthSection
+			rows={health.data}
+			{now}
+			historyHref={(name) => href({ spider: name })}
+			onstarted={() => refreshAll(true)}
+		/>
 	{/if}
 
 	<!-- 3. History. -->

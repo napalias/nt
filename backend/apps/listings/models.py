@@ -513,6 +513,9 @@ class SourceState(models.Model):
         verbose_name="Naršyklės sesija",
     )
     session_checked_at = models.DateTimeField(null=True, blank=True, verbose_name="Sesija tikrinta")
+    # When the owner last queued a scan by hand on /scans (apps/listings/manual_scan.py). It
+    # counts as waiting until a run of the source starts after it.
+    manual_queued_at = models.DateTimeField(null=True, blank=True, verbose_name="Paleista ranka")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="Atnaujinta")
 
     class Meta:

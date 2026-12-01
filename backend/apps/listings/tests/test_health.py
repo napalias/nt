@@ -376,6 +376,11 @@ class TestHealthAPI:
             "session_status",
             "open_attention",
             "capped",
+            "schedule",
+            "next_scan_at",
+            "running_since",
+            "manual_queued_at",
+            "can_run",
         }
         assert row["capped"] == []
         assert row["health"] == "unknown"

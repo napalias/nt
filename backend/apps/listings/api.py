@@ -7,12 +7,15 @@ from datetime import datetime, timedelta
 from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from ninja import Field, Router, Schema
+from ninja import Field, Router, Schema, Status
 
+from apps.listings import manual_scan
 from apps.listings.health import capped_scans, next_retry_at, sync_states
 from apps.listings.models import AttentionItem, Listing, ScrapeRun, SourceState
 from apps.listings.notify import open_problems
-from apps.listings.sources import SOURCES, Kind
+from apps.listings.sources import SOURCES, Kind, get_source
+from apps.listings.tasks import next_slot
+from apps.personal import origin
 
 router = Router(tags=["scrapes"])
 
@@ -120,6 +123,23 @@ class SourceHealthOut(Schema):
     # Where the latest scans were cut at max_pages (removed ads are then not noticed); empty
     # unless it happened SCAN_CAP_WARN_AFTER times in a row.
     capped: list[CappedScansOut]
+    schedule: str  # cron: minute hour day month weekday (Europe/Vilnius)
+    next_scan_at: datetime | None  # the next scheduled scan; None for a source off the schedule
+    running_since: datetime | None  # a run of the source is going now, started then
+    manual_queued_at: datetime | None  # a scan started by hand waits for its worker since then
+    can_run: bool  # "Skenuoti dabar" may start it (only sources on the schedule)
+
+
+class ManualScanOut(Schema):
+    spider: str
+    label: str
+    queued: bool
+    # Why it was not queued: "" | running | queued (one already waits) | not_scheduled
+    skipped: str
+
+
+class ErrorOut(Schema):
+    detail: str
 
 
 class NewListingOut(Schema):
@@ -215,9 +235,38 @@ def source_health(request):
                 "session_status": state.session_status,
                 "open_attention": open_counts.get(source.spider, 0),
                 "capped": capped_scans(source.spider),
+                "schedule": str(source.schedule),
+                "next_scan_at": next_slot(source, now) if source.enabled else None,
+                "running_since": manual_scan.running_since(source, now),
+                "manual_queued_at": manual_scan.waiting_since(state, now),
+                "can_run": manual_scan.can_start(source),
             }
         )
     return rows
+
+
+def _scan_out(outcome: manual_scan.Outcome) -> ManualScanOut:
+    return ManualScanOut(
+        spider=outcome.spider,
+        label=get_source(outcome.spider).label,
+        queued=outcome.queued,
+        skipped=outcome.skip.value,
+    )
+
+
+@router.post("/run", response={200: list[ManualScanOut], 403: ErrorOut, 404: ErrorOut})
+def run_now(request, spider: str | None = None):
+    """Start a scan now: of one source (`spider`), or of every source on the schedule when it
+    is left out. A source already running, or with a hand-started scan still waiting, is not
+    queued again (`skipped` says why). Only the Mac's own pages may start scans."""
+    origin.require_mac_page(request, "Šis adresas negali paleisti nuskaitymų")
+    if spider is None:
+        return Status(200, [_scan_out(o) for o in manual_scan.queue_all()])
+    try:
+        source = get_source(spider)
+    except ValueError:
+        return Status(404, ErrorOut(detail=f"Nežinomas šaltinis: {spider}"))
+    return Status(200, [_scan_out(manual_scan.queue(source))])
 
 
 @router.get("/attention", response=list[AttentionOut])

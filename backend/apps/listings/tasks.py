@@ -333,6 +333,22 @@ def last_slot(source: Source, now: datetime) -> datetime:
     raise ValueError(f"{source.spider}: its schedule names no day of the week")
 
 
+def next_slot(source: Source, now: datetime) -> datetime:
+    """The first moment after `now` at which the source's schedule says "scan" (local time,
+    like `last_slot`). It says nothing about whether the source is on the schedule."""
+    days = crontab(**source.schedule.crontab_kwargs()).day_of_week  # 0 = Sunday
+    local = timezone.localtime(now)
+    at = time_of_day(source.schedule.hour, source.schedule.minute)
+    for ahead in range(8):
+        day = local.date() + timedelta(days=ahead)
+        if day.isoweekday() % 7 not in days:
+            continue
+        slot = timezone.make_aware(datetime.combine(day, at))
+        if slot > now:
+            return slot
+    raise ValueError(f"{source.spider}: its schedule names no day of the week")
+
+
 def missed_since(source: Source, now: datetime) -> datetime:
     """A target of a scheduled source is behind when no crawl of it that started at or after
     this moment has finished (`_finished_scans`).

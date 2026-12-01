@@ -202,3 +202,28 @@ class Scans(E2ETestCase):
         body = self.page.locator("body")
         for source in ("Aruodas.lt", "Domoplius.lt", "Skelbiu.lt"):
             expect(body).to_contain_text(source)
+
+    def test_scan_now_queues_one_source_once(self):
+        # The private app's Celery has no worker (wt.sh), so a queued scan only waits.
+        self.open("/scans")
+        sources = self.page.get_by_role("region", name="Šaltiniai")
+        row = sources.get_by_role("listitem").filter(
+            has=self.page.get_by_role("link", name="Skelbiu.lt")
+        )
+        # Every scheduled source says when its next scan is; a paused one has no button.
+        expect(row.get_by_text(re.compile(r"^(šiandien|rytoj) \d\d:\d\d$"))).to_be_visible()
+        button = row.get_by_role("button", name="Skenuoti")
+        expect(button).to_be_enabled()
+        button.click()
+        expect(self.toast("Skelbiu.lt: nuskaitymas paleistas.")).to_be_visible()
+        expect(row.get_by_text("Eilėje", exact=True)).to_be_visible()
+        expect(button).to_be_disabled()
+        rows = {r["spider"]: r for r in self.api.get("/scrapes/health")}
+        self.assertIsNotNone(rows["skelbiu"]["manual_queued_at"])
+        self.assertIsNone(rows["domoplius"]["manual_queued_at"])
+        # "Skenuoti visus" queues the rest and leaves the waiting one alone.
+        sources.get_by_role("button", name="Skenuoti visus").click()
+        expect(self.toast(re.compile(r"Paleista \d+ šaltini"))).to_be_visible()
+        rows = {r["spider"]: r for r in self.api.get("/scrapes/health")}
+        self.assertTrue(all(r["manual_queued_at"] for r in rows.values() if r["can_run"]))
+        self.assertIsNone(rows["aruodas"]["manual_queued_at"])  # paused: never started by hand

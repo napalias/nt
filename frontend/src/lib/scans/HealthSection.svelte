@@ -1,8 +1,9 @@
 <script lang="ts">
-	import type { SourceHealth } from '$lib/api/scrapes';
-	import { Badge, Card, cx, formatRelativeDate, plural } from '$lib/ui';
+	import { errorMessage } from '$lib/api/http';
+	import { runScansNow, type ManualScan, type SourceHealth } from '$lib/api/scrapes';
+	import { Badge, Button, Card, cx, formatRelativeDate, plural, toast } from '$lib/ui';
 	import { propertyTypeLabel, sessionStatus, sourceHealth, sourceStateLabel } from './labels';
-	import { formatClock, formatDateTime, formatUntil } from './time';
+	import { formatClock, formatDateTime, formatDayClock, formatUntil } from './time';
 
 	interface Props {
 		rows: SourceHealth[];
@@ -10,9 +11,11 @@
 		now: Date;
 		/** Where "history of this source" goes. */
 		historyHref: (spider: string) => string;
+		/** A scan was started by hand: reload what it changes. */
+		onstarted?: () => void | Promise<void>;
 	}
 
-	let { rows, now, historyHref }: Props = $props();
+	let { rows, now, historyHref, onstarted }: Props = $props();
 
 	// A source that is off or not built is not a failure: it goes in a quiet list below.
 	const active = $derived(rows.filter((r) => r.enabled && r.state === 'scheduled'));
@@ -29,13 +32,108 @@
 		return '';
 	}
 
+	interface Next {
+		text: string;
+		/** A second, quieter line ("po 8 val."), or ''. */
+		sub: string;
+		/** The moment, for the tooltip. */
+		at: string | null;
+		/** Running or waiting: no second scan can be started. */
+		busy: boolean;
+	}
+
+	/** What comes next for the source, most pressing first. */
+	function nextText(row: SourceHealth): Next {
+		if (row.running_since) {
+			return { text: 'Vyksta dabar', sub: '', at: row.running_since, busy: true };
+		}
+		if (row.manual_queued_at) {
+			return { text: 'Eilėje', sub: '', at: row.manual_queued_at, busy: true };
+		}
+		const retry = retryText(row);
+		if (retry) {
+			return { text: retry, sub: '', at: row.next_retry_at ?? row.backoff_until, busy: false };
+		}
+		if (row.next_scan_at) {
+			return {
+				text: formatDayClock(row.next_scan_at, now),
+				sub: formatUntil(row.next_scan_at, now),
+				at: row.next_scan_at,
+				busy: false
+			};
+		}
+		return { text: '—', sub: '', at: null, busy: false };
+	}
+
+	// --- "Skenuoti dabar" ---
+
+	/** Sources whose start request is on its way ('*' = all of them). */
+	let starting = $state<Set<string>>(new Set());
+
+	const SKIP_TEXT: Record<string, string> = {
+		running: 'jau vyksta',
+		queued: 'jau eilėje',
+		not_scheduled: 'išjungtas'
+	};
+
+	function report(results: ManualScan[]) {
+		const queued = results.filter((r) => r.queued);
+		const skipped = results.filter((r) => !r.queued);
+		if (results.length === 1) {
+			const [r] = results;
+			if (r.queued) toast.success(`${r.label}: nuskaitymas paleistas.`);
+			else toast.show(`${r.label}: ${SKIP_TEXT[r.skipped] ?? 'nepaleista'}.`);
+			return;
+		}
+		if (queued.length > 0) {
+			toast.success(
+				`Paleista ${queued.length} ${plural(queued.length, 'šaltinis', 'šaltiniai', 'šaltinių')}.` +
+					(skipped.length > 0 ? ` ${skipped.length} jau vyksta arba eilėje.` : '')
+			);
+		} else {
+			toast.show('Visi šaltiniai jau vyksta arba laukia eilėje.');
+		}
+	}
+
+	async function start(spider?: string) {
+		const key = spider ?? '*';
+		starting = new Set([...starting, key]);
+		try {
+			report(await runScansNow(spider));
+			await onstarted?.();
+		} catch (e) {
+			toast.error(`Nepavyko paleisti: ${errorMessage(e)}`);
+		} finally {
+			const next = new Set(starting);
+			next.delete(key);
+			starting = next;
+		}
+	}
+
+	const allBusy = $derived(active.length > 0 && active.every((r) => nextText(r).busy));
+
+	// A table from xl up: nine columns do not fit narrower screens, where each row is a card.
 	const COLUMNS =
-		'lg:grid lg:grid-cols-[minmax(8rem,1.1fr)_8.5rem_7rem_7rem_4.5rem_7rem_minmax(10rem,2fr)] lg:gap-x-3';
-	const label = 'text-xs text-ink-subtle lg:hidden';
+		'xl:grid xl:grid-cols-[minmax(7rem,1.1fr)_8rem_6.5rem_6.5rem_4.5rem_9rem_minmax(9rem,2fr)_7.5rem] xl:gap-x-3';
+	const label = 'text-xs text-ink-subtle xl:hidden';
 </script>
 
 <section aria-labelledby="health-title">
-	<h2 id="health-title" class="text-lg font-semibold text-ink">Šaltiniai</h2>
+	<div class="flex flex-wrap items-center justify-between gap-3">
+		<h2 id="health-title" class="text-lg font-semibold text-ink">Šaltiniai</h2>
+		{#if active.length > 0}
+			<Button
+				size="sm"
+				icon="refresh"
+				loading={starting.has('*')}
+				disabled={allBusy}
+				title={allBusy ? 'Visi šaltiniai jau vyksta arba laukia eilėje' : undefined}
+				onclick={() => start()}
+			>
+				Skenuoti visus
+			</Button>
+		{/if}
+	</div>
 
 	<Card padding="none" class="mt-3">
 		<!-- Column headers: only where the rows are a table (lg and up). -->
@@ -51,8 +149,9 @@
 			<span>Paskutinis</span>
 			<span>Sėkmingas</span>
 			<span>Nesėkmės</span>
-			<span>Kitas bandymas</span>
+			<span>Kitas nuskaitymas</span>
 			<span>Paskutinė klaida</span>
+			<span class="sr-only">Veiksmai</span>
 		</div>
 
 		{#if active.length === 0}
@@ -61,10 +160,10 @@
 			<ul class="divide-y divide-line">
 				{#each active as row (row.spider)}
 					{@const session = sessionStatus(row.session_status)}
-					{@const retry = retryText(row)}
+					{@const next = nextText(row)}
 					{@const state = sourceHealth(row.health, row.health_label, row.open_attention)}
-					<li class={cx(COLUMNS, 'flex flex-col gap-3 px-4 py-4 sm:px-5 lg:items-start lg:gap-y-0')}>
-						<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 lg:contents">
+					<li class={cx(COLUMNS, 'flex flex-col gap-3 px-4 py-4 sm:px-5 xl:items-start xl:gap-y-0')}>
+						<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 xl:contents">
 							<div class="min-w-0">
 								<a
 									href={historyHref(row.spider)}
@@ -78,7 +177,7 @@
 									</div>
 								{/if}
 							</div>
-							<div class="flex flex-col items-start gap-1 lg:pt-0.5">
+							<div class="flex flex-col items-start gap-1 xl:pt-0.5">
 								<Badge tone={state.tone}>{state.label}</Badge>
 								{#if row.open_attention > 0}
 									<!-- The way to the item and its steps, at the top of the page. The padding makes
@@ -93,20 +192,20 @@
 							</div>
 						</div>
 
-						<dl class="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4 lg:contents">
-							<div class="lg:pt-0.5">
+						<dl class="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4 xl:contents">
+							<div class="xl:pt-0.5">
 								<dt class={label}>Paskutinis nuskaitymas</dt>
 								<dd class="text-sm text-ink" title={formatDateTime(row.last_run_at)}>
 									{row.last_run_at ? formatRelativeDate(row.last_run_at, now) : '—'}
 								</dd>
 							</div>
-							<div class="lg:pt-0.5">
+							<div class="xl:pt-0.5">
 								<dt class={label}>Paskutinis sėkmingas</dt>
 								<dd class="text-sm text-ink" title={formatDateTime(row.last_ok_at)}>
 									{row.last_ok_at ? formatRelativeDate(row.last_ok_at, now) : '—'}
 								</dd>
 							</div>
-							<div class="lg:pt-0.5">
+							<div class="xl:pt-0.5">
 								<dt class={label}>Nesėkmės iš eilės</dt>
 								<dd
 									class={cx(
@@ -117,18 +216,22 @@
 									{row.consecutive_failures}
 								</dd>
 							</div>
-							<div class={cx('lg:block lg:pt-0.5', !retry && 'hidden')}>
-								<dt class={label}>Kitas bandymas</dt>
-								<dd
-									class="text-sm text-ink"
-									title={formatDateTime(row.next_retry_at ?? row.backoff_until)}
-								>
-									{retry || '—'}
+							<div class="xl:pt-0.5">
+								<dt class={label}>Kitas nuskaitymas</dt>
+								<dd class="text-sm" title={formatDateTime(next.at)}>
+									{#if next.busy}
+										<Badge tone="new">{next.text}</Badge>
+									{:else}
+										<span class="block text-ink">{next.text}</span>
+										{#if next.sub}
+											<span class="block text-xs text-ink-subtle">{next.sub}</span>
+										{/if}
+									{/if}
 								</dd>
 							</div>
 							<div
 								class={cx(
-									'col-span-2 min-w-0 sm:col-span-4 lg:col-span-1 lg:block',
+									'col-span-2 min-w-0 sm:col-span-4 xl:col-span-1 xl:block',
 									!row.last_error && 'hidden'
 								)}
 							>
@@ -154,9 +257,23 @@
 							</div>
 						</dl>
 
+						<div class="xl:-mt-1 xl:flex xl:justify-end">
+							<Button
+								size="sm"
+								variant="quiet"
+								icon="refresh"
+								loading={starting.has(row.spider)}
+								disabled={next.busy || starting.has('*')}
+								title={next.busy ? next.text : `Paleisti ${row.label} nuskaitymą dabar`}
+								onclick={() => start(row.spider)}
+							>
+								Skenuoti
+							</Button>
+						</div>
+
 						{#if row.capped.length > 0}
 							<!-- The scans worked; this is about what they cannot tell the owner. -->
-							<div class="flex min-w-0 flex-col gap-1 text-sm text-ink-muted lg:col-span-full lg:mt-3">
+							<div class="flex min-w-0 flex-col gap-1 text-sm text-ink-muted xl:col-span-full xl:mt-3">
 								{#each row.capped as cap (cap.property_type)}
 									<p class="max-w-prose break-words">
 										<Badge tone="warning">Puslapių riba</Badge>
