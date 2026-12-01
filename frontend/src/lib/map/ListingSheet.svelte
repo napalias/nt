@@ -24,6 +24,7 @@
 		plural,
 		toast
 	} from '$lib/ui';
+	import { googleMapsUrl } from '$lib/listings/googleMaps';
 	import PhotoMissing from '$lib/listings/PhotoMissing.svelte';
 	import { isApproximate } from './geo';
 	import { propertyTypeLabel } from './labels';
@@ -103,6 +104,8 @@
 				? [propertyTypeLabel(point.property_type)]
 				: []
 	);
+	const mapsUrl = $derived(detail ? googleMapsUrl(detail) : null);
+
 	// The raw address usually already names the town: add the city only when it does not.
 	const place = $derived.by(() => {
 		if (!detail) return '';
@@ -302,6 +305,18 @@
 
 				<div class="flex flex-wrap gap-2">
 					<Button size="sm" href={`/listings/${activeId}`} icon="chevron-right">Visa informacija</Button>
+					{#if mapsUrl}
+						<Button
+							size="sm"
+							href={mapsUrl}
+							target="_blank"
+							rel="noopener noreferrer"
+							icon="external-link"
+							title="Atidaryti vietą Google Maps naujame skirtuke"
+						>
+							Google Maps
+						</Button>
+					{/if}
 					<Button size="sm" onclick={toggleFavourite} icon="star" aria-pressed={favourite}>
 						{favourite ? 'Mėgstamas' : 'Į mėgstamus'}
 					</Button>

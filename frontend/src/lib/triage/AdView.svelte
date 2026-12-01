@@ -2,6 +2,7 @@
 	import type { FeedListing } from '$lib/api/app';
 	import Badges from '$lib/listings/Badges.svelte';
 	import { readKeywordHits } from '$lib/listings/keywords';
+	import { googleMapsUrl } from '$lib/listings/googleMaps';
 	import { factsLine, landLine, marketAge, placeLine } from '$lib/listings/labels';
 	import PhotoViewer from '$lib/listings/PhotoViewer.svelte';
 	import {
@@ -37,6 +38,7 @@
 	const land = $derived(landLine(item));
 
 	const place = $derived(placeLine(item.city, item.municipality) || item.address_raw);
+	const mapsUrl = $derived(googleMapsUrl(item));
 
 	const onMarket = $derived(marketAge(item, now).text);
 	const cuts = $derived(
@@ -129,6 +131,18 @@
 			<Button variant="quiet" href="/listings/{item.id}" target="_blank" rel="noopener">
 				Skelbimo puslapis
 			</Button>
+			{#if mapsUrl}
+				<Button
+					variant="quiet"
+					href={mapsUrl}
+					target="_blank"
+					rel="noopener noreferrer"
+					icon="external-link"
+					title="Atidaryti vietą Google Maps naujame skirtuke"
+				>
+					Google Maps
+				</Button>
+			{/if}
 		</div>
 		{#if primary}
 			<p class="mt-2 text-xs text-ink-subtle">Šaltinis: {primary.source_label}</p>

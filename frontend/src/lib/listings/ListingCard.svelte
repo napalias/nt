@@ -19,6 +19,7 @@
 	import PhotoMissing from './PhotoMissing.svelte';
 	import { readKeywordHits } from './keywords';
 	import { factsLine, inactiveReasonLabel, landLine, marketAge, placeLine } from './labels';
+	import { googleMapsUrl } from './googleMaps';
 	import { trackSeen, type SeenTracker } from './seen';
 
 	interface Props {
@@ -117,6 +118,8 @@
 	const approximate = $derived(
 		item.location_precision === 'city' || item.location_precision === ''
 	);
+
+	const mapsUrl = $derived(googleMapsUrl(item));
 
 	// Land: the purpose and the utilities as one quiet line (nothing when the scan found neither).
 	const land = $derived(landLine(item));
@@ -287,6 +290,18 @@
 					</Button>
 				{/if}
 				<Button variant="secondary" href="/listings/{item.id}">Plačiau</Button>
+				{#if mapsUrl}
+					<Button
+						variant="quiet"
+						href={mapsUrl}
+						target="_blank"
+						rel="noopener noreferrer"
+						icon="external-link"
+						title="Atidaryti vietą Google Maps naujame skirtuke"
+					>
+						Google Maps
+					</Button>
+				{/if}
 				<Button
 					variant={item.is_favourite ? 'secondary' : 'quiet'}
 					icon="star"

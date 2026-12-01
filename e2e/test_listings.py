@@ -300,3 +300,51 @@ class AdPage(E2ETestCase):
         self.assertIn("125000", digits(cut))
         self.assertIn("−", cut)
         self.assertIn("135000", digits(rows.nth(2).inner_text()))
+
+    def test_every_card_opens_its_place_in_google_maps(self):
+        self.open("/listings")
+        links = self.page.get_by_role("article").get_by_role("link", name="Google Maps")
+        expect(links).to_have_count(VISI)
+        for i in range(VISI):
+            link = links.nth(i)
+            self.assertEqual("_blank", link.get_attribute("target"))
+            self.assertTrue(
+                (link.get_attribute("href") or "").startswith(
+                    "https://www.google.com/maps/search/?api=1&query="
+                )
+            )
+        # The query: coordinates for an exact pin, else the address with the town and the
+        # municipality added once each; the pin only when no place is named.
+        queries = self.page.evaluate(
+            """async () => {
+                const { googleMapsUrl } = await import('/src/lib/listings/googleMaps.ts');
+                const q = (p) => {
+                    const url = googleMapsUrl({ lat: 55.88, lng: 21.24, ...p });
+                    return url && decodeURIComponent(url.split('query=')[1]);
+                };
+                const blank = { address_raw: '', city: '', municipality: '' };
+                return [
+                    q({ address_raw: 'Penkininkų g., Kretingos m., Kretingos r. sav.',
+                        city: 'Kretinga', municipality: 'Kretingos r. sav.',
+                        location_precision: 'city' }),
+                    q({ address_raw: 'Penkininkų g.', city: 'Kretinga',
+                        municipality: 'Kretingos r. sav.', location_precision: 'street' }),
+                    q({ ...blank, city: 'Kartena', location_precision: '' }),
+                    q({ address_raw: 'Vilniaus g. 12', city: 'Kretinga', municipality: '',
+                        location_precision: 'exact' }),
+                    q({ ...blank, location_precision: 'city' }),
+                    googleMapsUrl({ ...blank, lat: null, lng: null, location_precision: '' })
+                ];
+            }"""
+        )
+        self.assertEqual(
+            [
+                "Penkininkų g., Kretingos m., Kretingos r. sav., Lietuva",
+                "Penkininkų g., Kretinga, Kretingos r. sav., Lietuva",
+                "Kartena, Lietuva",
+                "55.88,21.24",
+                "55.88,21.24",
+                None,
+            ],
+            queries,
+        )

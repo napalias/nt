@@ -27,6 +27,7 @@
 	import ChangeLog from '$lib/listings/detail/ChangeLog.svelte';
 	import MarketFacts from '$lib/listings/detail/MarketFacts.svelte';
 	import PriceHistory from '$lib/listings/detail/PriceHistory.svelte';
+	import { googleMapsUrl } from '$lib/listings/googleMaps';
 	import { inactiveReasonLabel, placeLine, propertyTypeLabel } from '$lib/listings/labels';
 	import { readKeywordHits } from '$lib/listings/keywords';
 	import NoteDialog from '$lib/listings/NoteDialog.svelte';
@@ -166,6 +167,7 @@
 	}
 
 	const primary = $derived(item?.sources[0]);
+	const mapsUrl = $derived(item ? googleMapsUrl(item) : null);
 	const hiders = $derived(
 		(item?.hidden_by ?? []).map((hid) => ({
 			id: hid,
@@ -266,6 +268,17 @@
 				icon="external-link"
 			>
 				Atidaryti {primary.source_label}
+			</Button>
+		{/if}
+		{#if mapsUrl}
+			<Button
+				href={mapsUrl}
+				target="_blank"
+				rel="noopener noreferrer"
+				icon="external-link"
+				title="Atidaryti vietą Google Maps naujame skirtuke"
+			>
+				Google Maps
 			</Button>
 		{/if}
 	{/snippet}
