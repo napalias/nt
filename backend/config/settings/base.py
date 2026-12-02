@@ -316,8 +316,9 @@ SCAN_CAP_LOOKBACK = env.int("SCAN_CAP_LOOKBACK", default=40)
 
 # --- Browser sessions and the needs-attention queue (apps/listings/attention.py) ---
 # Sources that scan through a persistent browser profile. The scrapers read the same env var
-# (scrapers/realestate_spiders/settings.py). Empty: no source uses a session.
-BROWSER_SESSION_SOURCES = env.list("BROWSER_SESSION_SOURCES", default=[])
+# (scrapers/realestate_spiders/settings.py), with the same default: aruodas, whose captcha the
+# owner solves in the live browser (owner, 2 Dec 2026). Set it empty for no session at all.
+BROWSER_SESSION_SOURCES = env.list("BROWSER_SESSION_SOURCES", default=["aruodas"])
 # Messages and attention items point the owner at the activity page (APP_BASE_URL/activity),
 # where the live browser shows the source's profile (apps/listings/live_browser.py).
 # Most items GET /api/attention/ returns.

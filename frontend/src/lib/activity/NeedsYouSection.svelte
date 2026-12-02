@@ -11,6 +11,7 @@
 	import { errorMessage } from '$lib/api/http';
 	import { Badge, Button, Card, formatRelativeDate, toast } from '$lib/ui';
 	import AttentionActions from '$lib/scans/AttentionActions.svelte';
+	import BrowserNotifyButton from './BrowserNotifyButton.svelte';
 	import { formatDateTime } from '$lib/scans/time';
 
 	interface Props {
@@ -21,9 +22,44 @@
 		onchanged: () => void;
 		/** The item's page is opening in the live browser: show its screen. */
 		onopened: () => void;
+		/**
+		 * An item to open in the live browser at once: the link of a notification, a message or
+		 * the /scans card (/activity?spresti=<id>). Pressed for the owner once, then cleared.
+		 */
+		solveId?: number | null;
+		/** The `solveId` was acted on (or could not be): drop it from the address. */
+		onsolvehandled?: () => void;
 	}
 
-	let { items, live, now, onchanged, onopened }: Props = $props();
+	let {
+		items,
+		live,
+		now,
+		onchanged,
+		onopened,
+		solveId = null,
+		onsolvehandled = () => {}
+	}: Props = $props();
+
+	// One press per id, also when the poll hands the same list in again.
+	let handledId: number | null = null;
+	$effect(() => {
+		if (solveId === null || solveId === handledId) return;
+		handledId = solveId;
+		const item = items.find((i) => i.id === solveId);
+		if (!item) {
+			toast.show('Šis dalykas jau sutvarkytas arba atmestas');
+		} else if (live.attention_item_id === item.id) {
+			onopened(); // already on the screen: just show it
+		} else if (!(item.solves_in_browser && item.browser_url)) {
+			toast.show(`${item.label}: šio dalyko naršyklėje išspręsti negalima`);
+		} else if (why(item)) {
+			toast.error(`Nepavyko atidaryti: ${why(item)}`);
+		} else {
+			void solveInBrowser(item);
+		}
+		onsolvehandled();
+	});
 
 	let opening = $state<number | undefined>(undefined);
 
@@ -55,12 +91,15 @@
 </script>
 
 <section aria-labelledby="needs-title" class="flex flex-col gap-3">
-	<h2 id="needs-title" class="text-lg font-semibold text-ink">
-		Reikia jūsų
-		{#if items.length > 0}
-			<span class="ml-1 text-base font-normal text-ink-muted tabular-nums">{items.length}</span>
-		{/if}
-	</h2>
+	<div class="flex flex-wrap items-center justify-between gap-2">
+		<h2 id="needs-title" class="text-lg font-semibold text-ink">
+			Reikia jūsų
+			{#if items.length > 0}
+				<span class="ml-1 text-base font-normal text-ink-muted tabular-nums">{items.length}</span>
+			{/if}
+		</h2>
+		<BrowserNotifyButton />
+	</div>
 	<Card padding="none">
 		{#if items.length === 0}
 			<p class="p-4 text-sm text-ink-muted sm:p-5">Niekas nelaukia jūsų.</p>

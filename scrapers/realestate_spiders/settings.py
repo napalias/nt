@@ -148,9 +148,12 @@ ITEM_PIPELINES: dict[str, int] = {
 # "human" opens a needs-attention item and stops the crawl; "noop" only records it.
 CAPTCHA_HANDLER = os.environ.get("CAPTCHA_HANDLER", "human")
 # Sources that scan through their persistent browser profile (realestate_spiders/
-# browser_session.py). Empty: none. The spider must also mix in BrowserSessionSpider.
+# browser_session.py). The spider must also mix in BrowserSessionSpider. Unset: aruodas, as
+# in the backend's settings (base.py); set it empty for none.
 BROWSER_SESSION_SOURCES = [
-    s.strip() for s in os.environ.get("BROWSER_SESSION_SOURCES", "").split(",") if s.strip()
+    s.strip()
+    for s in os.environ.get("BROWSER_SESSION_SOURCES", "aruodas").split(",")
+    if s.strip()
 ]
 BROWSER_PROFILES_DIR = os.environ.get("BROWSER_PROFILES_DIR", "/profiles")
 # Pacing on top of the source's delay (its floor), and hard page caps.

@@ -308,12 +308,13 @@ class OptInTest(unittest.TestCase):
         self.assertNotIn(bs.MIDDLEWARE_PATH, settings.getdict("DOWNLOADER_MIDDLEWARES"))
         self.assertNotIn("PLAYWRIGHT_PROCESS_REQUEST_HEADERS", settings)
 
-    def test_nothing_is_a_session_source_by_default(self) -> None:
+    def test_only_aruodas_is_a_session_source_by_default(self) -> None:
+        # The owner solves aruodas's captcha in the live browser (2 Dec 2026).
         from scrapy.utils.project import get_project_settings
 
         with mock.patch.dict("os.environ", {}, clear=False) as env:
             env.pop("BROWSER_SESSION_SOURCES", None)
-            self.assertEqual(bs.session_sources(get_project_settings()), ())
+            self.assertEqual(bs.session_sources(get_project_settings()), ("aruodas",))
 
     def test_middleware_is_not_configured_for_other_spiders(self) -> None:
         with self.assertRaises(NotConfigured):

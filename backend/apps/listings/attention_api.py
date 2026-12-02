@@ -38,7 +38,9 @@ class AttentionItemOut(Schema):
     what_to_do: str  # the exact steps, numbered lines
     session_source: bool  # the source scans through a browser profile
     session_command: str | None  # e.g. "pnpm session aruodas", for session sources only
-    session_url: str | None  # the activity page (live browser), for session sources only
+    # The link that opens the blocked page in the live browser (/activity?spresti=<id>), for a
+    # CAPTCHA, check or login of a session source only.
+    session_url: str | None
     scrape_run_id: int | None
     created_at: datetime
     last_seen_at: datetime
@@ -54,7 +56,7 @@ class ErrorOut(Schema):
 
 def _out(item: AttentionItem) -> AttentionItemOut:
     session = attention.is_session_source(item.spider)
-    usable = session and item.kind in attention.SESSION_KINDS
+    usable = attention.solves_in_browser(item)
     return AttentionItemOut(
         id=item.pk,
         spider=item.spider,
@@ -68,7 +70,7 @@ def _out(item: AttentionItem) -> AttentionItemOut:
         what_to_do=attention.steps_for(item),
         session_source=session,
         session_command=attention.session_command(item.spider) if usable else None,
-        session_url=attention.activity_url() if usable else None,
+        session_url=attention.solve_url(item) if usable else None,
         scrape_run_id=item.scrape_run_id,
         created_at=item.created_at,
         last_seen_at=item.last_seen_at,

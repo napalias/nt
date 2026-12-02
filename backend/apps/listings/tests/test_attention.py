@@ -93,7 +93,15 @@ class TestNotify:
         # The live browser on the activity page is the way to solve it, not a terminal.
         assert "http://app.test/activity" in message.body
         assert "pnpm session" not in message.body
-        assert AttentionItem.objects.get().notified_at is not None
+        item = AttentionItem.objects.get()
+        assert item.notified_at is not None
+        # One click from the message opens the blocked page in the live browser.
+        assert f"Atidaryti naršyklėje: http://app.test/activity?spresti={item.pk}" in message.body
+
+    def test_message_of_a_non_session_source_has_no_browser_link(self, settings):
+        settings.BROWSER_SESSION_SOURCES = []
+        _open()
+        assert "spresti=" not in mail.outbox[0].body
 
     def test_no_recipient_claims_nothing(self, settings):
         settings.NOTIFY_EMAIL = ""
@@ -311,7 +319,8 @@ class TestApi:
         assert row["session_source"] is True
         # The terminal path still works; the page points at the live browser.
         assert row["session_command"] == "pnpm session aruodas"
-        assert row["session_url"] == "http://app.test/activity"
+        # The link that opens this item's blocked page in the live browser.
+        assert row["session_url"] == f"http://app.test/activity?spresti={item.pk}"
         assert "http://app.test/activity" in row["what_to_do"]
         for key in ("created_at", "last_seen_at", "notified_at", "resolved_at"):
             assert key in row

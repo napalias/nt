@@ -5,6 +5,8 @@
 	 * him, and today's results. One API answer, polled every 3 s while the tab is visible.
 	 */
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/stores';
 	import { getActivity, type Activity } from '$lib/api/activity';
 	import { Button, Card, ErrorNotice, PageHeader, Skeleton } from '$lib/ui';
 	import { Loader } from '$lib/scans/loader.svelte';
@@ -58,6 +60,19 @@
 			document.removeEventListener('visibilitychange', tick);
 		};
 	});
+
+	// /activity?spresti=<id>: the link of a notification, a message or a /scans card. The
+	// section opens that item's page in the live browser once, then it leaves the address.
+	const solveId = $derived.by(() => {
+		const raw = Number($page.url.searchParams.get('spresti'));
+		return Number.isInteger(raw) && raw > 0 ? raw : null;
+	});
+
+	function dropSolveParam() {
+		const url = new URL($page.url);
+		url.searchParams.delete('spresti');
+		void goto(url.pathname + url.search, { replaceState: true, noScroll: true, keepFocus: true });
+	}
 
 	const runHref = (spider: string, runId: number) =>
 		`/scans?${new URLSearchParams({ spider, run: String(runId) })}#istorija`;
@@ -136,6 +151,8 @@
 			{now}
 			onchanged={refresh}
 			onopened={() => (screenChoice = true)}
+			{solveId}
+			onsolvehandled={dropSolveParam}
 		/>
 		<DoneSection today={data.today} recent={data.recent} {now} {runHref} />
 	{/if}

@@ -16,6 +16,7 @@
 	} from '$lib/api/scrapes';
 	import { Badge, Button, Card, ErrorNotice, PageHeader, Skeleton, attention } from '$lib/ui';
 	import AttentionSection from '$lib/scans/AttentionSection.svelte';
+	import BrowserNotifyButton from '$lib/activity/BrowserNotifyButton.svelte';
 	import ClosedItems from '$lib/scans/ClosedItems.svelte';
 	import DiskNotice from '$lib/scans/DiskNotice.svelte';
 	import HealthSection from '$lib/scans/HealthSection.svelte';
@@ -187,12 +188,15 @@
 	<!-- 1. Needs attention: only when there is something. -->
 	{#if items.error !== undefined || problems.error !== undefined || attentionRows > 0}
 		<section aria-labelledby="attention-title">
-			<h2 id="attention-title" class="text-lg font-semibold text-ink">
-				Reikia dėmesio
-				{#if attentionRows > 0}
-					<span class="ml-1 text-base font-normal text-ink-muted tabular-nums">{attentionRows}</span>
-				{/if}
-			</h2>
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<h2 id="attention-title" class="text-lg font-semibold text-ink">
+					Reikia dėmesio
+					{#if attentionRows > 0}
+						<span class="ml-1 text-base font-normal text-ink-muted tabular-nums">{attentionRows}</span>
+					{/if}
+				</h2>
+				<BrowserNotifyButton />
+			</div>
 			<div class="mt-3 flex flex-col gap-3">
 				{#if items.error !== undefined}
 					<ErrorNotice

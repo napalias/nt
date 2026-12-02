@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { AttentionItem } from '$lib/api/scrapes';
 	import { Badge, formatRelativeDate } from '$lib/ui';
+	import { itemHref } from '$lib/attentionNotify.svelte';
 	import AttentionActions from './AttentionActions.svelte';
 	import CommandRow from './CommandRow.svelte';
 	import { parseSteps, type Block } from './steps';
@@ -76,13 +77,14 @@
 			<CommandRow command={item.session_command} class="mt-3" />
 		{/if}
 		{#if item.session_url}
-			<!-- The live browser on /activity shows the source's profile, opened at the blocked page. -->
+			<!-- Opens the source's profile at the blocked page in the live browser (/activity). -->
 			<p class="mt-3 text-sm">
 				<a
-					href="/activity"
+					href={itemHref(item)}
 					class="font-medium text-brand-700 underline-offset-2 hover:underline"
+					data-testid="solve-link"
 				>
-					Spręsti gyvoje naršyklėje (Veikla)
+					Atidaryti naršyklėje ir išspręsti
 				</a>
 			</p>
 		{/if}

@@ -3,6 +3,7 @@
 	import { page } from '$app/stores';
 	import { onMount } from 'svelte';
 	import { getAttentionCount } from '$lib/api/scrapes';
+	import { announceNewAttention } from '$lib/attentionNotify.svelte';
 	import { macOnlyShown, onLanDevice } from '$lib/lan.svelte';
 	import { AttentionIndicator, Icon, Toaster, attention, cx } from '$lib/ui';
 
@@ -18,6 +19,8 @@
 		} catch {
 			/* keep the last count */
 		}
+		// A desktop notification for each new item, when the owner switched them on.
+		await announceNewAttention();
 	}
 
 	onMount(() => {

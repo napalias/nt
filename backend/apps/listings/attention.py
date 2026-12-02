@@ -87,6 +87,18 @@ def activity_url() -> str:
     return f"{settings.APP_BASE_URL.rstrip('/')}/activity"
 
 
+def solve_url(item: AttentionItem) -> str:
+    """The link that opens this item's blocked page in the live browser: /activity reads
+    `spresti` and presses "Spręsti naršyklėje" for the owner (a POST from the app's own page)."""
+    return f"{activity_url()}?spresti={item.pk}"
+
+
+def solves_in_browser(item: AttentionItem) -> bool:
+    """A CAPTCHA, check or login wall of a source that scans through its browser profile:
+    solving it in the live browser helps the next scan."""
+    return item.kind in SESSION_KINDS and is_session_source(item.spider)
+
+
 def source_label(spider: str) -> str:
     try:
         return get_source(spider).label
@@ -320,6 +332,7 @@ def notification_text(item: AttentionItem) -> tuple[str, str]:
         "Ką daryti:",
         steps_for(item),
         "",
+        *([f"Atidaryti naršyklėje: {solve_url(item)}", ""] if solves_in_browser(item) else []),
         f"Visi laukiantys dalykai: {activity_url()} (skiltis „Reikia jūsų“) ir puslapis /scans.",
     ]
     return subject, "\n".join(lines)
