@@ -1,5 +1,8 @@
 """Aruodas.lt spider — Lithuania's largest real estate portal.
 
+Index pages are read by `ad_links` (the hrefs, not the row markup); an index page with no ad
+links is saved to scrapers/recon/out/aruodas-empty-index-<time>.html (gitignored) for reading.
+
 Usage:
     scrapy crawl aruodas                           # the registry's start URL and page cap
     scrapy crawl aruodas -a max_pages=1            # explicit args win over the registry
@@ -28,6 +31,8 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import urlsplit
 
 import scrapy
 from apps.listings.sources import get_source
@@ -52,6 +57,43 @@ BUILDING_TYPE_MAP: dict[str, str] = {
     "karkasinis": "frame",
     "kita": "other",
 }
+
+
+# An ad page: one path segment ending in "-<kind>-<id>/" ("/namai-kretingoje-...-2-1234567/"),
+# or the bare "/2-1234567/". Search, region and paging paths ("/namai/kretingoje/puslapis/2/")
+# have more than one segment and never match.
+AD_PATH = re.compile(r"^/(?:[a-z0-9-]+-)?\d-\d{5,}/?$")
+AD_HOSTS = frozenset({"aruodas.lt", "www.aruodas.lt"})
+# Where an index page with no ad links is kept (gitignored; ./scrapers is /app in the
+# containers), so a changed layout or an unrecognised wall can be read instead of guessed.
+EMPTY_INDEX_DIR = Path(__file__).resolve().parents[3] / "recon" / "out"
+
+
+def ad_links(response: HtmlResponse) -> list[str]:
+    """Every ad link on an index page, absolute, in page order, once each.
+
+    Read from the hrefs alone, not from the result rows' markup: aruodas has moved its rows
+    from a table (`tr.list-row`) to `div.list-row-v2`, and the old fallback pattern needed a
+    "/" right before "-<kind>-<id>", which no ad URL has, so a changed layout found nothing."""
+    links: list[str] = []
+    for href in response.css("a::attr(href)").getall():
+        parts = urlsplit(response.urljoin(href.strip()))
+        if parts.scheme in {"http", "https"} and parts.hostname in AD_HOSTS:
+            if AD_PATH.match(parts.path):
+                links.append(f"https://www.aruodas.lt{parts.path.rstrip('/')}/")
+    return list(dict.fromkeys(links))
+
+
+def save_empty_index(response: HtmlResponse, directory: Path = EMPTY_INDEX_DIR) -> Path | None:
+    """Keep the HTML of an index page that gave no ad links (one small file each time)."""
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+        path = directory / f"aruodas-empty-index-{stamp}.html"
+        path.write_bytes(response.body)
+        return path
+    except OSError:
+        return None
 
 
 class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
@@ -126,29 +168,7 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
 
     def parse_index(self, response: HtmlResponse):
         """Extract listing links from the search results page."""
-        # Aruodas listing rows live in a table; each row links to a detail page.
-        # Detail URLs follow the pattern: /namai/.../-N-XXXXX/ or /butai/.../-N-XXXXX/
-        listing_links: list[str] = []
-
-        # Primary: tr.list-row links
-        for row in response.css("tr.list-row"):
-            link = row.css("td.list-adress a::attr(href)").get()
-            if not link:
-                link = row.css("a[href*='aruodas.lt']::attr(href)").get()
-            if not link:
-                link = row.css("a::attr(href)").get()
-            if link and re.search(r"-\d+-\d+/$", link):
-                listing_links.append(link)
-
-        # Fallback: any anchor matching the detail URL pattern
-        if not listing_links:
-            all_links = response.css("a::attr(href)").getall()
-            for link in all_links:
-                if re.search(r"aruodas\.lt/.+/-\d+-\d+/?$", link):
-                    listing_links.append(link)
-
-        # Deduplicate while preserving order
-        listing_links = list(dict.fromkeys(listing_links))
+        listing_links = ad_links(response)
 
         self.logger.info(
             "Page %d: found %d listing links",
@@ -158,10 +178,16 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
 
         if not listing_links:
             self.logger.info("No listings found on page %d, stopping", self.current_page)
+            saved = save_empty_index(response)
+            if saved:
+                self.logger.warning(
+                    "Index page with no ad links (title %r) saved to %s",
+                    response.css("title::text").get("").strip()[:120],
+                    saved,
+                )
             return
 
-        for link in listing_links:
-            url = response.urljoin(link)
+        for url in listing_links:
             yield scrapy.Request(
                 url,
                 callback=self.parse_detail,

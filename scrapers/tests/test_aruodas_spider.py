@@ -78,3 +78,58 @@ class DescriptionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AdLinkTests(unittest.TestCase):
+    """The index reads ad links from the hrefs, whatever markup the result rows use."""
+
+    def _links(self, body: str) -> list[str]:
+        from realestate_spiders.spiders.listings.aruodas import ad_links
+
+        return ad_links(_page(f"<html><body>{body}</body></html>", url=KRETINGA))
+
+    def test_current_div_rows_are_read(self) -> None:
+        body = (
+            '<div class="list-row-v2 object-row"><div class="list-adress-v2"><h3>'
+            '<a href="https://www.aruodas.lt/namai-kretingoje-vydmantuose-2-1234567/">x</a>'
+            "</h3></div></div>"
+        )
+        self.assertEqual(
+            self._links(body),
+            ["https://www.aruodas.lt/namai-kretingoje-vydmantuose-2-1234567/"],
+        )
+
+    def test_old_table_rows_and_relative_links_are_read(self) -> None:
+        body = (
+            '<table><tr class="list-row"><td class="list-adress">'
+            '<a href="/namai-kretingoje-2-7654321/">x</a></td></tr></table>'
+            '<a href="/2-1111111">short</a>'
+        )
+        self.assertEqual(
+            self._links(body),
+            [
+                "https://www.aruodas.lt/namai-kretingoje-2-7654321/",
+                "https://www.aruodas.lt/2-1111111/",
+            ],
+        )
+
+    def test_search_paging_and_other_sites_are_not_ads(self) -> None:
+        body = (
+            '<a href="/namai/kretingoje/puslapis/2/">2</a>'
+            '<a href="/namai/kretingos-rajone/">rajonas</a>'
+            '<a href="https://www.kampas.lt/namai-kretingoje-2-1234567/">other site</a>'
+            '<a href="/namai-kretingoje-2-1234567/#map">dup</a>'
+            '<a href="https://www.aruodas.lt/namai-kretingoje-2-1234567/">same</a>'
+        )
+        self.assertEqual(self._links(body), ["https://www.aruodas.lt/namai-kretingoje-2-1234567/"])
+
+    def test_a_page_with_no_ads_is_kept_for_reading(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from realestate_spiders.spiders.listings.aruodas import save_empty_index
+
+        with tempfile.TemporaryDirectory() as tmp:
+            saved = save_empty_index(_page("<html><title>t</title></html>"), Path(tmp))
+            self.assertIsNotNone(saved)
+            self.assertIn(b"<title>t</title>", saved.read_bytes())
