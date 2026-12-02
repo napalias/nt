@@ -96,6 +96,24 @@ def save_empty_index(response: HtmlResponse, directory: Path = EMPTY_INDEX_DIR) 
         return None
 
 
+# A copy of the pages a crawl already fetched (never an extra request), to write the parser
+# against the real markup: index pages and the first few ads of each crawl, one file per page
+# (a later crawl overwrites the same ad's file). Gitignored, like EMPTY_INDEX_DIR.
+SAMPLE_DIR = EMPTY_INDEX_DIR / "aruodas-pages"
+SAMPLE_DETAILS = 5
+
+
+def save_sample(response: HtmlResponse, name: str, directory: Path = SAMPLE_DIR) -> Path | None:
+    """Keep the HTML of one fetched page as `<name>.html`."""
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"{re.sub(r'[^a-z0-9-]+', '-', name.lower())}.html"
+        path.write_bytes(response.body)
+        return path
+    except OSError:
+        return None
+
+
 class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
     """Crawls aruodas.lt house and flat listings for sale, in a real browser (Playwright)."""
 
@@ -127,6 +145,7 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
         self.max_pages = int(getattr(self, "max_pages", 0) or 0)
         self.property_type: str = getattr(self, "property_type", "namai")
         self.current_page = 1
+        self.samples_saved = 0
 
     def page_url(self, page: int) -> str:
         """Index page `page` of the registry's start URL: aruodas pages are `.../puslapis/N/`."""
@@ -168,6 +187,7 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
 
     def parse_index(self, response: HtmlResponse):
         """Extract listing links from the search results page."""
+        save_sample(response, f"index-page-{self.current_page}")
         listing_links = ad_links(response)
 
         self.logger.info(
@@ -213,6 +233,9 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
 
     def parse_detail(self, response: HtmlResponse):
         """Parse a single listing detail page and yield a ListingItem."""
+        if self.samples_saved < SAMPLE_DETAILS:
+            self.samples_saved += 1
+            save_sample(response, "ad-" + (self._extract_source_id(response.url) or "x"))
         # --- Title ---
         title = response.css("h1.obj-header-text::text").get("").strip()
         if not title:

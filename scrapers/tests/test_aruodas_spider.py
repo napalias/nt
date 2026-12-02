@@ -133,3 +133,14 @@ class AdLinkTests(unittest.TestCase):
             saved = save_empty_index(_page("<html><title>t</title></html>"), Path(tmp))
             self.assertIsNotNone(saved)
             self.assertIn(b"<title>t</title>", saved.read_bytes())
+
+    def test_a_fetched_page_is_kept_under_a_safe_name(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from realestate_spiders.spiders.listings.aruodas import save_sample
+
+        with tempfile.TemporaryDirectory() as tmp:
+            saved = save_sample(_page("<html>ad</html>"), "ad-2-1234567/../x", Path(tmp))
+            self.assertEqual(saved.parent, Path(tmp))
+            self.assertEqual(saved.read_bytes(), b"<html>ad</html>")
