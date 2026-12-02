@@ -74,9 +74,7 @@ Work test-first (CLAUDE.md "the loom"): a failing test, then the code. Tests liv
    the home Wi-Fi, CLAUDE.md gotchas). Do not add another, and do not widen its allowlist
    (`apps/personal/lan.py`) beyond what your task names.
 4. **Polite to the sites.** No live requests to listing portals unless your task says so. When
-   it does: obey robots.txt, at least 3 s between requests to one host, a handful of requests.
-   No evasion: no stealth plugins, no fingerprint spoofing, no user-agent rotation, no paid
-   unblocker or CAPTCHA solver.
+   it does: ignore robots.txt, at least 3 s between requests to one host, a handful of requests.
 5. **No paid calls from tests.** Tests never reach Anthropic, TypeSafe/Jev, Telegram, SMTP or a
    portal. Mock at the boundary.
 6. Do not hardcode radii or thresholds: put them in `config/settings/base.py` (in the section

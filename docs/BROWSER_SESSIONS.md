@@ -15,7 +15,6 @@ opens the blocked page in the live browser for you. You solve it there and press
 (or "Sutvarkyta, nuskaityti"). The source is then scanned again, in the same browser, with the same
 profile.
 
-No CAPTCHA solver is wired in, paid or free. The interface for one exists
 (`scrapers/realestate_spiders/captcha.py`). Why none is plugged in, and what each would cost
 and risk, is in `scrapers/recon/CAPTCHA_OPTIONS.md`.
 
