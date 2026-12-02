@@ -40,13 +40,19 @@ from scrapy.http import HtmlResponse
 
 from realestate_spiders.browser_session import BrowserSessionSpider
 from realestate_spiders.items import ListingItem
-from realestate_spiders.spiders.listings.fields import plot_ares
+from realestate_spiders.spiders.listings.fields import number, plot_ares, whole_number
 from realestate_spiders.spiders.listings.text import clean_lines
 
 PROPERTY_TYPE_MAP: dict[str, str] = {
     "namai": "house",
     "butai": "flat",
 }
+
+# "91.87 m²" on the saved ad pages (scrapers/recon/out/aruodas-pages, 2 Dec 2026).
+DECIMAL_MARK = "."
+
+# The map pin: the ad page's own "coords=<lat>,<lng>" link (every saved ad page has one).
+COORDS_LINK = re.compile(r"[?&]coords=(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)")
 
 BUILDING_TYPE_MAP: dict[str, str] = {
     "mūrinis": "brick",
@@ -82,6 +88,21 @@ def ad_links(response: HtmlResponse) -> list[str]:
             if AD_PATH.match(parts.path):
                 links.append(f"https://www.aruodas.lt{parts.path.rstrip('/')}/")
     return list(dict.fromkeys(links))
+
+
+def _text(selection) -> str:
+    """All the text under a selection, whitespace collapsed (aruodas wraps values in spans)."""
+    return " ".join(" ".join(selection.xpath(".//text()").getall()).split())
+
+
+# A photo's number in any of its sizes: ".../object_61_134847286/x.jpg" (aruodas-img) or
+# ".../1_5_5012743314/x.jpg" (skelbiu-img); the first number is the size.
+PHOTO_ID = re.compile(r"/(?:object_)?\d+_(?:\d+_)?(\d{5,})/")
+
+
+def _photo_key(url: str) -> str:
+    match = PHOTO_ID.search(url)
+    return match.group(1) if match else url
 
 
 def save_empty_index(response: HtmlResponse, directory: Path = EMPTY_INDEX_DIR) -> Path | None:
@@ -236,10 +257,14 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
         if self.samples_saved < SAMPLE_DETAILS:
             self.samples_saved += 1
             save_sample(response, "ad-" + (self._extract_source_id(response.url) or "x"))
-        # --- Title ---
-        title = response.css("h1.obj-header-text::text").get("").strip()
+        # --- Title: "Mūrinis namas, Kretingos m., Kaštonų aklg." (h2 kind, h1 address) ---
+        # The page holds the heading twice (two layouts): the first one only.
+        heading_address = _text(response.css("h1.obj-header-text-address")[:1])
+        kind = _text(response.css("h2.obj-header-text-details")[:1])
+        title = ", ".join(p for p in (kind, heading_address) if p)
         if not title:
-            title = response.css("h1::text").get("").strip()
+            title = _text(response.css("h1.obj-header-text")) or _text(response.css("h1"))
+        summary = self._extract_summary(response)
 
         # --- Price ---
         price_text = self._extract_price(response)
@@ -255,7 +280,7 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
         photos = self._extract_photos(response)
 
         # --- Location ---
-        address = self._get_field(info_table, ["adresas", "vieta", "vietovė"])
+        address = heading_address or self._get_field(info_table, ["adresas", "vieta", "vietovė"])
         city = self._get_field(info_table, ["miestas"])
         municipality = self._get_field(info_table, ["savivaldybė"])
         district = self._get_field(info_table, ["mikrorajonas", "rajonas"])
@@ -279,10 +304,13 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
         total_floors_direct = self._get_field(info_table, ["aukštų sk.", "aukštų skaičius"])
         if total_floors_direct:
             total_floors_val = total_floors_direct
+        # A house page says it in the summary: "2 aukštai".
+        if not total_floors_val and summary.get("aukštas"):
+            total_floors_val = str(whole_number(summary["aukštas"]) or "")
 
-        # --- Building type ---
+        # --- Building type: "Pastato tipas: Mūrinis" ("Namo tipas" is "Namas (gyvenamasis)") ---
         building_type_raw = self._get_field(
-            info_table, ["namo tipas", "pastato tipas", "statybos tipas"]
+            info_table, ["pastato tipas", "statybos tipas", "namo tipas"]
         )
         building_type = BUILDING_TYPE_MAP.get(
             building_type_raw.lower() if building_type_raw else "", ""
@@ -291,7 +319,13 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
         # --- Heating & energy ---
         heating_raw = self._get_field(info_table, ["šildymas", "heating"])
         energy_raw = self._get_field(
-            info_table, ["pastato energinio naudingumo klasė", "energijos klasė", "energy"]
+            info_table,
+            [
+                "energijos suvartojimo klasė",
+                "pastato energinio naudingumo klasė",
+                "energijos klasė",
+                "energy",
+            ],
         )
 
         # --- New construction detection ---
@@ -320,13 +354,15 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
             price=price_text,
             property_type=PROPERTY_TYPE_MAP.get(self.property_type, "house"),
             listing_type="sale",
-            area_sqm=self._get_field(
-                info_table, ["plotas", "bendras plotas", "buto plotas", "namo plotas"]
+            # The summary under the heading ("91.87 m²", "5 kambariai"); its decimal mark is
+            # "." (the saved pages, 2 Dec 2026). Never "plotas" from the details list: there
+            # it is the plot's "Sklypo plotas".
+            area_sqm=number(summary.get("plotas"), decimal_mark=DECIMAL_MARK),
+            plot_area_ares=plot_ares(
+                self._get_field(info_table, ["sklypo plotas"]), decimal_mark=DECIMAL_MARK
             ),
-            # No aruodas page is saved, so its decimal mark is not known: a "1,500"-style
-            # size is None rather than a guess (see `fields`).
-            plot_area_ares=plot_ares(self._get_field(info_table, ["sklypo plotas", "sklypas"])),
-            rooms=self._get_field(info_table, ["kambarių sk.", "kambariai", "rooms"]),
+            rooms=whole_number(summary.get("kambariai"))
+            or self._get_field(info_table, ["kambarių sk."]),
             floor=floor_val,
             total_floors=total_floors_val,
             year_built=year_text,
@@ -366,11 +402,11 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
         """Extract key-value pairs from the property details section."""
         info: dict[str, str] = {}
 
-        # Aruodas uses dt/dd pairs inside .obj-details
+        # dl.obj-details: <dt><span>Sklypo plotas:</span></dt><dd><span>15 a</span></dd>. The
+        # text sits in spans, so all of it is read, not only the dt's/dd's own text nodes.
         for dt in response.css(".obj-details dt"):
-            key = dt.css("::text").get("").strip().rstrip(":").lower()
-            dd = dt.xpath("following-sibling::dd[1]")
-            value = dd.css("::text").get("").strip()
+            key = _text(dt).rstrip(":").strip().lower()
+            value = _text(dt.xpath("following-sibling::dd[1]"))
             if key and value:
                 info[key] = value
 
@@ -392,6 +428,17 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
 
         return info
 
+    def _extract_summary(self, response: HtmlResponse) -> dict[str, str]:
+        """The facts under the heading: `<img alt="Plotas"><span>78 m²</span>`, keyed by the
+        icon's alt text in lower case ("plotas", "kambariai", "aukštas")."""
+        summary: dict[str, str] = {}
+        for img in response.css(".obj-summary-details img"):
+            key = img.attrib.get("alt", "").strip().lower()
+            value = _text(img.xpath("following-sibling::span[1]"))
+            if key and value:
+                summary.setdefault(key, value)
+        return summary
+
     def _extract_description(self, response: HtmlResponse) -> str:
         """Extract the listing description text."""
         # Primary: the comment/description block
@@ -410,41 +457,27 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
         return " ".join(kept.split("\n"))
 
     def _extract_photos(self, response: HtmlResponse) -> list[str]:
-        """Extract photo URLs from the gallery."""
-        photos: list[str] = []
+        """The gallery's full-size photos, in gallery order.
 
-        # Aruodas gallery images (full-size links or large thumbnails)
-        gallery_imgs = response.css(
-            ".obj-images img::attr(src), "
-            ".obj-gallery img::attr(src), "
-            ".gallery-list img::attr(src), "
-            "[class*='gallery'] img::attr(data-src), "
-            "[class*='gallery'] img::attr(src)"
-        ).getall()
-        photos.extend(gallery_imgs)
-
-        # Also check for data-url or data-original attributes (lazy-loaded)
-        lazy_imgs = response.css(
-            ".obj-images img::attr(data-original), "
-            ".obj-images img::attr(data-src), "
-            ".obj-gallery img::attr(data-original)"
-        ).getall()
-        photos.extend(lazy_imgs)
-
-        # Deduplicate, filter thumbnails, keep only full URLs
-        seen: set[str] = set()
-        clean: list[str] = []
-        for url in photos:
-            if not url or not url.startswith("http"):
+        Each gallery image (`img.obj-thumb`) carries its sizes: `src` is the thumbnail
+        (object_63_...), `data-url` the large one (object_62_...), `data-full` the original
+        (object_61_...; skelbiu-img hosts too). Page icons and map tiles are not photos."""
+        # One photo appears several times (a big image without data-full, its thumbnail
+        # with it): keyed by the photo's number, the original size wins, gallery order kept.
+        best: dict[str, str] = {}
+        for img in response.css("img.obj-thumb"):
+            full = (img.attrib.get("data-full") or "").strip()
+            url = full or (img.attrib.get("data-url") or "").strip()
+            if not url.startswith(("http://", "https://")):
                 continue
-            # Skip tiny thumbnails
-            if "/thumb_" in url or "/small_" in url:
-                continue
-            if url not in seen:
-                seen.add(url)
-                clean.append(url)
-
-        return clean
+            key = _photo_key(url)
+            if key not in best or full:
+                best[key] = url
+        if not best:  # no gallery images: the gallery links point at the large photos
+            for u in response.css("a.link-obj-thumb::attr(href)").getall():
+                if u.strip().startswith(("http://", "https://")):
+                    best.setdefault(_photo_key(u.strip()), u.strip())
+        return list(best.values())
 
     def _extract_source_id(self, url: str) -> str:
         """Extract the listing ID from an aruodas URL.
@@ -465,6 +498,10 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
         """Try to extract lat/lng from the embedded map on the page."""
         # Aruodas embeds coordinates in JavaScript for the map
         body_text = response.text
+
+        coords = COORDS_LINK.search(body_text)
+        if coords:
+            return coords.group(1), coords.group(2)
 
         # Pattern: coordinates in JS variable or data attribute
         lat_match = re.search(r'"lat(?:itude)?"\s*:\s*([0-9]+\.[0-9]+)', body_text)

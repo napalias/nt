@@ -149,7 +149,96 @@ class AdLinkTests(unittest.TestCase):
 class AddressTests(unittest.TestCase):
     def test_the_heading_stands_in_for_a_missing_address(self) -> None:
         spider = AruodasSpider()
+        spider.samples_saved = 99  # no copy written by a test
         body = '<html><h1 class="obj-header-text">Kretinga, Vydmantų g., namas</h1></html>'
         url = "https://www.aruodas.lt/namai-kretingoje-2-1234567/"
         item = next(spider.parse_detail(_page(body, url=url)))
         self.assertEqual(item["address"], "Kretinga, Vydmantų g., namas")
+# Trimmed from a real ad page (scrapers/recon/out/aruodas-pages/ad-2-1800972.html, 2 Dec 2026).
+REAL_AD = """<html><body>
+<a class="link-obj-thumb-big" href="https://aruodas-img.dgn.lt/object_62_134847286/n.jpg">
+<img class="obj-thumb obj-thumb-big" src="https://aruodas-img.dgn.lt/object_62_134847286/n.jpg"
+ data-url="https://aruodas-img.dgn.lt/object_62_134847286/n.jpg"
+ data-full="https://aruodas-img.dgn.lt/object_61_134847286/n.jpg"></a>
+<a class="link-obj-thumb" href="https://aruodas-img.dgn.lt/object_62_134847286/n.jpg">
+<img class="obj-thumb" src="https://aruodas-img.dgn.lt/object_63_134847286/n.jpg"
+ data-url="https://aruodas-img.dgn.lt/object_62_134847286/n.jpg"
+ data-full="https://aruodas-img.dgn.lt/object_61_134847286/n.jpg"></a>
+<a class="link-obj-thumb" href="https://aruodas-img.dgn.lt/object_62_134847284/n.jpg">
+<img class="obj-thumb" src="https://aruodas-img.dgn.lt/object_63_134847284/n.jpg"
+ data-full="https://aruodas-img.dgn.lt/object_61_134847284/n.jpg"></a>
+<img class="obj-thumb obj-thumb-big" src="https://aruodas-img.dgn.lt/object_62_134847284/n.jpg"
+ data-url="https://aruodas-img.dgn.lt/object_62_134847284/n.jpg">
+<img src="https://static.aruodas.lt/static/svg/controls/direction_icon.svg">
+<h2 class="obj-header-text-details">
+Mūrinis namas            </h2>
+<h1 class="obj-header-text-address">
+Kretingos m., Kaštonų aklg.        </h1>
+<div class="obj-summary-details">
+<img src="x/icon-area.svg" alt="Plotas"><span>91.87 m²</span>
+<img src="x/ico-floor.svg" alt="Aukštas"><span>2 aukštai</span>
+<img src="x/rooms.svg" alt="Kambariai"><span>5 kambariai</span>
+</div>
+<span class="price-eur">
+118 000 €                        </span>
+<dl class="obj-details obj-details-top bordered-panel">
+<dt>
+  <span class="obj-details-top__label">Sklypo plotas:</span>
+</dt>
+<dd><span class="fieldValueContainer">
+  15 a                        </span></dd>
+<dt><img class="dl-icon" src="/BuildYear.svg">
+  <span class="obj-details-top__label">Statybos metai:</span></dt>
+<dd><span class="fieldValueContainer">1968</span></dd>
+<dt><span class="obj-details-top__label">Pastato tipas:</span></dt>
+<dd><span class="fieldValueContainer">Mūrinis</span></dd>
+<dt><span class="obj-details-top__label">Namo tipas:</span></dt>
+<dd><span class="fieldValueContainer">Namas (gyvenamasis)</span></dd>
+<dt><span class="obj-details-top__label">Šildymas:</span></dt>
+<dd><span class="fieldValueContainer">Dujinis, kietu kuru</span></dd>
+</dl>
+<a href="https://dongo.lt/precheck?coords=55.889333,21.219031&amp;utm_source=aruodas">x</a>
+<h1 class="obj-header-text-address">Kretingos m., Kaštonų aklg.</h1>
+<h2 class="obj-header-text-details">Mūrinis namas</h2>
+</body></html>"""
+
+
+class RealPageTests(unittest.TestCase):
+    """The detail page as aruodas serves it (markup from a saved page)."""
+
+    def setUp(self) -> None:
+        spider = AruodasSpider()
+        spider.samples_saved = 99  # no copy written by a test
+        url = "https://www.aruodas.lt/namai-kretingoje-kastonu-aklg-2-1800972/"
+        self.item = next(spider.parse_detail(_page(REAL_AD, url=url)))
+
+    def test_title_and_address(self) -> None:
+        self.assertEqual(self.item["title"], "Mūrinis namas, Kretingos m., Kaštonų aklg.")
+        self.assertEqual(self.item["address"], "Kretingos m., Kaštonų aklg.")
+
+    def test_sizes_rooms_floors_year(self) -> None:
+        self.assertEqual(self.item["area_sqm"], 91.87)
+        self.assertEqual(self.item["plot_area_ares"], 15.0)
+        self.assertEqual(self.item["rooms"], 5)
+        self.assertEqual(self.item["total_floors"], "2")
+        self.assertEqual(self.item["year_built"], "1968")
+
+    def test_building_type_and_heating(self) -> None:
+        self.assertEqual(self.item["building_type"], "brick")
+        self.assertEqual(self.item["heating_type"], "Dujinis, kietu kuru")
+
+    def test_full_size_photos_only_once_each(self) -> None:
+        self.assertEqual(
+            self.item["photo_urls"],
+            [
+                "https://aruodas-img.dgn.lt/object_61_134847286/n.jpg",
+                "https://aruodas-img.dgn.lt/object_61_134847284/n.jpg",
+            ],
+        )
+
+    def test_the_pin_comes_from_the_coords_link(self) -> None:
+        pin = (self.item["latitude"], self.item["longitude"])
+        self.assertEqual(pin, ("55.889333", "21.219031"))
+
+    def test_price(self) -> None:
+        self.assertEqual(self.item["price"], "118 000 €")
