@@ -8,10 +8,11 @@ The start URL, `max_pages` and `property_type` come from the registry entry
 (apps/listings/sources.py): Kretinga houses only, at most 3 index pages (#15). Later pages
 are `<start URL>puslapis/N/`.
 
-Switched off in the registry (apps/listings/sources.py, `enabled=False`) and meant to stay
-off: aruodas answers bots with a PerimeterX / HUMAN challenge (not Cloudflare), and its
-robots.txt disallows every crawler. This spider obeys robots.txt like every other one, so a
-crawl stops at the start URL with a `robots` block while that rule stands.
+Fetched through the Oxylabs Web Scraper API (realestate_spiders/oxylabs.py, OXYLABS_SOURCES)
+while OXYLABS_USERNAME and OXYLABS_PASSWORD are set; the registry schedules it only then.
+Without them, or when the API fails mid-crawl, its requests go through Playwright as below,
+where aruodas answers with a PerimeterX / HUMAN challenge (not Cloudflare). robots.txt is not
+read (project setting).
 
 It can scan through a persistent browser profile (BrowserSessionSpider, see
 docs/BROWSER_SESSIONS.md) once the owner adds it to BROWSER_SESSION_SOURCES. Research

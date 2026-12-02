@@ -1,7 +1,8 @@
-"""The polite defaults of the crawler (CLAUDE.md "Scrapy" and rule 13, agent-rules rule 4).
+"""The pace of the crawler (CLAUDE.md "Scrapy", agent-rules rule 4).
 
-robots.txt is obeyed, at least 3 s pass between requests to a site, one request at a time per
-domain. These are the project settings; a spider may only be slower, never faster.
+At least 3 s pass between requests to a site, one request at a time per domain. These are the
+project settings; a spider may only be slower, never faster. robots.txt is not read (the
+owner's decision, 2 Dec 2026).
 
     bash scripts/wt.sh scrapers python -m unittest tests.test_polite_defaults
 """
@@ -16,8 +17,8 @@ MAX_PER_DOMAIN = 1
 
 
 class PoliteProjectDefaultsTest(unittest.TestCase):
-    def test_robots_txt_is_obeyed(self) -> None:
-        self.assertIs(get_project_settings().getbool("ROBOTSTXT_OBEY"), True)
+    def test_robots_txt_is_not_read(self) -> None:
+        self.assertIs(get_project_settings().getbool("ROBOTSTXT_OBEY"), False)
 
     def test_download_delay_is_at_least_three_seconds(self) -> None:
         self.assertGreaterEqual(get_project_settings().getfloat("DOWNLOAD_DELAY"), MIN_DELAY_S)

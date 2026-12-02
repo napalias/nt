@@ -1,8 +1,16 @@
-"""Opt-in transport for public listing requests through Oxylabs Web Scraper API."""
+"""Oxylabs Web Scraper API as the transport of the sources in OXYLABS_SOURCES (aruodas only).
+
+Optional: with OXYLABS_USERNAME or OXYLABS_PASSWORD empty, the middleware and the handler are
+not configured and every spider fetches as before. When both are set, a listed spider's plain
+GET requests go to the API instead of its own transport (Playwright for aruodas). The rest of
+a request's meta stays on it, so when the API fails the request goes back to that transport,
+and so does the rest of the crawl.
+"""
 
 import asyncio
 import logging
 import os
+from collections.abc import Mapping
 from urllib.parse import urlsplit
 
 import requests
@@ -13,7 +21,9 @@ from scrapy.http import Request, TextResponse
 
 API_URL = "https://realtime.oxylabs.io/v1/queries"
 SMOKE_TEST_URL = "https://example.com/"
-PROVIDER_TIMEOUT_S = 20
+# A page behind a bot check can take Oxylabs minutes; its docs advise a 180 s client timeout.
+PROVIDER_TIMEOUT_S = 180
+API_TIMEOUT_S = (10, 170)  # connect, read
 logger = logging.getLogger(__name__)
 
 
@@ -21,9 +31,9 @@ class OxylabsError(RuntimeError):
     """An error at the provider, independent of the target HTTP status."""
 
 
-def api_credentials() -> tuple[str, str]:
-    username = os.environ.get("OXYLABS_USERNAME")
-    password = os.environ.get("OXYLABS_PASSWORD")
+def api_credentials(environ: Mapping[str, str] = os.environ) -> tuple[str, str]:
+    username = environ.get("OXYLABS_USERNAME", "").strip()
+    password = environ.get("OXYLABS_PASSWORD", "").strip()
     if not username or not password:
         raise OxylabsError("Set OXYLABS_USERNAME and OXYLABS_PASSWORD for the Web Scraper API.")
     return username, password
@@ -35,7 +45,7 @@ def fetch_page(url: str, auth: tuple[str, str]) -> tuple[str, int, bytes]:
             API_URL,
             auth=auth,
             json={"source": "universal", "url": url},
-            timeout=(5, 15),
+            timeout=API_TIMEOUT_S,
             allow_redirects=False,
         )
     except (requests.RequestException, UnicodeError) as exc:
@@ -70,18 +80,12 @@ class OxylabsRoutingMiddleware:
 
     @classmethod
     def from_crawler(cls, crawler: Crawler) -> "OxylabsRoutingMiddleware":
-        if crawler.spidercls.name not in crawler.settings.getlist(
-            "OXYLABS_SOURCES"
-        ) or not crawler.settings.getbool("ROBOTSTXT_OBEY"):
-            raise NotConfigured
-        from realestate_spiders.spiders.listings.base import ListingSpider
-
-        if not issubclass(crawler.spidercls, ListingSpider):
+        if crawler.spidercls.name not in crawler.settings.getlist("OXYLABS_SOURCES"):
             raise NotConfigured
         try:
             api_credentials()
-        except OxylabsError as exc:
-            raise NotConfigured(f"{exc} Using the default downloader.") from None
+        except OxylabsError:
+            raise NotConfigured("Oxylabs credentials are empty.") from None
         return cls()
 
     def process_request(self, request: Request) -> None:
@@ -97,14 +101,13 @@ class OxylabsRoutingMiddleware:
             and not request.body
             and url.scheme in {"http", "https"}
             and url.username is None
-            and url.path != "/robots.txt"
-            and not request.meta.get("dont_obey_robotstxt")
-            and not request.meta.get("playwright")
             and not request.meta.get("body_file")
             and "download_handler" not in request.meta
             and b"Authorization" not in request.headers
             and b"Cookie" not in request.headers
         ):
+            # Playwright meta stays on the request: the named handler wins over the scheme's,
+            # and once the handler is popped (the fallback) it is a browser request again.
             request.meta["download_handler"] = "oxylabs"
 
     def process_exception(self, request: Request, exception: Exception) -> Request | None:
@@ -128,7 +131,11 @@ class OxylabsRoutingMiddleware:
 class OxylabsDownloadHandler(BaseDownloadHandler):
     def __init__(self, crawler: Crawler) -> None:
         super().__init__(crawler)
-        self.auth = api_credentials()
+        try:
+            self.auth = api_credentials()
+        except OxylabsError:
+            # Oxylabs is optional: Scrapy skips a handler that is not configured, quietly.
+            raise NotConfigured("Oxylabs credentials are empty.") from None
 
     async def download_request(self, request: Request) -> TextResponse:
         routing = self.crawler.get_downloader_middleware(OxylabsRoutingMiddleware)

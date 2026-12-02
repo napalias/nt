@@ -292,7 +292,7 @@ class ProjectSettingsTest(unittest.TestCase):
         self.settings = Settings(_project_settings())
 
     def test_politeness_is_unchanged(self) -> None:
-        self.assertIs(self.settings.getbool("ROBOTSTXT_OBEY"), True)
+        self.assertIs(self.settings.getbool("ROBOTSTXT_OBEY"), False)  # owner's call, 2 Dec
         self.assertEqual(self.settings.getfloat("DOWNLOAD_DELAY"), 3)
         self.assertEqual(self.settings.getint("CONCURRENT_REQUESTS_PER_DOMAIN"), 1)
 
@@ -412,7 +412,8 @@ class RetryCrawlTest(unittest.TestCase):
         self.assertEqual(stats.get("retry/count"), 2, stats)
         self.assertEqual(stats.get("nt/retry/waits"), 2, stats)
         self.assertEqual(stats.get("downloader/response_status_count/403"), 1, stats)
-        self.assertEqual(stats.get("downloader/response_status_count/200"), 3, stats)
+        # The flaky page and the slow one; robots.txt is not asked for (ROBOTSTXT_OBEY off).
+        self.assertEqual(stats.get("downloader/response_status_count/200"), 2, stats)
 
 
 if __name__ == "__main__":

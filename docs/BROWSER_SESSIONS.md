@@ -15,8 +15,9 @@ opens the blocked page in the live browser for you. You solve it there and press
 (or "Sutvarkyta, nuskaityti"). The source is then scanned again, in the same browser, with the same
 profile.
 
-(`scrapers/realestate_spiders/captcha.py`). Why none is plugged in, and what each would cost
-and risk, is in `scrapers/recon/CAPTCHA_OPTIONS.md`.
+No CAPTCHA solver is plugged in; its interface is `scrapers/realestate_spiders/captcha.py`, and
+what each option would cost is in `scrapers/recon/CAPTCHA_OPTIONS.md`. Aruodas skips the
+browser while the Oxylabs credentials are set (README, "Oxylabs Web Scraper API").
 
 ## The live browser
 

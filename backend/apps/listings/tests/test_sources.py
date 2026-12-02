@@ -20,6 +20,7 @@ from apps.listings.sources import (
     Target,
     crawl_command,
     get_source,
+    oxylabs_configured,
     scheduled_sources,
 )
 
@@ -229,12 +230,21 @@ class TestScheduling:
         assert {s.spider for s in scheduled_sources()} == {s.spider for s in SOURCES if s.enabled}
         assert all(s.state == State.SCHEDULED for s in scheduled_sources())
 
-    def test_blocked_spider_is_paused(self):
-        # aruodas: PerimeterX + robots disallow, human-assisted only (#15).
+    def test_aruodas_is_paused_without_oxylabs_credentials(self):
+        # scripts/wt.sh blanks the credentials: aruodas (PerimeterX, #15) is off the schedule.
         source = get_source("aruodas")
         assert source.built and not source.enabled
         assert source.state == State.PAUSED
         assert source.note
+
+    def test_oxylabs_needs_both_credentials(self):
+        assert oxylabs_configured({"OXYLABS_USERNAME": "u", "OXYLABS_PASSWORD": "p"})
+        for environ in (
+            {},
+            {"OXYLABS_USERNAME": "u"},
+            {"OXYLABS_USERNAME": "u", "OXYLABS_PASSWORD": " "},
+        ):
+            assert not oxylabs_configured(environ)
 
     def test_alio_and_skelbiu_are_back_on_the_schedule(self):
         # repaired in #12: Kretinga-only URLs, listing-link patterns from recon

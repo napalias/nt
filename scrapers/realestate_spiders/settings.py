@@ -13,8 +13,8 @@ BOT_NAME = "realestate_spiders"
 SPIDER_MODULES = ["realestate_spiders.spiders"]
 NEWSPIDER_MODULE = "realestate_spiders.spiders"
 
-# Crawl responsibly — be polite
-ROBOTSTXT_OBEY = True
+# robots.txt is not read (owner's decision, 2 Dec 2026). The pace below still holds.
+ROBOTSTXT_OBEY = False
 DOWNLOAD_DELAY = 3
 # The delay is a minimum, so it is fixed: Scrapy's default would wait anywhere between half
 # and one and a half times DOWNLOAD_DELAY (1.5 s on a 3 s source).
@@ -57,9 +57,9 @@ DOWNLOAD_HANDLERS = {
 DOWNLOAD_HANDLERS_BY_NAME = {
     "oxylabs": "realestate_spiders.oxylabs.OxylabsDownloadHandler",
 }
-OXYLABS_SOURCES = [
-    s.strip() for s in os.environ.get("OXYLABS_SOURCES", "").split(",") if s.strip()
-]
+# The only source fetched through Oxylabs, and only while OXYLABS_USERNAME and
+# OXYLABS_PASSWORD are set (realestate_spiders/oxylabs.py); without them it fetches as before.
+OXYLABS_SOURCES = ["aruodas"]
 
 PLAYWRIGHT_BROWSER_TYPE = "chromium"
 
@@ -82,7 +82,7 @@ PLAYWRIGHT_LAUNCH_OPTIONS = {"headless": not BROWSER_HEADED}
 # follows it, and every 429 before RetryMiddleware (550) retries it.
 # ---------------------------------------------------------------------------
 DOWNLOADER_MIDDLEWARES = {
-    # Select the handler after robots.txt and cookie processing, before the download.
+    # Select the handler after cookie processing, just before the download.
     "realestate_spiders.oxylabs.OxylabsRoutingMiddleware": 850,
     "realestate_spiders.middlewares.BlockDetectionMiddleware": 585,
     # Retries with exponential backoff in place of Scrapy's immediate ones (same slot, 550).

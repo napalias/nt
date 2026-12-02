@@ -5,50 +5,71 @@ from unittest.mock import Mock, patch
 from scrapy import Request
 from scrapy.crawler import Crawler
 from scrapy.exceptions import NotConfigured
+from scrapy.utils.project import get_project_settings
 from scrapy.utils.test import get_crawler
 
 from realestate_spiders.oxylabs import (
+    API_TIMEOUT_S,
     API_URL,
     SMOKE_TEST_URL,
     OxylabsDownloadHandler,
     OxylabsError,
     OxylabsRoutingMiddleware,
 )
+from realestate_spiders.spiders.listings.aruodas import AruodasSpider
 from realestate_spiders.spiders.listings.domoplius import DomopliusSpider
+
+CREDENTIALS = {"OXYLABS_USERNAME": "user", "OXYLABS_PASSWORD": "secret"}
 
 
 class OxylabsRoutingTest(unittest.TestCase):
-    def test_source_must_opt_in_and_obey_robots(self):
-        for settings in ({}, {"OXYLABS_SOURCES": ["domoplius"], "ROBOTSTXT_OBEY": False}):
-            with self.subTest(settings=settings), self.assertRaises(NotConfigured):
+    def test_only_aruodas_uses_oxylabs_and_only_with_credentials(self):
+        settings = get_project_settings()
+        self.assertEqual(settings.getlist("OXYLABS_SOURCES"), ["aruodas"])
+
+        with patch.dict("os.environ", CREDENTIALS):
+            self.assertIsInstance(
+                OxylabsRoutingMiddleware.from_crawler(Crawler(AruodasSpider, settings)),
+                OxylabsRoutingMiddleware,
+            )
+            with self.assertRaises(NotConfigured):
                 OxylabsRoutingMiddleware.from_crawler(Crawler(DomopliusSpider, settings))
 
-        crawler = Crawler(
-            DomopliusSpider, {"OXYLABS_SOURCES": ["domoplius"], "ROBOTSTXT_OBEY": True}
-        )
-        with (
-            patch.dict("os.environ", {}, clear=True),
-            self.assertRaisesRegex(NotConfigured, "Using the default downloader"),
-        ):
-            OxylabsRoutingMiddleware.from_crawler(crawler)
+        for environ in ({}, {"OXYLABS_USERNAME": "user", "OXYLABS_PASSWORD": ""}):
+            with (
+                self.subTest(environ=environ),
+                patch.dict("os.environ", environ, clear=True),
+                self.assertRaises(NotConfigured),
+            ):
+                OxylabsRoutingMiddleware.from_crawler(Crawler(AruodasSpider, settings))
 
-    def test_routes_only_public_gets(self):
+    def test_routes_gets_and_browser_requests(self):
         middleware = OxylabsRoutingMiddleware()
         request = Request(SMOKE_TEST_URL)
         self.assertIsNone(middleware.process_request(request))
         self.assertEqual(request.meta["download_handler"], "oxylabs")
 
+        browser = request.replace(meta={"playwright": True})
+        middleware.process_request(browser)
+        self.assertEqual(browser.meta["download_handler"], "oxylabs")
+
         for excluded in (
-            request.replace(url="https://example.com/robots.txt"),
             request.replace(method="POST"),
             request.replace(headers={"Cookie": "session=sample"}),
             request.replace(headers={"Authorization": "Bearer sample"}),
-            request.replace(meta={"playwright": True}),
-            request.replace(meta={"dont_obey_robotstxt": True}),
             request.replace(meta={"body_file": True}),
         ):
             middleware.process_request(excluded)
             self.assertNotIn("download_handler", excluded.meta)
+
+    def test_fallback_is_a_browser_request_again(self):
+        middleware = OxylabsRoutingMiddleware()
+        browser_meta = {"playwright": True, "playwright_context": "default"}
+        request = Request(SMOKE_TEST_URL, meta=dict(browser_meta))
+        middleware.process_request(request)
+        with self.assertLogs("realestate_spiders.oxylabs", level="WARNING"):
+            fallback = middleware.process_exception(request, OxylabsError("HTTP 401."))
+        self.assertEqual(fallback.meta, browser_meta)
 
     def test_api_failure_requeues_request_once_and_disables_routing_for_this_crawl(self):
         middleware = OxylabsRoutingMiddleware()
@@ -103,7 +124,7 @@ class OxylabsDownloadTest(unittest.IsolatedAsyncioTestCase):
             API_URL,
             auth=("user", "secret"),
             json={"source": "universal", "url": SMOKE_TEST_URL},
-            timeout=(5, 15),
+            timeout=API_TIMEOUT_S,
             allow_redirects=False,
         )
         self.assertEqual(response.status, 403)
@@ -144,3 +165,9 @@ class OxylabsDownloadTest(unittest.IsolatedAsyncioTestCase):
             handler = OxylabsDownloadHandler(self.crawler)
             await handler.download_request(Request(SMOKE_TEST_URL))
         post.assert_not_called()
+
+    def test_handler_without_credentials_is_quietly_not_configured(self):
+        # Scrapy skips a NotConfigured handler without logging an error (a crawl with the
+        # credentials empty used to log a traceback at start).
+        with patch.dict("os.environ", {}, clear=True), self.assertRaises(NotConfigured):
+            OxylabsDownloadHandler(self.crawler)

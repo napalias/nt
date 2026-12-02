@@ -71,7 +71,7 @@ class _Site(BaseHTTPRequestHandler):
         return None
 
 
-def _crawl(base: str, paths: str, workdir: Path) -> dict:
+def _crawl(base: str, paths: str, workdir: Path, *extra: str) -> dict:
     spider_file = workdir / "probe_spider.py"
     spider_file.write_text(SPIDER)
     out = workdir / "stats.json"
@@ -101,6 +101,7 @@ def _crawl(base: str, paths: str, workdir: Path) -> dict:
         json_setting("DOWNLOAD_HANDLERS", {"http": plain_http, "https": plain_http}),
         "-s",
         json_setting("ITEM_PIPELINES", {}),
+        *extra,
     ]
     result = subprocess.run(cmd, cwd=SCRAPERS_DIR, capture_output=True, text=True, timeout=120)
     if result.returncode != 0 or not out.exists():
@@ -136,7 +137,9 @@ class BlockDetectionCrawlTest(unittest.TestCase):
 
     def test_robots_forbidden_start_url_is_a_blocked_run(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            stats = _crawl(self.base, "/private/namai/", Path(tmp))
+            # The project no longer reads robots.txt (2 Dec); the detection stays for a crawl
+            # that turns it back on.
+            stats = _crawl(self.base, "/private/namai/", Path(tmp), "-s", "ROBOTSTXT_OBEY=True")
         self.assertEqual(stats.get("robotstxt/forbidden"), 1, stats)
         self.assertEqual(stats.get(stat_key(BlockKind.ROBOTS)), 1, stats)
         # Scrapy stops a crawl whose every start URL robots.txt forbids; that is a block,

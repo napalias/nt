@@ -121,26 +121,21 @@ docker compose run --rm scrapers scrapy crawl infostatyba -a max_pages=5
 docker compose run --rm scrapers scrapy crawl tpdris -a max_pages=5
 ```
 
-### Oxylabs Web Scraper API
+### Oxylabs Web Scraper API (Aruodas)
 
-Copy the Oxylabs block from `.env.example` into your local `.env` and fill in
-`OXYLABS_USERNAME` and `OXYLABS_PASSWORD` with your Web Scraper API user credentials.
-Keep `OXYLABS_SOURCES` empty while testing the credentials. Rebuild the scraper image to
-pick up the required Scrapy version. The smoke test fetches one sample page without writing listings.
+Aruodas is fetched through the Oxylabs Web Scraper API; no other source uses it. Fill in
+`OXYLABS_USERNAME` and `OXYLABS_PASSWORD` in `.env` (the block is in `.env.example`) and run
+`pnpm restart`: Aruodas then joins the daily scan schedule. With either value empty, Aruodas
+stays off the schedule and nothing else changes. The smoke test fetches one sample page
+without writing listings:
 
 ```bash
-docker compose build scrapers
 docker compose run --rm --no-deps scrapers python -m realestate_spiders.oxylabs
 ```
 
-To use Oxylabs for a listing spider, add its name to `OXYLABS_SOURCES` in `.env`. Use commas for
-multiple spiders. This routes public GET requests through Oxylabs after Scrapy checks robots.txt.
-Scans use the spider's default downloader when credentials are missing. If Oxylabs fails during
-a scan, the scraper retries the affected request through the default downloader and uses it
-for the rest of that scan. For scheduled scans, apply the new environment with
-`docker compose up -d --build scraper_worker`. The Aruodas spider uses Playwright and is
-disabled in the source registry. Its [robots.txt](https://www.aruodas.lt/robots.txt) disallows
-this crawler.
+If Oxylabs fails during a scan, that request is retried in the browser (Playwright) and the
+rest of the scan stays there. Every Oxylabs request is billed; a scan reads at most 3 index
+pages plus the ads on them.
 
 ## Land plots
 

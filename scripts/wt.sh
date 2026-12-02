@@ -194,11 +194,13 @@ if [ -n "${WT_CPUS:-}" ]; then cpus=(--cpus "$WT_CPUS"); fi
 # Nothing started here can message the owner either (CLAUDE.md rule 10): the Telegram token and
 # chat, and the e-mail recipient are blanked (no channel is "configured"), and the SMTP settings
 # are pinned to the local Mailpit, so even a recipient set by hand never reaches a real server.
+# The Oxylabs credentials are blanked too: no paid fetch, and aruodas stays off the schedule.
 # NT_PRIVATE_APP is blanked here and set only for the private backend in `up` (e2e/seed.py
 # refuses to wipe anything without it).
 common=(--network "$network" --env-file "$main/.env"
   -e "DATABASE_URL=$db_url" -e ANTHROPIC_API_KEY= -e TYPESAFE_API_KEY= -e BRAVE_SEARCH_API_KEY= -e JEV_MODE=off
   -e TELEGRAM_BOT_TOKEN= -e TELEGRAM_CHAT_ID= -e NOTIFY_EMAIL=
+  -e OXYLABS_USERNAME= -e OXYLABS_PASSWORD=
   -e EMAIL_HOST=mailpit -e EMAIL_PORT=1025 -e EMAIL_HOST_USER= -e EMAIL_HOST_PASSWORD=
   -e EMAIL_USE_TLS=False -e NT_PRIVATE_APP=
   -e CELERY_BROKER_URL=redis://redis:6379/15)

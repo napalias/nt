@@ -25,6 +25,7 @@ forbidden) are deliberately not sources.
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -260,6 +261,13 @@ def _houses(*urls: str, **args: str) -> tuple[Target, ...]:
     return (Target("house", urls, args),)
 
 
+def oxylabs_configured(environ: Mapping[str, str] = os.environ) -> bool:
+    """Are the Oxylabs Web Scraper API credentials set? aruodas is scheduled only then: it is
+    fetched through Oxylabs (scrapers/realestate_spiders/oxylabs.py), and its own browser
+    fetch meets a bot wall. The same test the scrapers make, read when this module loads."""
+    return all(environ.get(k, "").strip() for k in ("OXYLABS_USERNAME", "OXYLABS_PASSWORD"))
+
+
 def _plots(*urls: str, **args: str) -> Target:
     """A for-sale land-plot target. Start URLs verified by T14 on 2026-11-21 (one fetch each,
     robots.txt read first); what each site's plot list looked like is in the source's note."""
@@ -276,10 +284,13 @@ SOURCES: tuple[Source, ...] = (
         schedule=Schedule(hour=7, minute=0),
         targets=_houses("https://www.aruodas.lt/namai/kretingoje/", property_type="namai"),
         spider_args={**_REGION, "max_pages": "3"},
-        enabled=False,
+        # On the schedule only while the Oxylabs credentials are set; its own browser fetch
+        # meets a PerimeterX 403.
+        enabled=oxylabs_configured(),
         note=(
-            "Blocked: PerimeterX 403 and robots.txt disallows all. Runs only as a "
-            "time-boxed human-assisted session, at most 3 pages a day (#15)."
+            "Fetched through the Oxylabs Web Scraper API, and scheduled only while "
+            "OXYLABS_USERNAME and OXYLABS_PASSWORD are set. Without them its browser fetch "
+            "meets a PerimeterX 403 (#15). At most 3 index pages a scan."
         ),
     ),
     Source(
