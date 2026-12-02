@@ -267,6 +267,10 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
             ).getall()
             if breadcrumbs:
                 address = ", ".join(b.strip() for b in breadcrumbs if b.strip())
+        # Last: the heading, which on aruodas names the place first ("Kretinga, Vydmantų g.,
+        # namas"); run 200 dropped all 19 ads it found for a missing address.
+        if not address and title:
+            address = title
 
         # --- Floor ---
         floor_text = self._get_field(info_table, ["aukštas", "floor"])

@@ -144,3 +144,12 @@ class AdLinkTests(unittest.TestCase):
             saved = save_sample(_page("<html>ad</html>"), "ad-2-1234567/../x", Path(tmp))
             self.assertEqual(saved.parent, Path(tmp))
             self.assertEqual(saved.read_bytes(), b"<html>ad</html>")
+
+
+class AddressTests(unittest.TestCase):
+    def test_the_heading_stands_in_for_a_missing_address(self) -> None:
+        spider = AruodasSpider()
+        body = '<html><h1 class="obj-header-text">Kretinga, Vydmantų g., namas</h1></html>'
+        url = "https://www.aruodas.lt/namai-kretingoje-2-1234567/"
+        item = next(spider.parse_detail(_page(body, url=url)))
+        self.assertEqual(item["address"], "Kretinga, Vydmantų g., namas")
