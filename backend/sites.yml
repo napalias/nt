@@ -97,3 +97,7 @@ sites:
     url: https://rekvizitai.vz.lt/imones/nekilnojamasis_turtas/kretinga/
     status: skip
     note: A company directory, not ads. Most of these agencies post on the portals above.
+
+  # --- Pasted 2026-12-02: waiting for a crawler (/project:add-sites) ---
+  - name: "vakarurenta.lt"
+    url: "https://vakarurenta.lt/"
