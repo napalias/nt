@@ -154,6 +154,8 @@ class AddressTests(unittest.TestCase):
         url = "https://www.aruodas.lt/namai-kretingoje-2-1234567/"
         item = next(spider.parse_detail(_page(body, url=url)))
         self.assertEqual(item["address"], "Kretinga, Vydmantų g., namas")
+
+
 # Trimmed from a real ad page (scrapers/recon/out/aruodas-pages/ad-2-1800972.html, 2 Dec 2026).
 REAL_AD = """<html><body>
 <a class="link-obj-thumb-big" href="https://aruodas-img.dgn.lt/object_62_134847286/n.jpg">
@@ -242,3 +244,27 @@ class RealPageTests(unittest.TestCase):
 
     def test_price(self) -> None:
         self.assertEqual(self.item["price"], "118 000 €")
+
+
+RESERVED_STRIP = """<div class="advert-status-strip advert-status-strip--reserved">
+            <span class="advert-status-strip__label">Objektas rezervuotas</span>
+        </div>"""
+
+
+class StatusStripTests(unittest.TestCase):
+    """The strip aruodas draws over a reserved ad: on 2 of the 5 ad pages saved on 2 Dec 2026
+    (1800972, 1803848), markup copied from them. A sold strip was not seen."""
+
+    URL = "https://www.aruodas.lt/namai-kretingoje-kastonu-aklg-2-1800972/"
+
+    def _item(self, markup: str):
+        spider = AruodasSpider()
+        spider.samples_saved = 99  # no copy written by a test
+        return next(spider.parse_detail(_page(markup, url=self.URL)))
+
+    def test_the_reserved_strip_is_passed_on_as_a_mark(self) -> None:
+        item = self._item(REAL_AD.replace("<html><body>", "<html><body>" + RESERVED_STRIP, 1))
+        self.assertEqual(item["_status_marks"], ["Objektas rezervuotas"])
+
+    def test_an_ad_without_the_strip_carries_no_mark(self) -> None:
+        self.assertEqual(self._item(REAL_AD)["_status_marks"], [])

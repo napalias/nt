@@ -38,6 +38,7 @@ import scrapy
 from apps.listings.sources import get_source
 from scrapy.http import HtmlResponse
 
+from realestate_spiders.availability import mark_texts
 from realestate_spiders.browser_session import BrowserSessionSpider
 from realestate_spiders.items import ListingItem
 from realestate_spiders.spiders.listings.fields import number, plot_ares, whole_number
@@ -379,6 +380,9 @@ class AruodasSpider(BrowserSessionSpider, scrapy.Spider):
             photo_urls=photos,
             raw_data=info_table,
             scraped_at=datetime.now(UTC).isoformat(),
+            # The strip over a reserved ad ("Objektas rezervuotas", on 2 of the 5 pages saved on
+            # 2 Dec 2026). AvailabilityPipeline reads the words; a sold strip was not seen.
+            _status_marks=mark_texts(response.css(".advert-status-strip__label")),
         )
 
     # ------------------------------------------------------------------

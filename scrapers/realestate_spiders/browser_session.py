@@ -643,6 +643,13 @@ class BrowserSessionMiddleware:
     async def process_request(self, request: Request) -> None:
         if request.meta.get("dont_obey_robotstxt"):
             return None  # Scrapy's own robots.txt fetch: not a page, not through the profile
+        if request.meta.get("download_handler") == "oxylabs":
+            # Fetched by the Oxylabs API (OxylabsRoutingMiddleware runs first): the profile is
+            # never opened, so the page is not the profile's. It does not count against the
+            # caps (30 a crawl cut every aruodas crawl to 30 of its 78 requests), is not held
+            # to a person's pace (the download delay still applies) and needs no lock. If the
+            # API fails, the fallback request comes back here without the mark.
+            return None
         if self.refusal:
             raise self._skip("profile_locked", self.refusal)
         if self.pacer.cap_reached:

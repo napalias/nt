@@ -444,6 +444,32 @@ class MiddlewareTest(TempDirTest):
             self.send()
         self.assertEqual(self.stats.get_value("nt/session/skipped/page_cap"), 1)
 
+    def test_a_request_routed_to_oxylabs_is_not_a_profile_page(self) -> None:
+        # A full aruodas crawl is 3 lists and 75 ads, all fetched by the Oxylabs API when it is
+        # configured. None of them opens the profile, so none counts against its caps (30 a
+        # crawl cut every crawl to 30 of 78), waits at its pace or is marked as its page.
+        self.mw.spider_opened()
+        for _ in range(5):  # the page cap here is 2, the day cap 3
+            request = self.send(download_handler="oxylabs")
+            self.assertNotIn("playwright_context", request.meta)
+        self.assertIsNone(self.stats.get_value("nt/session/pages"))
+        self.assertEqual(bs.DayCounter(self.dir).count(), 0)
+        self.sleep.assert_not_awaited()
+        self.send()  # the profile's own budget is untouched
+        self.assertEqual(self.stats.get_value("nt/session/pages"), 1)
+
+    def test_an_oxylabs_answer_is_not_credited_to_the_profile(self) -> None:
+        self.mw.spider_opened()
+        request = self.send(download_handler="oxylabs")
+        self.mw.process_response(request, HtmlResponse(URL, status=200, request=request))
+        self.assertEqual(self.mw.good_pages, 0)
+
+    def test_a_locked_profile_does_not_stop_an_oxylabs_request(self) -> None:
+        bs.ProfileLock(self.dir, "demo", "session-view", 600, host="viewer").acquire()
+        with self.assertLogs("realestate_spiders.browser_session", "WARNING"):
+            self.mw.spider_opened()
+        self.send(download_handler="oxylabs")  # no IgnoreRequest: the profile is not needed
+
     def test_day_cap_holds_across_crawls(self) -> None:
         bs.DayCounter(self.dir).path.parent.mkdir(parents=True, exist_ok=True)
         for _ in range(3):
