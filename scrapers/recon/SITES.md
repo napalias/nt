@@ -191,3 +191,37 @@ What a plot item carries (`spiders/listings/plots.py`): `property_type="plot"`, 
 feature field (alginosnt, meguvosbustas, domoplius). Sold and reserved badges (pamario-nt
 "Parduotas", capital, realu, skelbiu, domoplius) are handled for houses and plots alike, in
 `realestate_spiders/availability.py` and `AvailabilityPipeline` (2026-11-21).
+
+## vakarurenta (2026-12-04, spider built from saved pages)
+
+Scope: houses and plots of the agency in Kretinga district. Plain HTTP, no wall (`pnpm inspect
+vakarurenta`, then four more single requests: three ad pages and one list). The site is a Laravel app.
+
+- **List and filter.** `https://vakarurenta.lt/nt` is a GET form. It filters only when `paieska=1` is
+  sent; without it every ad of the agency comes back (about 25 Klaipeda ads a page). `savivaldybe_id=20`
+  is Kretingos r. sav.; `objektas_tipas` is `butai`, `namai`, `kotedzai`, `sodybos`, `sodai`, `sklypai`,
+  `namu_dalys`, `patalpos` or `bendrabuciai`. Kretingos r. sav. returned 2 ads in all (a sodyba,
+  `objektas_tipas=sodybos`, and a plot, `sklypai`); the other house kinds were not requested.
+- **Cards.** `div.nt-items > div.nt-item`; the ad link is `div.list-photo a[href="/nt/id/<id>"]`
+  (also `p.more a`). A card says nothing about the kind of object, so the spider walks one search per
+  kind: houses `namai`, `kotedzai`, `sodybos`, `sodai`, `namu_dalys`; plots `sklypai`.
+- **Pagination.** `?page=N` (the unfiltered list has 14 pages of 25). The pager is
+  `div.pagination-wp ul.pagination` with the current page in `li.active`; it is **not drawn at all**
+  when there is one page (the lists of 1, 2 and 14 cards have none), which the spider reads as "the
+  whole list" only for a first page shorter than 25 cards. Page 2 of a filtered list was never
+  requested, so what the site answers past the last page is unknown.
+- **Ad page** `/nt/id/<id>`: the same card template with one card. `div.main-block > h2 > span` is the
+  kind ("Sodyba", "Sklypas", "Namas"); `div.list-info > h3` the street; `div.list-info > p` rows are
+  the description (the row with no `<strong>`; `<br>` line breaks) and `<strong>Label</strong>: value`
+  facts: `Skelbimo ID`, `Vietovė`, `Kaina` ("€ 120000"), `Kambarių skaičius`, `Aukštų skaičius`,
+  `Namo tipas`, `Bendras plotas` (m², no unit), `Sklypo plotas` ("247 a"), `Metai`, `Paskirtis` (plots),
+  `Naujos statybos` (a flag row with no value). A row is absent when the ad has no value. Photos:
+  `a.fancybox` hrefs (`/nuotraukos/dideles/...`), the first one twice.
+- **Missing on the site.** No district on the ad page (the search was for it), no map pin or
+  coordinates, no heating row seen, no structured utility list, no energy class, no sold or reserved
+  badge (one ad opens its description with "REZERVUOJAMAS", the seller's text). The plot size row is a
+  whole number of ares ("4 a" where the text says 4,31 aro, "11 a" for 11,12 a).
+- **Contact data.** Every ad page has a broker box (`div.vadybininkas`: first name, phone) and the
+  header and footer carry the agency's phone; the spider reads none of them. The description ends in the
+  agency's standing text ("Profesionalios nekilnojamojo turto konsultacijos! ... Susisiekite ..."),
+  cut line by line.

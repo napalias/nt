@@ -45,6 +45,23 @@ Saved pages the spider tests parse instead of the live site. They carry no conta
 | `alginosnt_index_plots_kretingos_r.html` | `https://alginosnt.lt/search?itemType=sklypas&region=25` (1 plot) | 2026-11-21 |
 | `alginosnt_detail_plot.html` | `https://alginosnt.lt/nekilnojamas-turtas/skelbimas/12701` | 2026-11-21 |
 | `realu_detail_house_reserved.html` | `https://www.realu.lt/parduodamas-namas-kastonu-2-oji-g-kveciu-k-kretingos-r-sav-208-44-m2-ploto-2-aukstai-realu158249` (reserved: "Objektas rezervuotas" over the photos) | 2026-11-21 |
+| `vakarurenta_index_kretingos_r.html` | `https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20` (2 cards: a plot and a sodyba; no pager, one page) | 2026-12-04 |
+| `vakarurenta_index_pager.html` | `https://vakarurenta.lt/nt` (page 1 of the unfiltered list: first 3 of 25 cards, all in Klaipeda, and the page's own pager of 14 pages) | 2026-12-04 |
+| `vakarurenta_detail_sodyba.html` | `https://vakarurenta.lt/nt/id/17303` (a homestead in Kiauleikiai, Kretinga district) | 2026-12-04 |
+| `vakarurenta_detail_plot.html` | `https://vakarurenta.lt/nt/id/18415` (a plot in Kretinga town) | 2026-12-04 |
+| `vakarurenta_detail_house.html` | `https://vakarurenta.lt/nt/id/18272` (a new house in Radailiai, Klaipeda district, reached through the unfiltered list; its description opens with "REZERVUOJAMAS", the seller's text; the one ad page with rooms and a "Naujos statybos" row) | 2026-12-04 |
+
+The vakarurenta fixtures (2026-12-04) are trimmed to the part of the page the spider reads: the
+`div.main-block` with the result cards or the one ad card (and, on the pager fixture, the page's own
+pager), in a minimal HTML shell. The page header, the search form (which holds the agency's phone,
+a CSRF token and a JSON street list), the footer and scripts are not kept. The broker's box is kept
+because the spider must not read it, with the name replaced by `Agentas Pavardenis` and the phone by
+`+370 600 00000` (`tel:+37060000000`); each ad page's photo thumbs are cut to the first three. The
+descriptions and the agency's standing ad text at their end are the site's own, unchanged. The three
+ad pages were one request each, with the spiders' user agent, 4 s apart (so was
+`objektas_tipas=sodybos`, whose one card is the sodyba, not kept); the index fixtures are trimmed from
+the two list pages saved the evening before. The files were grepped for the original broker name and
+both phones. Raw downloads stay outside the repo.
 
 `realu_detail_house_reserved.html` keeps, unchanged, only what the spider reads: the `og:title`, the
 first photo slide of the main gallery with the reservation sticker, the `h1.title` block, the

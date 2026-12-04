@@ -101,3 +101,4 @@ sites:
   # --- Pasted 2026-12-02: waiting for a crawler (/project:add-sites) ---
   - name: "vakarurenta.lt"
     url: "https://vakarurenta.lt/"
+    spider: vakarurenta

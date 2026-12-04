@@ -518,6 +518,39 @@ SOURCES: tuple[Source, ...] = (
         ),
     ),
     Source(
+        spider="vakarurenta",
+        label="Vakarų renta",
+        kind=Kind.LISTING,
+        fetch_mode=FetchMode.PLAIN,
+        delay_s=3,
+        schedule=Schedule(hour=8, minute=30),
+        # The site's own search (a GET form, filtered only with paieska=1): savivaldybe_id=20 is
+        # "Kretingos r. sav.", objektas_tipas the object kind. One walk per kind: the cards do
+        # not say what the object is. House kinds: single-family houses (namai), cottages
+        # (kotedzai), homesteads (sodybos), garden houses (sodai), parts of houses (namu_dalys);
+        # not flats, premises or hostels.
+        targets=(
+            *_houses(
+                *(
+                    f"https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20&objektas_tipas={kind}"
+                    for kind in ("namai", "kotedzai", "sodybos", "sodai", "namu_dalys")
+                )
+            ),
+            _plots("https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20&objektas_tipas=sklypai"),
+        ),
+        spider_args={**_REGION, "max_pages": "5"},
+        # Off until the lead's proving crawl (the spider was built from saved pages only).
+        enabled=False,
+        note=(
+            "Plain HTML (Laravel), checked 2026-12-04: Kretingos r. sav. had 2 ads in all, a "
+            "sodyba (objektas_tipas=sodybos) and a plot (sklypai); the other house kinds were "
+            "not requested, so an empty kind is an empty first page. 25 cards a page, ?page=N; "
+            "the pager is drawn only when there is more than one page. Ad pages carry no "
+            "district, no map pin and no sold or reserved mark; the plot size is a whole number "
+            "of ares."
+        ),
+    ),
+    Source(
         spider="infostatyba",
         label="Infostatyba",
         kind=Kind.GOV,

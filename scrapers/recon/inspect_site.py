@@ -63,6 +63,8 @@ SITES = {
     "ntseptynetas": "https://ntseptynetas.lt/",  # no public listing page found, see SITES.md
     "alginosnt": "https://alginosnt.lt/search?itemType=namas&search=Kretinga",
     "kretingosskelbimai": "https://www.kretingosskelbimai.lt/skelbimai/nekilnojamas-turtas/1.html",
+    # All kinds in Kretingos r. sav. (savivaldybe_id=20); the filter works only with paieska=1.
+    "vakarurenta": "https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20",
     "infostatyba": "https://www.planuojustatyti.lt/statybos-leidimu-paieska",
     "tpdris": "https://www.tpdris.lt/lt/paieska",
 }

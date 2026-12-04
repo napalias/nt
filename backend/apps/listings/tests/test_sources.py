@@ -37,6 +37,7 @@ LISTING_SPIDERS = {
     "ntseptynetas",
     "alginosnt",
     "kretingosskelbimai",
+    "vakarurenta",
 }
 GOV_SPIDERS = {"infostatyba", "tpdris"}
 NOT_BUILT = {
@@ -55,7 +56,10 @@ PLOT_START_URLS = {
     "meguvosbustas": "https://meguvosbustas.lt/paieska",
     "pamario-nt": "https://www.pamario-nt.lt/lt/kretinga/sklypai-",
     "alginosnt": "https://alginosnt.lt/search?itemType=sklypas&region=25",
+    "vakarurenta": "https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20&objektas_tipas=sklypai",
 }
+# Built from saved pages and left off the schedule until its proving crawl (2026-12-04).
+OFF_UNTIL_PROVED = {"vakarurenta"}
 PLOT_SOURCES = set(PLOT_START_URLS)
 
 # Issue #6 starting table: fetch mode per site; pamario-nt and ntseptynetas honour a
@@ -73,6 +77,7 @@ FETCH_MODES = {
     "ntseptynetas": FetchMode.PLAIN,
     "alginosnt": FetchMode.PLAIN,
     "kretingosskelbimai": FetchMode.PLAIN,
+    "vakarurenta": FetchMode.PLAIN,
     "infostatyba": FetchMode.PLAYWRIGHT,
     "tpdris": FetchMode.PLAYWRIGHT,
 }
@@ -220,6 +225,19 @@ class TestLocalAgencySources:
         for url in urls:
             assert "region=25" in url and "search=" not in url
 
+    def test_vakarurenta_walks_one_search_per_house_kind_in_the_district(self):
+        # The cards do not say what an object is, so each kind is its own walk; savivaldybe_id=20
+        # is Kretingos r. sav. and the site ignores the filter without paieska=1.
+        source = get_source("vakarurenta")
+        houses = source.target("house").start_urls
+        kinds = [u.rsplit("objektas_tipas=", 1)[1] for u in houses]
+        assert kinds == ["namai", "kotedzai", "sodybos", "sodai", "namu_dalys"]
+        assert source.target("plot").start_urls == (PLOT_START_URLS["vakarurenta"],)
+        for url in source.start_urls:
+            assert url.startswith("https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20&")
+        assert source.built and not source.enabled
+        assert source.state == State.PAUSED
+
     def test_kretingosskelbimai_starts_at_house_sub_categories(self):
         urls = get_source("kretingosskelbimai").start_urls
         assert [u.rsplit("/", 1)[1] for u in urls] == ["namai", "sodybos"]
@@ -325,7 +343,7 @@ class TestPlotTargets:
             source = get_source(spider)
             assert source.fetch_mode == FetchMode.PLAIN
             assert not source.mixed_feed
-            assert source.built and source.enabled
+            assert source.built and (source.enabled or spider in OFF_UNTIL_PROVED)
 
     def test_mixed_feed_and_blocked_sources_have_no_plot_target(self):
         for spider in ("alio", "skelbiu", "kretingosskelbimai", "aruodas"):
