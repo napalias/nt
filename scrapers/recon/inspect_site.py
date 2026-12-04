@@ -10,7 +10,8 @@ impersonation), then headless Chromium. report.md opens with the verdict (`plain
 `cookie_wall`, `none`), then maps cards, pagination and XHR endpoints from the browser DOM.
 
 Politeness: robots.txt is read first and a disallowed URL is not fetched (the report records
-that as the finding); 3 s between requests to one host (10 s for hosts with a Crawl-delay);
+that as the finding) unless --ignore-robots is given (the scans do not read robots.txt since
+2 Dec 2026); 3 s between requests to one host (10 s for hosts with a Crawl-delay);
 system.rasknt.lt is never requested. No captcha solving, no stealth, no logins.
 
 Runs inside the scraper_worker container (Playwright + Chromium + curl_cffi installed).
@@ -378,6 +379,13 @@ def main(argv: list[str] | None = None) -> int:
         help="let the browser send a POST whose URL contains this text (for portals that load "
         "the listing with a search POST; repeatable). Everything else non-GET stays blocked.",
     )
+    parser.add_argument(
+        "--ignore-robots",
+        action="store_true",
+        help="also fetch a URL robots.txt disallows, as the scans do since 2 Dec 2026 "
+        "(ROBOTSTXT_OBEY = False). robots.txt is still read: its Crawl-delay is kept and the "
+        "report says which URL it disallows.",
+    )
     args = parser.parse_args(argv)
 
     url = SITES.get(args.target, args.target)
@@ -409,7 +417,9 @@ def main(argv: list[str] | None = None) -> int:
         """plain, curl_cffi, then the browser, one URL, throttled; verdict on top."""
         host = urlsplit(target).netloc
         allowed, _ = gate(target)
-        if not allowed:
+        if not allowed and args.ignore_robots:
+            robots_notes.append(f"{host}: disallows {safe_url(target)}; fetched (--ignore-robots)")
+        elif not allowed:
             fetch = {"verdict": "blocked", "wall": "none", "robots_disallowed": True,
                      "reason": "robots.txt disallows this URL, so it was not fetched", "results": []}
             return {"url": target, "status": None, "title": "", "elements": [], "forms": [],
