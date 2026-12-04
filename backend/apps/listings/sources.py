@@ -19,8 +19,9 @@ also carry a `plot` target. Since 2026-11-26 plots are scanned by default
 (`SCAN_PROPERTY_TYPES` default `["house", "plot"]`). The mixed-feed sources (alio, skelbiu,
 kretingosskelbimai) have no plot target: their "is this a house ad?" screen is house-specific.
 
-Rekvizitai (a company directory behind Cloudflare) and Facebook (login required, scraping
-forbidden) are deliberately not sources.
+Rekvizitai (a company directory behind Cloudflare) is deliberately not a source. Facebook is
+not one yet: measured on 2026-12-04, a public group shows a visitor without an account its
+newest 10 posts and then a login wall (NT_SOURCES.md, "Facebook").
 """
 
 from __future__ import annotations

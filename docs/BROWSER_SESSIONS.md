@@ -193,17 +193,20 @@ browser sessions) and `sources` (the registry, for the open form). The page poll
   30 minutes, and Cloudflare ties it to the browser that solved it. In the live browser the
   scan's browser is the same Chromium build, headed now, on the same machine, so it is as
   close as this gets without driving the solved browser itself; the site may still ask again.
-- **aruodas (PerimeterX) will not work this way, and stays off.** The research
+- **aruodas (PerimeterX) does not get through this way.** (This part was written before
+  2 Dec 2026. Since then aruodas is fetched through the Oxylabs API and is on the schedule
+  while both `OXYLABS_*` variables are set, and robots.txt is no longer read. The measurements
+  below still hold for its own browser, which is what runs when the API refuses the
+  credentials: on 4 Dec every run logged "Oxylabs API returned HTTP 401" and met the captcha
+  on page 2.) The research
   (`scrapers/recon/ACCESS_OPTIONS.md`) found that a solved PerimeterX session cookie
   (`_px3`) lives about **5.5 minutes** and is tied to the browser's user agent. A solve only
   helps while the solved browser itself does the fetching, soon after the solve. Here the
   scan starts its own browser after you close yours, so expect aruodas to ask again at once.
   Two more things keep it out:
-  - aruodas's robots.txt disallows every crawler. All spiders obey robots.txt, so an
-    aruodas crawl stops at the start URL with a `robots` block before it ever reaches a
-    challenge.
-  - aruodas stays `enabled=False` in `backend/apps/listings/sources.py` (your earlier
-    decision).
+  - aruodas's robots.txt disallows every crawler. Until 2 Dec 2026 all spiders obeyed
+    robots.txt and aruodas was `enabled=False`; both were changed by your decisions of that
+    day (`ROBOTSTXT_OBEY = False`; aruodas enabled while the Oxylabs variables are set).
 
   The clean route to aruodas listings is its own saved-search e-mail alert (decision D4 in
   `IMPROVEMENTS_LOG.md`).

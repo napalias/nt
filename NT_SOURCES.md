@@ -39,3 +39,46 @@ Pilnas sarasas: [Rekvizitai.lt Kretinga](https://rekvizitai.vz.lt/imones/nekilno
 - [Meguvos bustas FB](https://www.facebook.com/meguvosbustas.lt/)
 
 **Pastaba:** Daug agenturu neturi atskiru svetainiu, bet skelbia portaluose. Atsisiuskite is Rekvizitai.lt Excel lentele detaliems kontaktams.
+
+## Source search of 5 Dec 2026 (round 5)
+
+Checked by plain requests, a few pages a site, on the night of 4 to 5 Dec 2026. Counts are what
+the site's own pages said that night. "Built" means a crawler is in the app.
+
+### Worth reading
+
+| Site | Kretinga district that night | State |
+|---|---|---|
+| [kampas.lt](https://www.kampas.lt/namai-kretingoje) | 30 houses, 8 homesteads (`/sodybos-kretingoje`), 76 plots (`/sklypai-kretingoje`); ads posted on kampas itself, plain HTML, no login | crawler being built this round |
+| [vakarurenta.lt](https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20) | 2 ads (a homestead, a plot) | built and switched on (spider `vakarurenta`) |
+| [naminta.lt](https://www.naminta.lt/lt/namai) | a Klaipėda agency: at least 5 district houses on page 1 of 12, many homesteads (the count is a guess: 15 to 25 of 48) | not built: its district filter is a POST form, so a crawler must walk every page or send the form |
+| [eaukcionai.lt](https://www.eaukcionai.lt/evs/pages/auctions.do?listType=1&page=0&estateType=1&municipality=127&stateType=PASKELBTA-IR-VYKSTA) | the official auction portal (bailiffs, insolvency, Turto bankas, state land, municipal): 1 active lot, about 20 held or failed since August | not built: an auction lot is not an ad (a start price, an end time, often a share of a plot), so how the app should show it is the owner's decision |
+
+### Small or stale (not built)
+
+- [arasnt.lt](https://arasnt.lt/listing_location/kretingos-r/): 3 plots, 1 commercial building.
+- [avitera.lt](https://www.avitera.lt/lt/sklypai-zeme/psl=1): about 4 district plots, no district filter; houses "Objektų nerasta".
+- [rinka.lt](https://www.rinka.lt/kretinga/nekilnojamojo-turto-skelbimai?per_page=200&page=1): 43 ads of every kind, about 9 houses and 3 plots; only 8 of 34 dated ads are from 2026.
+- [duprocentai.lt](https://duprocentai.lt/skelbimai/?state=kretingos-raj): 1 homestead.
+- ehaus.lt (same platform as naminta), ntkomanda.lt (client-side filter), ortusnt.lt (1 plot): counts unknown.
+
+### Looked at and dropped
+
+- sutarta.lt: every Kretinga link points to domoplius (a re-list).
+- ober-haus.lt: "Rezultatų nerasta" for the district. ntportalas.lt: filter needs a per-session token, no Kretinga ad on the first page.
+- ntpulsas.lt, jurosnt.lt: Palanga and Šventoji only. puse.lt: a private copy of the official auctions.
+- kretinga.lt/nekilnojas-turtas: PDF lists of municipal property, a watch-list and not a feed. Švyturys newspaper: no property ads.
+- Could not be reached that night: bustas.lt, century21.lt, city24.lt, nt.plius.lt, finonamai.lt.
+- Not looked at beyond the homepage: inreal.lt, remax.lt, resolution.lt, apus.lt, 1partner.lt, savasbustas.lt, adomax.lt.
+
+## Facebook, measured on 4 Dec 2026
+
+Read with a plain headless Chromium from this Mac, no account, optional cookies declined. Nothing
+was signed in and the owner's own browser session was never used.
+
+- **The public group** ["Nekilnojamas turtas Kretinga"](https://www.facebook.com/groups/2488585661395710/) (6.6k members): a plain HTTP request gets 400; a browser gets the page. After closing the login prompt the newest **10 posts** load, then a login wall locks the page at the second scroll. Of those 10: 2 were "wanted" posts, 2 flats, 1 homestead in Skuodas district, 1 rental, 3 not property, 1 unavailable. So that night the group held no house or plot for sale in Kretinga district among its newest posts.
+- **Marketplace**: `/marketplace/kretinga/propertyforsale` is not known to Facebook (it shows San Francisco); a town needs Facebook's numeric location id, which was not found.
+- **A page** (an agency's): not measured yet.
+- **By search**: no other Kretinga buy-and-sell group was found; search engines index Facebook groups poorly, so this proves nothing.
+
+What follows: the group's newest posts can be read with no account, but a reader needs a filter (for sale, not wanted or rent; a house or a plot; a place in the district) much more than a login. Reading more than 10 posts needs a signed-in session, which is the owner's own step and his account's risk (Facebook's terms forbid automated collection). No reader is built yet.
