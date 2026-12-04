@@ -487,14 +487,19 @@ class FakeLock:
 
 
 class FakeBrowser:
-    def __init__(self, exits_after: int | None = None):
+    def __init__(self, exits_after: int | None = None, exit_code: int = 0):
         self.exits_after = exits_after
+        self.code = exit_code
         self.polls = 0
         self.stopped_with: float | None = None
 
     def running(self) -> bool:
         self.polls += 1
         return self.exits_after is None or self.polls <= self.exits_after
+
+    def exit_code(self) -> int | None:
+        gone = self.exits_after is not None and self.polls > self.exits_after
+        return self.code if gone else None
 
     def stop(self, grace_s: float) -> None:
         self.stopped_with = grace_s
@@ -591,6 +596,25 @@ class TestRunSession:
         assert harness.browser.stopped_with is not None  # helpers are stopped too
         assert harness.lock.released == 1
 
+    def test_a_browser_that_dies_at_launch_is_a_failure_not_a_closed_window(self):
+        # 4 Dec: Chromium refused the profile (exit code 21, a stale lock) and was gone before
+        # the first look. That was recorded as "he closed the window".
+        session = _session()
+        harness = Harness(browser=FakeBrowser(exits_after=0, exit_code=21))
+        result = harness.run(session.pk)
+        assert result["result"] == S.FAILED and result["exit_code"] == 21
+        session.refresh_from_db()
+        assert session.status == S.FAILED and session.holds_screen is None
+        assert "21" in session.note
+        assert harness.browser.stopped_with is not None and harness.lock.released == 1
+
+    def test_a_browser_killed_by_a_signal_is_a_failure(self):
+        session = _session()
+        result = Harness(browser=FakeBrowser(exits_after=3, exit_code=-9)).run(session.pk)
+        assert result["result"] == S.FAILED
+        session.refresh_from_db()
+        assert session.status == S.FAILED
+
     def test_time_is_up(self, monkeypatch):
         session = _session(minutes=1)
         start = timezone.now()
@@ -683,6 +707,22 @@ class TestRunSession:
         assert item.status == AttentionItem.Status.RESOLVED
         assert item.resolution_note == "Išspręsta gyvoje naršyklėje"
         resume.assert_called_once_with(item.pk)
+
+    def test_a_block_session_whose_browser_died_leaves_the_item_open(
+        self, session_source, django_capture_on_commit_callbacks
+    ):
+        # Nothing was shown, so nothing was solved: no "Išspręsta" and no rescan.
+        item = _item()
+        session = _session(purpose=P.BLOCK, attention_item=item, url=item.url)
+        with (
+            patch("apps.listings.tasks.resume_after_attention.delay") as resume,
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            result = Harness(browser=FakeBrowser(exits_after=0, exit_code=21)).run(session.pk)
+        assert result["result"] == S.FAILED and "resolved" not in result
+        item.refresh_from_db()
+        assert item.status == AttentionItem.Status.OPEN
+        resume.assert_not_called()
 
     def test_a_block_session_that_timed_out_leaves_the_item_open(self, monkeypatch):
         item = _item()

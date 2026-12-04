@@ -136,6 +136,73 @@ class ProfileLockTest(TempDirTest):
             bs.ProfileLock(self.dir, "demo", "scan", 0)
 
 
+class ChromiumLockTest(TempDirTest):
+    """Chromium's own lock on a profile (SingletonLock -> "<host>-<pid>"). A killed Chromium
+    leaves it behind, and a Chromium on another hostname refuses the profile for good: on
+    4 Dec a restart gave the container a new hostname and every aruodas scan and every
+    session window died at launch until the files were removed by hand."""
+
+    def lock(self, **kw) -> bs.ProfileLock:
+        return bs.ProfileLock(self.dir, "demo", "scan", 600, clock=FakeClock(), **kw)
+
+    def leave_chromium_lock(self, owner: str) -> None:
+        self.dir.mkdir(parents=True, exist_ok=True)
+        (self.dir / "SingletonLock").symlink_to(owner)
+        (self.dir / "SingletonCookie").symlink_to("5659967745949623485")
+        (self.dir / "SingletonSocket").symlink_to("/tmp/org.chromium.Chromium.x/SingletonSocket")
+
+    def chromium_files(self) -> list[str]:
+        return sorted(name for name in bs.CHROMIUM_LOCK_FILES if os.path.lexists(self.dir / name))
+
+    def test_a_lock_left_by_another_host_goes_once_the_profile_is_ours(self) -> None:
+        self.leave_chromium_lock("a3504b9f29fd-2426")
+        with self.assertLogs("realestate_spiders.browser_session", "WARNING") as logs:
+            self.lock().acquire()
+        self.assertEqual(self.chromium_files(), [])
+        self.assertIn("a3504b9f29fd-2426", "\n".join(logs.output))
+
+    def test_a_lock_of_a_dead_process_on_this_host_goes(self) -> None:
+        self.leave_chromium_lock(f"{socket.gethostname()}-999999999")
+        self.lock().acquire()
+        self.assertEqual(self.chromium_files(), [])
+
+    def test_a_lock_of_a_live_process_on_this_host_stays(self) -> None:
+        # A Chromium that really runs here: launching a second one must fail, not corrupt.
+        self.leave_chromium_lock(f"{socket.gethostname()}-{os.getpid()}")
+        self.lock().acquire()
+        self.assertEqual(self.chromium_files(), sorted(bs.CHROMIUM_LOCK_FILES))
+
+    def test_a_lock_that_names_no_owner_goes(self) -> None:
+        self.dir.mkdir(parents=True)
+        (self.dir / "SingletonLock").write_text("")  # not a link: nobody to ask
+        self.lock().acquire()
+        self.assertEqual(self.chromium_files(), [])
+
+    def test_nothing_is_touched_while_someone_else_holds_the_profile(self) -> None:
+        self.leave_chromium_lock("other-container-77")
+        self.lock(host="other-container", pid=77).acquire()
+        self.assertEqual(self.chromium_files(), [])  # the holder's own acquire cleared it
+        self.leave_chromium_lock("other-container-77")  # its Chromium starts
+        with self.assertRaises(bs.ProfileLocked):
+            self.lock().acquire()
+        self.assertEqual(self.chromium_files(), sorted(bs.CHROMIUM_LOCK_FILES))
+
+    def test_a_profile_with_no_chromium_lock_is_taken_quietly(self) -> None:
+        with self.assertNoLogs("realestate_spiders.browser_session", "WARNING"):
+            self.lock().acquire()
+
+    def test_a_lock_that_cannot_be_removed_does_not_cost_the_profile(self) -> None:
+        self.leave_chromium_lock("a3504b9f29fd-2426")
+        with (
+            mock.patch.object(
+                bs, "clear_stale_chromium_lock", side_effect=PermissionError("read-only")
+            ),
+            self.assertLogs("realestate_spiders.browser_session", "WARNING"),
+        ):
+            info = self.lock().acquire()  # Chromium will say what is wrong; we still hold it
+        self.assertEqual(info.holder, "scan")
+
+
 def _contend(directory: str, start, done, results) -> None:
     """One process of ProfileLockRaceTest: try the lock when every process does, report, keep
     a won lock until every process has tried, then let it go."""

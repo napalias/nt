@@ -160,6 +160,59 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
+# Chromium's own lock on a profile directory: SingletonLock is a link whose target reads
+# "<hostname>-<pid>"; the other two belong to it.
+CHROMIUM_LOCK_FILES = ("SingletonLock", "SingletonCookie", "SingletonSocket")
+
+
+def chromium_lock_owner(directory: Path) -> tuple[str, int] | None:
+    """(host, pid) of the Chromium that wrote the profile's SingletonLock, or None when the
+    lock is there but names nobody (a plain file, a target in another shape). Raises
+    FileNotFoundError when there is no lock."""
+    path = directory / CHROMIUM_LOCK_FILES[0]
+    try:
+        target = os.readlink(path)
+    except FileNotFoundError:
+        raise
+    except OSError:  # not a link
+        return None
+    host, dash, pid = target.rpartition("-")
+    if not dash or not host or not pid.isdigit():
+        return None
+    return host, int(pid)
+
+
+def clear_stale_chromium_lock(directory: Path, host: str) -> bool:
+    """Remove Chromium's own lock files when the Chromium that wrote them is gone. Returns
+    whether anything was removed.
+
+    A killed Chromium leaves SingletonLock behind. Started again on the same host it sees the
+    dead pid and takes the profile, but a lock written under another hostname it cannot judge:
+    it exits with "the profile appears to be in use ... on another computer". Every recreated
+    container has a new hostname, so one kill followed by a restart shut the profile for good
+    (4 Dec 2026: every aruodas scan ended empty with a TargetClosedError, and the window
+    opened for the owner died at once).
+
+    Call it only while holding the ProfileLock: then no scan or session of ours has the
+    profile open, so a lock from another host, from a dead process here, or one that names
+    nobody is stale. A lock of a process alive on this host is left: that Chromium runs, and
+    a second one must fail rather than share the profile."""
+    try:
+        owner = chromium_lock_owner(directory)
+    except FileNotFoundError:
+        return False
+    if owner is not None and owner[0] == host and pid_alive(owner[1]):
+        return False
+    logger.warning(
+        "Removing Chromium's stale profile lock in %s (left by %s)",
+        directory,
+        f"{owner[0]}-{owner[1]}" if owner else "nobody it names",
+    )
+    for name in CHROMIUM_LOCK_FILES:
+        (directory / name).unlink(missing_ok=True)
+    return True
+
+
 class ProfileLock:
     """A lock file in the profile directory that the scan and the session browser respect.
 
@@ -179,7 +232,9 @@ class ProfileLock:
     stale.
 
     Chromium's own SingletonLock would also refuse a second user, but only with a dialog or a
-    crash and without saying who holds it; this one gives a clear message first.
+    crash and without saying who holds it; this one gives a clear message first. Taking this
+    lock also clears a SingletonLock a dead Chromium left behind
+    (`clear_stale_chromium_lock`), which Chromium itself cannot do across containers.
     """
 
     def __init__(
@@ -283,6 +338,13 @@ class ProfileLock:
                     current.describe() if current else "unreadable",
                 )
             self._write(info)
+            # The profile is ours now: whatever Chromium lock is still in it is a leftover.
+            try:
+                clear_stale_chromium_lock(self.directory, self.host)
+            except OSError as exc:  # Chromium will refuse the profile and say why
+                logger.warning(
+                    "Could not remove Chromium's stale lock in %s: %s", self.directory, exc
+                )
         self.held = True
         return info
 

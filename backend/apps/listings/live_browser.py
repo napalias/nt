@@ -553,6 +553,7 @@ class Lock(Protocol):
 
 class Browser(Protocol):
     def running(self) -> bool: ...
+    def exit_code(self) -> int | None: ...
     def stop(self, grace_s: float) -> None: ...
 
 
@@ -571,6 +572,12 @@ class ChromiumProcess:
 
     def running(self) -> bool:
         return self.process.poll() is None
+
+    def exit_code(self) -> int | None:
+        """How it ended, None while it runs. 0 is a window he closed; anything else is a
+        Chromium that refused to start or crashed (21: the profile is in use), and a negative
+        number the signal that killed it."""
+        return self.process.poll()
 
     def _signal(self, sig: int) -> None:
         try:
@@ -749,6 +756,17 @@ def run_session(
             "Live browser session %d open: %s until %s", session.pk, session.source, ends_at
         )
         ended = _watch(session.pk, browser, ends_at, sleep)
+        # A window that is gone with an error code was never closed by him: Chromium refused
+        # to start or crashed. Say so, and leave a block's item open (nothing was solved).
+        exit_code = browser.exit_code() if ended is Ended.WINDOW_CLOSED else 0
+        if exit_code:
+            logger.warning(
+                "Live browser session %d: Chromium ended by itself with code %s",
+                session_id,
+                exit_code,
+            )
+            _finish(session.pk, S.FAILED, f"Naršyklė neatsidarė arba nutrūko (kodas {exit_code}).")
+            return {"session": session_id, "result": S.FAILED, "exit_code": exit_code}
     except Exception as exc:
         logger.exception("Live browser session %d failed", session_id)
         _finish(session.pk, S.FAILED, f"Naršyklė neatsidarė arba nutrūko: {type(exc).__name__}")
