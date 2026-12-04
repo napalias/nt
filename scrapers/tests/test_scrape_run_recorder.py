@@ -352,6 +352,63 @@ class PropertyTypeAndWalkTest(unittest.TestCase):
         lifecycle.assert_not_called()
 
 
+class NoneListedTest(unittest.TestCase):
+    """A list the site itself says is empty is a good scan only while no active ad of that
+    source and type is held: the recorder asks once, on close, and says so in the stats."""
+
+    NONE = {"nt/walks_started": 1, "nt/walks_empty": 1, "nt/walks_none_listed": 1}
+    HELD = "realestate_spiders.extensions.holds_active_ads"
+
+    def _crawl(self, held: object, reason: str = "finished", **stats: int):
+        # Signals hold their receivers weakly: the recorder must stay referenced to be called.
+        crawler, recorder, _ = _wired()
+        self.addCleanup(lambda: recorder)
+        spider = Spider(name="pamario-nt", target="plot")
+        with (
+            patch.object(ScrapeRun, "objects") as objects,
+            patch(LIFECYCLE),
+            patch(self.HELD, side_effect=held if isinstance(held, Exception) else None) as lookup,
+        ):
+            if not isinstance(held, Exception):
+                lookup.return_value = held
+            objects.filter.return_value.first.return_value = None
+            _send(crawler, signals.spider_opened, spider=spider)
+            for key, value in stats.items():
+                crawler.stats.set_value(key, value)
+            _send(crawler, signals.spider_closed, spider=spider, reason=reason, error=None)
+        return crawler.stats.get_value("nt/none_listed_agreed"), lookup
+
+    def test_none_listed_and_none_held_agree(self) -> None:
+        agreed, lookup = self._crawl(False, **self.NONE)
+        self.assertEqual(agreed, 1)
+        lookup.assert_called_once_with("pamario-nt", "plot")
+
+    def test_none_listed_while_ads_are_held_does_not_agree(self) -> None:
+        agreed, _ = self._crawl(True, **self.NONE)
+        self.assertIsNone(agreed)
+
+    def test_a_failing_lookup_does_not_agree_and_never_breaks_the_crawl(self) -> None:
+        with self.assertLogs("realestate_spiders.extensions", "WARNING"):
+            agreed, _ = self._crawl(RuntimeError("database is gone"), **self.NONE)
+        self.assertIsNone(agreed)
+
+    def test_an_ordinary_empty_page_never_asks(self) -> None:
+        agreed, lookup = self._crawl(False, **{"nt/walks_started": 1, "nt/walks_empty": 1})
+        self.assertIsNone(agreed)
+        lookup.assert_not_called()
+
+    def test_one_walk_of_two_saying_none_never_asks(self) -> None:
+        stats = {"nt/walks_started": 2, "nt/walks_empty": 2, "nt/walks_none_listed": 1}
+        agreed, lookup = self._crawl(False, **stats)
+        self.assertIsNone(agreed)
+        lookup.assert_not_called()
+
+    def test_a_crawl_that_did_not_finish_never_asks(self) -> None:
+        agreed, lookup = self._crawl(False, reason="shutdown", **self.NONE)
+        self.assertIsNone(agreed)
+        lookup.assert_not_called()
+
+
 class DroppedAdsAndWalkStatsTest(unittest.TestCase):
     """The row keeps the dropped ads (URL, reason, title, capped) and how the walks ended,
     without changing what the removed-ad step is told."""
@@ -447,7 +504,8 @@ class DroppedAdsAndWalkStatsTest(unittest.TestCase):
             **{"nt/walks_started": 2, "nt/walks_ended": 1, "nt/walks_cut": 1},
         )
         self.assertEqual(
-            fields["walk_stats"], {"started": 2, "ended": 1, "cut": 1, "failed": 0, "empty": 0}
+            fields["walk_stats"],
+            {"started": 2, "ended": 1, "cut": 1, "failed": 0, "empty": 0, "none_listed": 0},
         )
 
     def test_a_running_flush_carries_the_list_too(self) -> None:

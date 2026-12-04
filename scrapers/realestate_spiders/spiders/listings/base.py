@@ -61,6 +61,8 @@ from twisted.python.failure import Failure
 # Read by apps/listings/scrape_runs.walk_complete_from_stats. Literals, not imports: spiders do
 # not set up Django, and scrape_runs needs it (tests/test_walk_complete.py keeps them in step).
 WALKS_STARTED_STAT = "nt/walks_started"
+# An empty first page on which the site itself said it lists nothing (`site_says_none`).
+WALKS_NONE_STAT = "nt/walks_none_listed"
 
 
 class WalkEnd(StrEnum):
@@ -161,6 +163,16 @@ class ListingSpider(scrapy.Spider):
         never complete. `links_on_walk` counts what a result count is compared with."""
         return False
 
+    def site_says_none(self, response: Response) -> bool:
+        """Whether a first index page with no listing links says, in the site's own words, that
+        it lists nothing ("Rasti: 0"). Say True only on a marker read from a saved empty page.
+
+        It never makes the walk complete: a search URL that drifted to another filter shows the
+        same words. It only tells this page from one the spider cannot read, so that a list
+        which is empty on the site and in the database is not reported as a broken scan
+        (apps/listings/scrape_runs.site_lists_none). The default, False: nothing is known."""
+        return False
+
     def links_on_walk(self, response: Response) -> int:
         """Distinct listing links on the pages of `response`'s walk so far, this page included,
         followed or not, also those another walk found first. What a page's result count is
@@ -213,7 +225,12 @@ class ListingSpider(scrapy.Spider):
         if page == 1 and not links:
             # Either the site has no such ads right now or the page is not what the spider
             # expects (a changed search URL, a redesign): no way to tell, so not complete.
-            self.logger.info("No listing links on the first page of %s, stopping", start_url)
+            # The site's own "nothing listed" is counted apart; the walk ends the same way.
+            if self.site_says_none(response):
+                self.logger.info("%s says it lists nothing, stopping", start_url)
+                stats.inc_value(WALKS_NONE_STAT)
+            else:
+                self.logger.info("No listing links on the first page of %s, stopping", start_url)
             self._end_walk(start_url, WalkEnd.EMPTY)
             return
         for link in new:

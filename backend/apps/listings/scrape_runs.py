@@ -20,7 +20,7 @@ from apps.listings.blocks import (
     BlockKind,
     stat_key,
 )
-from apps.listings.models import ScrapeRun
+from apps.listings.models import Listing, ScrapeRun
 from apps.listings.scrub import scrub_text
 
 # Scrapy setting carrying the ScrapeRun id from run_spider (apps/listings/tasks.py) to the
@@ -54,6 +54,12 @@ WALKS_CUT_STAT = "nt/walks_cut"  # stopped at max_pages
 WALKS_FAILED_STAT = "nt/walks_failed"  # a request failed or the end was not confirmed
 WALKS_EMPTY_STAT = "nt/walks_empty"  # the first page had no listing links at all
 INCOMPLETE_WALK_STATS = (WALKS_CUT_STAT, WALKS_FAILED_STAT, WALKS_EMPTY_STAT)
+# An empty first page on which the site itself said it lists nothing ("Rasti: 0"); counted by
+# ListingSpider beside WALKS_EMPTY_STAT, never instead of it.
+WALKS_NONE_STAT = "nt/walks_none_listed"
+# Set by the scrapers' ScrapeRunRecorder on close: every walk met the site's "nothing listed"
+# and no active ad of that source and type is held (site_lists_none, holds_active_ads).
+NONE_AGREED_STAT = "nt/none_listed_agreed"
 
 
 def clip_start_url(url: str) -> str:
@@ -107,10 +113,35 @@ def walk_complete_from_stats(stats: Mapping) -> bool | None:
     return stats.get(WALKS_ENDED_STAT, 0) == started
 
 
+def site_lists_none(stats: Mapping) -> bool:
+    """Whether a finished crawl's every index walk met the site's own "nothing listed" on its
+    first page. Not the same as an empty first page: that is also what a changed search URL or
+    a redesign looks like."""
+    started = stats.get(WALKS_STARTED_STAT) or 0
+    return (
+        stats.get("finish_reason", "") == "finished"
+        and started > 0
+        and stats.get(WALKS_NONE_STAT, 0) == started
+    )
+
+
+def holds_active_ads(spider: str, property_type: str) -> bool:
+    """Whether an active ad of this source is held, of `property_type` when the crawl has one.
+
+    Asked when the site says it lists nothing: with none held the two agree and the scan is in
+    order. With ads held they are gone, or the search URL drifted to a filter that finds
+    nothing; no page can tell which, so the run stays "empty" and a person looks."""
+    rows = Listing.objects.filter(source=spider, is_active=True)
+    if property_type:
+        rows = rows.filter(property_type=property_type)
+    return rows.exists()
+
+
 def walk_stats_from_stats(stats: Mapping) -> dict[str, int]:
     """How each index walk of the crawl ended (ScrapeRun.walk_stats), as counts per start URL:
     started, ended (natural end), cut (stopped at max_pages), failed, empty (first page had no
-    listing links). {} when the crawl is not a ListingSpider walk. Unlike the one-bit
+    listing links), none_listed (of the empty ones: the site itself said it lists nothing). {}
+    when the crawl is not a ListingSpider walk. Unlike the one-bit
     `walk_complete`, this keeps the reason, so a page cap can be told from an error later."""
     started = stats.get(WALKS_STARTED_STAT)
     if started is None:
@@ -121,6 +152,7 @@ def walk_stats_from_stats(stats: Mapping) -> dict[str, int]:
         "cut": int(stats.get(WALKS_CUT_STAT, 0)),
         "failed": int(stats.get(WALKS_FAILED_STAT, 0)),
         "empty": int(stats.get(WALKS_EMPTY_STAT, 0)),
+        "none_listed": int(stats.get(WALKS_NONE_STAT, 0)),
     }
 
 
@@ -165,9 +197,12 @@ def summarize_stats(stats: Mapping) -> dict:
 
     failed: the crawl did not finish normally, and not because a site blocked it.
     blocked: nothing saved and a block was hit (this includes Scrapy closing the crawl with
-    "robotstxt_denied"). empty: nothing saved, no block. partial: saved some, but logged
-    errors, got 401/403/429 answers or a block page, dropped more than 30% of what it found,
-    or tripped the mass-sold guard. ok: the rest. walk_complete: see walk_complete_from_stats.
+    "robotstxt_denied"). empty: nothing saved, no block; but ok when nothing was found, the
+    site itself said it lists nothing and no active ad of that source and type is held
+    (NONE_AGREED_STAT): that is a list that is empty, not a scan that is broken. partial: saved
+    some, but logged errors, got 401/403/429 answers or a block page, dropped more than 30% of
+    what it found, or tripped the mass-sold guard. ok: the rest. walk_complete: see
+    walk_complete_from_stats.
     """
     saved = stats.get("item_scraped_count", 0)
     dropped = stats.get("item_dropped_count", 0)
@@ -188,7 +223,10 @@ def summarize_stats(stats: Mapping) -> dict:
     elif saved == 0 and block_kind is not None:
         status = ScrapeRun.Status.BLOCKED
     elif saved == 0:
-        status = ScrapeRun.Status.EMPTY
+        agreed_none = bool(
+            stats.get(NONE_AGREED_STAT) and found == 0 and not errors and site_lists_none(stats)
+        )
+        status = ScrapeRun.Status.OK if agreed_none else ScrapeRun.Status.EMPTY
     elif errors or block_kind is not None or dropped_too_many or stats.get(SOLD_DOUBTED_STAT):
         status = ScrapeRun.Status.PARTIAL
     else:

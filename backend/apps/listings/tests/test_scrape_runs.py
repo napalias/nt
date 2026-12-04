@@ -7,7 +7,7 @@ from django.utils import timezone
 from model_bakery import baker
 
 from apps.listings.models import Listing, ScrapeRun
-from apps.listings.scrape_runs import normalize_drop_reason, summarize_stats
+from apps.listings.scrape_runs import holds_active_ads, normalize_drop_reason, summarize_stats
 from apps.listings.sources import SOURCES
 
 
@@ -48,6 +48,70 @@ class TestSummarizeStats:
     def test_abnormal_finish_is_failed(self):
         stats = {"finish_reason": "shutdown", "item_scraped_count": 3}
         assert summarize_stats(stats)["status"] == ScrapeRun.Status.FAILED
+
+
+class TestSiteListsNone:
+    """A first page the site itself says is empty ("Rasti: 0"), with no active ad of that
+    source and type held, is an ok scan: pamario-nt's Kretinga plots list has been empty since
+    21 Nov 2026 and showed the whole source as failing every day."""
+
+    NONE = {
+        "finish_reason": "finished",
+        "response_received_count": 1,
+        "nt/walks_started": 1,
+        "nt/walks_empty": 1,
+        "nt/walks_none_listed": 1,
+    }
+
+    def test_the_site_and_the_database_agreeing_on_nothing_is_ok(self):
+        fields = summarize_stats({**self.NONE, "nt/none_listed_agreed": 1})
+        assert fields["status"] == ScrapeRun.Status.OK
+        assert fields["walk_complete"] is False  # an empty first page is never the natural end
+        assert fields["walk_stats"]["none_listed"] == 1
+
+    def test_the_sites_word_alone_stays_empty(self):
+        # Ads are held (the recorder did not agree): gone, or the search URL drifted.
+        assert summarize_stats(self.NONE)["status"] == ScrapeRun.Status.EMPTY
+
+    def test_one_walk_of_two_saying_none_stays_empty(self):
+        stats = {**self.NONE, "nt/walks_started": 2, "nt/walks_empty": 2}
+        assert summarize_stats({**stats, "nt/none_listed_agreed": 1})["status"] == (
+            ScrapeRun.Status.EMPTY
+        )
+
+    def test_an_error_keeps_it_empty(self):
+        stats = {**self.NONE, "nt/none_listed_agreed": 1, "log_count/ERROR": 1}
+        assert summarize_stats(stats)["status"] == ScrapeRun.Status.EMPTY
+
+    def test_a_dropped_ad_keeps_it_empty(self):
+        stats = {**self.NONE, "nt/none_listed_agreed": 1, "item_dropped_count": 1}
+        assert summarize_stats(stats)["status"] == ScrapeRun.Status.EMPTY
+
+    def test_a_block_still_wins(self):
+        stats = {**self.NONE, "nt/none_listed_agreed": 1}
+        stats["downloader/response_status_count/403"] = 1
+        assert summarize_stats(stats)["status"] == ScrapeRun.Status.BLOCKED
+
+    def test_a_crawl_that_did_not_finish_is_not_ok(self):
+        stats = {**self.NONE, "nt/none_listed_agreed": 1, "finish_reason": "shutdown"}
+        assert summarize_stats(stats)["status"] == ScrapeRun.Status.FAILED
+
+    @pytest.mark.django_db
+    def test_holds_active_ads_is_per_source_and_type(self):
+        assert holds_active_ads("pamario-nt", "plot") is False
+        baker.make(Listing, source="pamario-nt", property_type="house", location=Point(21.2, 55.9))
+        baker.make(Listing, source="alginosnt", property_type="plot", location=Point(21.2, 55.9))
+        baker.make(
+            Listing,
+            source="pamario-nt",
+            property_type="plot",
+            is_active=False,
+            location=Point(21.2, 55.9),
+        )
+        assert holds_active_ads("pamario-nt", "plot") is False
+        assert holds_active_ads("pamario-nt", "") is True  # a crawl with no target: any type
+        baker.make(Listing, source="pamario-nt", property_type="plot", location=Point(21.2, 55.9))
+        assert holds_active_ads("pamario-nt", "plot") is True
 
 
 class TestWalkComplete:

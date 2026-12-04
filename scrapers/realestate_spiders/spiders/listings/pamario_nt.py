@@ -130,6 +130,11 @@ class PamarioNtSpider(ListingSpider):
             )
         return False
 
+    def site_says_none(self, response: Response) -> bool:
+        """ "Rasti: 0 objektai": the count of a category with nothing in it (the Kretinga plots
+        list as saved on 2026-11-21). A page without the count says nothing."""
+        return number(response.css("span.paieska_filter_blue::text").get()) == 0
+
     @staticmethod
     def _is_detail(response: Response) -> bool:
         return urlsplit(response.url).path.startswith("/lt/nta/")

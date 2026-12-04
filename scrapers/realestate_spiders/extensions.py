@@ -16,13 +16,16 @@ django_setup.setup()
 from apps.listings.lifecycle import apply_scan_result  # noqa: E402
 from apps.listings.models import ScrapeRun  # noqa: E402
 from apps.listings.scrape_runs import (  # noqa: E402
+    NONE_AGREED_STAT,
     RUN_ID_SETTING,
     SCREENED_STAT,
     SOLD_DOUBTED_REASON,
     SOLD_DOUBTED_STAT,
     DroppedItemLog,
     clip_start_url,
+    holds_active_ads,
     normalize_drop_reason,
+    site_lists_none,
     spider_args_from_argv,
     summarize_stats,
 )
@@ -155,8 +158,22 @@ class ScrapeRunRecorder:
 
     def spider_closed(self, spider: Spider, reason: str) -> None:
         self._settle_sold(reason)  # first: it decides how the sold drops count in the status
+        self._agree_none_listed(spider, reason)  # and this, whether "nothing listed" is in order
         self._save({**self.stats.get_stats(), "finish_reason": reason}, running=False)
         self._apply_lifecycle(spider)
+
+    def _agree_none_listed(self, spider: Spider, reason: str) -> None:
+        """A list the site itself says is empty is a good scan only while no active ad of that
+        source and type is held (scrape_runs.holds_active_ads): then NONE_AGREED_STAT lets
+        summarize_stats call the run ok. Asked once, on close, and only when every walk met the
+        site's "nothing listed". A failing lookup agrees to nothing: the run stays "empty"."""
+        if not site_lists_none({**self.stats.get_stats(), "finish_reason": reason}):
+            return
+        try:
+            if not holds_active_ads(spider.name, self.property_type):
+                self.stats.set_value(NONE_AGREED_STAT, 1)
+        except Exception:
+            logger.warning("Could not check the held ads of %s", spider.name, exc_info=True)
 
     def _settle_sold(self, reason: str) -> None:
         """Switch off the held rows of ads this crawl saw marked sold (store.settle_sold).

@@ -54,6 +54,13 @@ class InferringSpider(OneStartUrlSpider):
         return False
 
 
+class SaysNoneSpider(OneStartUrlSpider):
+    """A site whose empty list says so itself (`<i class="none">`, like "Rasti: 0")."""
+
+    def site_says_none(self, response: Response) -> bool:
+        return bool(response.css("i.none"))
+
+
 class TwoStartUrlSpider(OneStartUrlSpider):
     name = "kretingosskelbimai"  # Namai and Sodybos: two start URLs in the registry
 
@@ -112,6 +119,42 @@ def _failure(exc: BaseException, request: Request) -> Failure:
     failure = Failure(exc)
     failure.request = request  # what Scrapy sets on a failure it hands to an errback
     return failure
+
+
+class SiteSaysNoneTest(unittest.TestCase):
+    """An empty first page on which the site itself says it lists nothing is counted apart
+    from a page the spider cannot read. The walk is still not complete: a search URL that
+    drifted to another filter shows the same words."""
+
+    NONE = '<html><body><i class="none"></i></body>'
+
+    def _first_page(self, sp: ListingSpider, markup: str) -> list[Request]:
+        start = sp.start_urls[0]
+        response = make_response(sp.page_url(start, 1), markup, index_url=start, page=1)
+        return list(sp.parse_index(response))
+
+    def test_the_sites_own_word_is_counted_and_the_walk_is_still_not_complete(self) -> None:
+        sp = _open(SaysNoneSpider)
+        self.assertEqual(self._first_page(sp, self.NONE), [])
+        self.assertEqual(sp.crawler.stats.get_value("nt/walks_none_listed"), 1)
+        self.assertEqual(sp.crawler.stats.get_value("nt/walks_empty"), 1)
+        self.assertIs(_complete(sp), False)
+
+    def test_an_empty_page_that_says_nothing_is_not_counted(self) -> None:
+        sp = _open(SaysNoneSpider)
+        self._first_page(sp, "<html><body></body>")
+        self.assertIsNone(sp.crawler.stats.get_value("nt/walks_none_listed"))
+        self.assertEqual(sp.crawler.stats.get_value("nt/walks_empty"), 1)
+
+    def test_a_page_with_ads_is_never_none(self) -> None:
+        sp = _open(SaysNoneSpider)
+        self._first_page(sp, '<html><body><i class="none"></i><a class="ad" href="/a/1">x</a>')
+        self.assertIsNone(sp.crawler.stats.get_value("nt/walks_none_listed"))
+
+    def test_a_spider_that_was_not_taught_the_sites_word_knows_nothing(self) -> None:
+        sp = _open(OneStartUrlSpider)
+        self._first_page(sp, self.NONE)
+        self.assertIsNone(sp.crawler.stats.get_value("nt/walks_none_listed"))
 
 
 class SingleWalkTest(unittest.TestCase):
@@ -438,6 +481,7 @@ class SummarizeStatsTest(unittest.TestCase):
         self.assertEqual(base.WalkEnd.CUT.value, scrape_runs.WALKS_CUT_STAT)
         self.assertEqual(base.WalkEnd.FAILED.value, scrape_runs.WALKS_FAILED_STAT)
         self.assertEqual(base.WalkEnd.EMPTY.value, scrape_runs.WALKS_EMPTY_STAT)
+        self.assertEqual(base.WALKS_NONE_STAT, scrape_runs.WALKS_NONE_STAT)
 
 
 if __name__ == "__main__":

@@ -125,6 +125,25 @@ class IndexTest(unittest.TestCase):
         _, requests = self.parse(markup)
         self.assertEqual(requests, [])
 
+    def test_the_saved_empty_category_says_it_lists_none(self) -> None:
+        # "Rasti: 0 objektai": the Kretinga plots list as saved on 2026-11-21.
+        url = "https://www.pamario-nt.lt/lt/kretinga/sklypai-"
+        sp, requests = self.parse(
+            read_fixture("pamario_nt_index_kretinga_plots_empty.html"), url=url
+        )
+        self.assertEqual(requests, [])
+        self.assertEqual(sp.crawler.stats.get_value("nt/walks_none_listed"), 1)
+
+    def test_a_list_with_objects_does_not_say_none(self) -> None:
+        sp = spider()
+        markup = read_fixture("pamario_nt_index_klaipeda_houses.html")
+        self.assertFalse(sp.site_says_none(make_response(LIST_URL, markup)))
+
+    def test_a_page_without_the_count_does_not_say_none(self) -> None:
+        sp, requests = self.parse("<html><body><p>Klaida</p></body></html>")
+        self.assertEqual(requests, [])
+        self.assertIsNone(sp.crawler.stats.get_value("nt/walks_none_listed"))
+
     def test_a_single_object_redirect_is_read_as_the_listing(self) -> None:
         # /lt/kretinga/namai--- answers with the one house's own page.
         sp = spider()
