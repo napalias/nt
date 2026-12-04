@@ -525,29 +525,23 @@ SOURCES: tuple[Source, ...] = (
         delay_s=3,
         schedule=Schedule(hour=8, minute=30),
         # The site's own search (a GET form, filtered only with paieska=1): savivaldybe_id=20 is
-        # "Kretingos r. sav.", objektas_tipas the object kind. One walk per kind: the cards do
-        # not say what the object is. House kinds: single-family houses (namai), cottages
-        # (kotedzai), homesteads (sodybos), garden houses (sodai), parts of houses (namu_dalys);
-        # not flats, premises or hostels.
+        # "Kretingos r. sav.". Both scans walk that one search, every kind of object in it; the
+        # ad page's heading says what the object is and the spider keeps the scan's own kinds.
+        # Not one walk per kind (objektas_tipas): such a walk ends "empty" for every kind the
+        # district has no ad of, the scan is then never complete, and its removed ads are never
+        # told.
         targets=(
-            *_houses(
-                *(
-                    f"https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20&objektas_tipas={kind}"
-                    for kind in ("namai", "kotedzai", "sodybos", "sodai", "namu_dalys")
-                )
-            ),
-            _plots("https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20&objektas_tipas=sklypai"),
+            *_houses("https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20"),
+            _plots("https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20"),
         ),
         spider_args={**_REGION, "max_pages": "5"},
-        # Off until the lead's proving crawl (the spider was built from saved pages only).
-        enabled=False,
         note=(
             "Plain HTML (Laravel), checked 2026-12-04: Kretingos r. sav. had 2 ads in all, a "
-            "sodyba (objektas_tipas=sodybos) and a plot (sklypai); the other house kinds were "
-            "not requested, so an empty kind is an empty first page. 25 cards a page, ?page=N; "
-            "the pager is drawn only when there is more than one page. Ad pages carry no "
-            "district, no map pin and no sold or reserved mark; the plot size is a whole number "
-            "of ares."
+            "homestead and a plot; both were read by a real crawl on 2026-12-05. 25 cards a "
+            "page, ?page=N; the pager is drawn only when there is more than one page. Ad pages "
+            "carry no district, no map pin and no sold or reserved mark; the plot size is a "
+            "whole number of ares. The agency had no garden and no part-of-a-house ad, so those "
+            "two headings are expected, not seen."
         ),
     ),
     Source(

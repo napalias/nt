@@ -42,6 +42,7 @@ SPIDER_MODULES = (
     "pamario_nt",
     "realu",
     "skelbiu",
+    "vakarurenta",
 )
 
 

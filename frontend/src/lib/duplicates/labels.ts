@@ -15,7 +15,8 @@ const SOURCES: Record<string, string> = {
 	'pamario-nt': 'Pamario NT',
 	ntseptynetas: 'NT Septynetas',
 	alginosnt: 'Alginos NT',
-	kretingosskelbimai: 'Kretingos skelbimai'
+	kretingosskelbimai: 'Kretingos skelbimai',
+	vakarurenta: 'Vakarų renta'
 };
 
 export const sourceLabel = (source: string): string => SOURCES[source] ?? source;

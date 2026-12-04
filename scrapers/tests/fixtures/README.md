@@ -46,6 +46,7 @@ Saved pages the spider tests parse instead of the live site. They carry no conta
 | `alginosnt_detail_plot.html` | `https://alginosnt.lt/nekilnojamas-turtas/skelbimas/12701` | 2026-11-21 |
 | `realu_detail_house_reserved.html` | `https://www.realu.lt/parduodamas-namas-kastonu-2-oji-g-kveciu-k-kretingos-r-sav-208-44-m2-ploto-2-aukstai-realu158249` (reserved: "Objektas rezervuotas" over the photos) | 2026-11-21 |
 | `vakarurenta_index_kretingos_r.html` | `https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20` (2 cards: a plot and a sodyba; no pager, one page) | 2026-12-04 |
+| `vakarurenta_index_empty.html` | `https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20&objektas_tipas=kotedzai` (a search that found nothing: the results heading over an empty results box; trimmed to that block, which holds no ad and no contact) | 2026-12-05 |
 | `vakarurenta_index_pager.html` | `https://vakarurenta.lt/nt` (page 1 of the unfiltered list: first 3 of 25 cards, all in Klaipeda, and the page's own pager of 14 pages) | 2026-12-04 |
 | `vakarurenta_detail_sodyba.html` | `https://vakarurenta.lt/nt/id/17303` (a homestead in Kiauleikiai, Kretinga district) | 2026-12-04 |
 | `vakarurenta_detail_plot.html` | `https://vakarurenta.lt/nt/id/18415` (a plot in Kretinga town) | 2026-12-04 |

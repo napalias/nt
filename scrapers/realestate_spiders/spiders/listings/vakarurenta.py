@@ -1,11 +1,17 @@
 """Vakaru Renta (vakarurenta.lt): a western-Lithuania agency's own site, plain HTML (Laravel).
 
 The search is a GET form on `/nt`. It filters only when `paieska=1` is sent; without it every
-ad of the agency comes back. `savivaldybe_id=20` is "Kretingos r. sav." and `objektas_tipas`
-the kind of object (`butai`, `namai`, `kotedzai`, `sodybos`, `sodai`, `sklypai`, `namu_dalys`,
-`patalpos`, `bendrabuciai`). A card does not say what the object is, so there is one walk per
-kind (the registry lists them): the house target walks `namai`, `kotedzai`, `sodybos`, `sodai`
-and `namu_dalys`, the plot target `sklypai`; flats, premises and hostels are not walked.
+ad of the agency comes back. `savivaldybe_id=20` is "Kretingos r. sav.". Both scans walk that
+one district search, every kind of object in it (2 ads on 2026-12-04), and the ad page's own
+heading says what the object is: the house scan keeps houses, cottages, homesteads, gardens and
+parts of houses, the plot scan keeps plots, and flats, premises and hostel rooms are skipped.
+The form can also filter by kind (`objektas_tipas`), but a walk per kind ends "empty" for every
+kind the district has no ad of, and a scan with such a walk is never complete, so its removed
+ads would never be told. A heading the spider was never shown is logged as an error and
+skipped: never a guess.
+
+An empty search has no words for it: the results heading ("Paieškos rezultatai") over an empty
+results box (`site_says_none`, from the district's cottages search saved on 2026-12-05).
 
 Index page: 25 cards a page (`div.nt-items > div.nt-item`), the ad link in `div.list-photo a`
 (`/nt/id/<id>`), pages `&page=N`. The pager (`div.pagination-wp ul.pagination`, the current page
@@ -14,7 +20,8 @@ Index page: 25 cards a page (`div.nt-items > div.nt-item`), the ad link in `div.
 is the whole list; a full page with no pager says nothing (a pager redesign) and the walk
 goes on.
 
-Ad page: the same card template. `h2 > span` is the object kind ("Sodyba", "Sklypas", "Namas");
+Ad page: the same card template. `h2 > span` is the object kind ("Sodyba", "Sklypas", "Namas",
+"Kotedžas", "Butas", "Patalpa", "Bendrabutis": one ad of each was read);
 `div.list-info > p` rows are the description (the one row with no `<strong>`, `<br>` line
 breaks) and facts, `<strong>Label</strong>: value` ("Vietovė", "Kaina", "Namo tipas", "Bendras
 plotas" in square metres, "Sklypo plotas" in whole ares, "Metai", "Kambarių skaičius", "Aukštų
@@ -63,8 +70,14 @@ DECIMAL_MARK = ","
 # Cards on a full index page (25 on page 1 of the 14-page unfiltered list, 2026-12-04).
 PAGE_SIZE = 25
 PAGE_PARAM = re.compile(r"[?&]page=(\d+)")
-# "Sklypas" on a plot page (the `h2 > span`); the other kinds are "Namas", "Sodyba", ...
-PLOT_KIND = "sklyp"
+# The ad page's heading (`h2 > span`) as the site writes each kind, lower case. One ad of every
+# kind the agency had was read on 2026-12-04 and 05. It had no "Sodai" and no "Namų dalys" ad
+# (both are in its search form), so "sodas" and "namo dalis" are the expected headings, not seen.
+HOUSE_KINDS = frozenset({"namas", "sodyba", "kotedžas", "sodas", "namo dalis"})
+PLOT_KINDS = frozenset({"sklypas"})
+OTHER_KINDS = frozenset({"butas", "patalpa", "bendrabutis"})
+# The heading of the search's result list, also when it found nothing.
+RESULTS_HEADING = "Paieškos rezultatai"
 # The agency's standing text at the end of every description, the same on every ad: not about
 # the property. Matched per line.
 BOILERPLATE = re.compile(
@@ -98,6 +111,14 @@ class VakarurentaSpider(ListingSpider):
             ).get("")
             if AD_ID.search(href or ""):
                 yield IndexLink(response.urljoin(href.strip()))
+
+    def site_says_none(self, response: Response) -> bool:
+        """The search's results heading over an empty results box: what the site serves when a
+        search finds nothing (it has no words for it). A box that holds anything, also
+        something that is not a card, says nothing."""
+        heading = " ".join(response.css("div.main-block > h2 > span::text").getall()).strip()
+        box = response.css("div.main-block div.nt-items")
+        return heading == RESULTS_HEADING and len(box) == 1 and not box.xpath("./*")
 
     def is_last_page(self, response: Response) -> bool:
         """With a pager: the page asked for is the one marked `li.active` and no link names a
@@ -133,18 +154,23 @@ class VakarurentaSpider(ListingSpider):
             self.logger.warning("No listing on %s", response.url)
             return
 
+        # Both scans walk every ad of the district; the page's own heading says whose it is.
         kind = " ".join(response.css("div.main-block > h2 > span::text").getall()).strip()
-        is_plot_page = kind.lower().startswith(PLOT_KIND)
-        plot_scan = self.target == plots.PROPERTY_TYPE
-        # The page decides, not the search that led here. A page that names no kind (a
-        # template change) is taken as the scan's own.
-        if kind and is_plot_page != plot_scan:
-            self.logger.info(
-                "Skipping %s: a %r page on the %s scan", response.url, kind, self.target
-            )
-            self.crawler.stats.inc_value("nt/details_skipped")
+        is_plot_page = self.target == plots.PROPERTY_TYPE
+        if kind.lower() not in (PLOT_KINDS if is_plot_page else HOUSE_KINDS):
+            if kind.lower() in HOUSE_KINDS | PLOT_KINDS | OTHER_KINDS:
+                self.logger.info(
+                    "Skipping %s: a %r page on the %s scan", response.url, kind, self.target
+                )
+                self.crawler.stats.inc_value("nt/details_skipped")
+            else:
+                # Never a guess. An error makes the run partial, so a person adds the kind.
+                self.logger.error(
+                    "Unknown object kind %r on %s: add it to the kinds in vakarurenta.py",
+                    kind,
+                    response.url,
+                )
             return
-        is_plot_page = plot_scan
 
         street = " ".join(info.xpath("./h3//text()").getall()).strip()
         place = facts.get("Vietovė", "")
@@ -152,7 +178,7 @@ class VakarurentaSpider(ListingSpider):
             url=response.url,
             source=self.name,
             source_id=source_id,
-            title=", ".join(part for part in (kind or self._default_kind(), street, place) if part),
+            title=", ".join(part for part in (kind, street, place) if part),
             description=clean_lines(self._description_lines(info)),
             price=price_reading(facts.get("Kaina"), decimal_mark=DECIMAL_MARK),
             property_type=self.target,
@@ -178,9 +204,6 @@ class VakarurentaSpider(ListingSpider):
         if floors:
             item["total_floors"] = floors
         yield item
-
-    def _default_kind(self) -> str:
-        return "Sklypas" if self.target == plots.PROPERTY_TYPE else "Namas"
 
     @staticmethod
     def _facts(info: Selector) -> dict[str, str]:

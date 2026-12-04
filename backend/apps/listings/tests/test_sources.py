@@ -56,10 +56,8 @@ PLOT_START_URLS = {
     "meguvosbustas": "https://meguvosbustas.lt/paieska",
     "pamario-nt": "https://www.pamario-nt.lt/lt/kretinga/sklypai-",
     "alginosnt": "https://alginosnt.lt/search?itemType=sklypas&region=25",
-    "vakarurenta": "https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20&objektas_tipas=sklypai",
+    "vakarurenta": "https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20",
 }
-# Built from saved pages and left off the schedule until its proving crawl (2026-12-04).
-OFF_UNTIL_PROVED = {"vakarurenta"}
 PLOT_SOURCES = set(PLOT_START_URLS)
 
 # Issue #6 starting table: fetch mode per site; pamario-nt and ntseptynetas honour a
@@ -225,18 +223,16 @@ class TestLocalAgencySources:
         for url in urls:
             assert "region=25" in url and "search=" not in url
 
-    def test_vakarurenta_walks_one_search_per_house_kind_in_the_district(self):
-        # The cards do not say what an object is, so each kind is its own walk; savivaldybe_id=20
-        # is Kretingos r. sav. and the site ignores the filter without paieska=1.
+    def test_vakarurenta_walks_one_district_search_for_both_scans(self):
+        # savivaldybe_id=20 is Kretingos r. sav.; the site ignores the filter without paieska=1.
+        # No objektas_tipas: a walk per kind ends "empty" for every kind the district has no ad
+        # of, and a target with such a walk never has its removed ads told. The ad page's own
+        # heading says what the object is.
         source = get_source("vakarurenta")
-        houses = source.target("house").start_urls
-        kinds = [u.rsplit("objektas_tipas=", 1)[1] for u in houses]
-        assert kinds == ["namai", "kotedzai", "sodybos", "sodai", "namu_dalys"]
-        assert source.target("plot").start_urls == (PLOT_START_URLS["vakarurenta"],)
-        for url in source.start_urls:
-            assert url.startswith("https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20&")
-        assert source.built and not source.enabled
-        assert source.state == State.PAUSED
+        district = "https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20"
+        assert source.target("house").start_urls == (district,)
+        assert source.target("plot").start_urls == (district,)
+        assert source.built and source.enabled
 
     def test_kretingosskelbimai_starts_at_house_sub_categories(self):
         urls = get_source("kretingosskelbimai").start_urls
@@ -343,7 +339,7 @@ class TestPlotTargets:
             source = get_source(spider)
             assert source.fetch_mode == FetchMode.PLAIN
             assert not source.mixed_feed
-            assert source.built and (source.enabled or spider in OFF_UNTIL_PROVED)
+            assert source.built and source.enabled
 
     def test_mixed_feed_and_blocked_sources_have_no_plot_target(self):
         for spider in ("alio", "skelbiu", "kretingosskelbimai", "aruodas"):

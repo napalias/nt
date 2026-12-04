@@ -192,26 +192,42 @@ feature field (alginosnt, meguvosbustas, domoplius). Sold and reserved badges (p
 "Parduotas", capital, realu, skelbiu, domoplius) are handled for houses and plots alike, in
 `realestate_spiders/availability.py` and `AvailabilityPipeline` (2026-11-21).
 
-## vakarurenta (2026-12-04, spider built from saved pages)
+## vakarurenta (2026-12-04, proved by a real crawl on 2026-12-05)
 
 Scope: houses and plots of the agency in Kretinga district. Plain HTTP, no wall (`pnpm inspect
 vakarurenta`, then four more single requests: three ad pages and one list). The site is a Laravel app.
+On 2026-12-05 eleven more single requests, 4 s apart: the district's empty cottages search, one
+unfiltered list of each kind not seen yet and its first ad, to read the site's own headings. The
+proving crawl (`bash scripts/wt.sh scrapers scrapy crawl vakarurenta -a max_pages=1`, then
+`-a target=plot`; 3 requests each, a throwaway database) ended ok with a complete walk and stored
+both district ads with street-level pins.
 
 - **List and filter.** `https://vakarurenta.lt/nt` is a GET form. It filters only when `paieska=1` is
   sent; without it every ad of the agency comes back (about 25 Klaipeda ads a page). `savivaldybe_id=20`
   is Kretingos r. sav.; `objektas_tipas` is `butai`, `namai`, `kotedzai`, `sodybos`, `sodai`, `sklypai`,
-  `namu_dalys`, `patalpos` or `bendrabuciai`. Kretingos r. sav. returned 2 ads in all (a sodyba,
-  `objektas_tipas=sodybos`, and a plot, `sklypai`); the other house kinds were not requested.
+  `namu_dalys`, `patalpos` or `bendrabuciai`. Kretingos r. sav. returned 2 ads in all (a sodyba and a
+  plot).
+- **One walk for both scans.** Both the house and the plot scan start at
+  `?paieska=1&savivaldybe_id=20` and open every ad; the ad page's heading decides. A walk per kind
+  (`objektas_tipas`) was built first and dropped: a kind with no ad in the district is an empty first
+  page, an empty first page is never a complete walk, and a scan that is never complete never has its
+  removed ads told.
+- **Kinds** (the ad page's `h2 > span`, one ad of each read): `Namas`, `Sodyba`, `Kotedžas` (house
+  scan), `Sklypas` (plot scan), `Butas`, `Patalpa`, `Bendrabutis` (skipped). The agency had no
+  `sodai` and no `namu_dalys` ad anywhere, so `Sodas` and `Namo dalis` are expected headings, not
+  seen. Any other heading is logged as an error (the run turns partial) and skipped.
+- **Empty search.** No words for it: the heading `Paieškos rezultatai` over an empty
+  `div.nt-items` (the district's cottages, 2026-12-05). The spider reads exactly that as "the site
+  lists none" (`site_says_none`).
 - **Cards.** `div.nt-items > div.nt-item`; the ad link is `div.list-photo a[href="/nt/id/<id>"]`
-  (also `p.more a`). A card says nothing about the kind of object, so the spider walks one search per
-  kind: houses `namai`, `kotedzai`, `sodybos`, `sodai`, `namu_dalys`; plots `sklypai`.
+  (also `p.more a`). A card says nothing about the kind of object.
 - **Pagination.** `?page=N` (the unfiltered list has 14 pages of 25). The pager is
   `div.pagination-wp ul.pagination` with the current page in `li.active`; it is **not drawn at all**
   when there is one page (the lists of 1, 2 and 14 cards have none), which the spider reads as "the
   whole list" only for a first page shorter than 25 cards. Page 2 of a filtered list was never
   requested, so what the site answers past the last page is unknown.
 - **Ad page** `/nt/id/<id>`: the same card template with one card. `div.main-block > h2 > span` is the
-  kind ("Sodyba", "Sklypas", "Namas"); `div.list-info > h3` the street; `div.list-info > p` rows are
+  kind; `div.list-info > h3` the street; `div.list-info > p` rows are
   the description (the row with no `<strong>`; `<br>` line breaks) and `<strong>Label</strong>: value`
   facts: `Skelbimo ID`, `Vietovė`, `Kaina` ("€ 120000"), `Kambarių skaičius`, `Aukštų skaičius`,
   `Namo tipas`, `Bendras plotas` (m², no unit), `Sklypo plotas` ("247 a"), `Metai`, `Paskirtis` (plots),
