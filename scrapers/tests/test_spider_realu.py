@@ -70,13 +70,39 @@ def armed_spider(**kwargs) -> RealuSpider:
     return spider
 
 
-def detail_item(name="realu_detail_house.html", url=DETAIL_URL, mutate=None):
+def detail_item(name="realu_detail_house.html", url=DETAIL_URL, mutate=None, spider=None):
     markup = read_fixture(name)
     if mutate:
         markup = mutate(markup)
-    items = list(make_spider().parse_detail(html_response(url, markup)))
+    items = list((spider or make_spider()).parse_detail(html_response(url, markup)))
     assert len(items) == 1, items
     return items[0]
+
+
+# What two live house pages said on 4 Dec 2026 (realu150408, realu155148). Both were dropped at
+# every scan as "Cannot geocode": the seller's own title is not the portal's "place, size" form.
+SELLER_TITLE = "PARDUODAMAS SODO NAMAS SU ŪKINIU PASTATU KUMPONUOSE, ELNIŲ TAK. 5"
+SELLER_HEADING = (
+    "<span>Elnių tak., Kumponų vs.</span>"
+    '<span class="fake-link button-open-map">Žiūrėti žemėlapyje</span>'
+)
+MAP_BOX = (
+    '<div id="estate-location-meta-map" data-latitude="55.832065545958000" '
+    'data-longitude="21.392011642456000"></div>'
+)
+
+
+def with_sellers_title(markup: str) -> str:
+    """The saved house page with a title the seller wrote and that ad's heading."""
+    assert "<span>Jokūbavo k.</span>" in markup
+    return markup.replace(
+        "Parduodamas namas Jokūbavo k., Kretingos r. sav., 66 m2 ploto, 2 aukštai", SELLER_TITLE
+    ).replace("<span>Jokūbavo k.</span>", SELLER_HEADING)
+
+
+def with_map_box(markup: str) -> str:
+    assert "</body>" in markup
+    return markup.replace("</body>", MAP_BOX + "</body>")
 
 
 def body_of(request: Request) -> dict[str, str]:
@@ -311,6 +337,56 @@ class DetailTest(unittest.TestCase):
 
         item = detail_item(mutate=retitle)
         self.assertEqual(item["address"], "Jokūbavo k., Kretingos r. sav.")
+
+    def test_address_when_the_title_writes_the_size_as_kv_m(self) -> None:
+        def retitle(markup):
+            return markup.replace(
+                "Jokūbavo k., Kretingos r. sav., 66 m2 ploto, 2 aukštai",
+                "Malūno g., Laukžemės k., 106.11 kv.m ploto",
+            )
+
+        self.assertEqual(detail_item(mutate=retitle)["address"], "Malūno g., Laukžemės k.")
+        # After the search page was read, the searched district goes along: the geocoder then
+        # asks for Laukžemė in Kretinga district, not for any Laukžemė.
+        item = detail_item(mutate=retitle, spider=armed_spider())
+        self.assertEqual(item["address"], "Malūno g., Laukžemės k., Kretingos r. sav.")
+
+    def test_a_sellers_own_title_is_not_the_address(self) -> None:
+        item = detail_item(mutate=with_sellers_title, spider=armed_spider())
+        self.assertEqual(item["title"], SELLER_TITLE)
+        self.assertEqual(item["address"], "Elnių tak., Kumponų vs., Kretingos r. sav.")
+
+    def test_the_heading_place_without_a_search_page_stands_alone(self) -> None:
+        item = detail_item(mutate=with_sellers_title)
+        self.assertEqual(item["address"], "Elnių tak., Kumponų vs.")
+
+    def test_a_house_takes_the_pin_of_its_map_box(self) -> None:
+        item = detail_item(
+            mutate=lambda m: with_map_box(with_sellers_title(m)), spider=armed_spider()
+        )
+        self.assertAlmostEqual(item["latitude"], 55.832065545958)
+        self.assertAlmostEqual(item["longitude"], 21.392011642456)
+        self.assertEqual(item["location_precision"], "street")  # "Elnių tak."
+
+    def test_the_pin_of_a_house_with_no_street_is_the_villages(self) -> None:
+        item = detail_item(mutate=with_map_box, spider=armed_spider())
+        self.assertAlmostEqual(item["latitude"], 55.832065545958)
+        self.assertEqual(item["location_precision"], "city")  # "Jokūbavo k." names no street
+
+    def test_a_house_page_without_a_map_box_leaves_the_pin_to_the_geocoder(self) -> None:
+        item = detail_item()
+        self.assertIsNone(item.get("latitude"))
+        self.assertIsNone(item.get("location_precision"))
+
+    def test_a_map_box_outside_lithuania_is_not_a_pin(self) -> None:
+        def nowhere(markup):
+            return (
+                with_map_box(markup)
+                .replace("55.832065545958000", "0")
+                .replace("21.392011642456000", "0")
+            )
+
+        self.assertIsNone(detail_item(mutate=nowhere).get("latitude"))
 
     def test_description_joins_the_wrapped_lines(self) -> None:
         item = detail_item()

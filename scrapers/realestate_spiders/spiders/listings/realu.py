@@ -98,9 +98,11 @@ BUILDING_TYPE_MAP = {
 # this is the guard for a registry URL that drifts).
 NOT_HOUSE = ("butas", "sklyp", "patalp", "garaž", "vieta")
 # "Parduodamas namas Jokūbavo k., Kretingos r. sav., 66 m2 ploto, 2 aukštai": address is the
-# part after the kind and before the size. Sizes use `m2`, `m²` or `m` and a decimal comma or point.
+# part after the kind and before the size. Sizes use `m2`, `m²`, `m` or `kv.m` and a decimal
+# comma or point.
 TITLE_ADDRESS = re.compile(
-    r"^Parduodam\w*\s+\w+\s+(?P<address>.+?)\s*,\s*\d[\d.,\s]*\s*m\S{0,2}\s+ploto\b", re.IGNORECASE
+    r"^Parduodam\w*\s+\w+\s+(?P<address>.+?)\s*,\s*\d[\d.,\s]*\s*(?:kv\.?\s*)?m\S{0,2}\s+ploto\b",
+    re.IGNORECASE,
 )
 TITLE_PREFIX = re.compile(r"^Parduodam\w*\s+\w+\s+", re.IGNORECASE)
 # The search form's estate type for each registry target.
@@ -298,6 +300,7 @@ class RealuSpider(ListingSpider):
         for label, value in info.items():
             if "energ" in label.lower() and ENERGY_CLASS.match(value):
                 item["energy_class"] = value
+        self._take_pin(item, response)
         yield item
 
     # --- one plot page (target "plot") ----------------------------------------------------
@@ -340,16 +343,22 @@ class RealuSpider(ListingSpider):
             scraped_at=datetime.now(UTC).isoformat(),
             _status_marks=self._status_marks(response, info),
         )
+        self._take_pin(item, response)
+        yield item
+
+    @staticmethod
+    def _take_pin(item: ListingItem, response: Response) -> None:
+        """The pin of the page's map box, on house and plot pages alike. An ad with no street
+        has it on the village, not on the building or the plot."""
         map_box = response.css("#estate-location-meta-map")
         point = lt_point(map_box.attrib.get("data-latitude"), map_box.attrib.get("data-longitude"))
-        if point:
-            item["latitude"], item["longitude"] = point
-            # The pin of an ad with no street sits on the village, not on the plot.
-            has_street = any(
-                part.strip().lower().endswith(STREET_SUFFIXES) for part in address.split(",")
-            )
-            item["location_precision"] = "street" if has_street else "city"
-        yield item
+        if not point:
+            return
+        item["latitude"], item["longitude"] = point
+        has_street = any(
+            part.strip().lower().endswith(STREET_SUFFIXES) for part in item["address"].split(",")
+        )
+        item["location_precision"] = "street" if has_street else "city"
 
     def _plot_address(self, match: re.Match | None, response: Response) -> str:
         """The place from the title ("Jokūbavo k., Kretingos r. sav."), else the heading's
@@ -357,11 +366,16 @@ class RealuSpider(ListingSpider):
         not guess which Vydmantai."""
         if match:
             return match["address"]
-        heading = response.css("h1.title .address > span:first-child ::text").getall()
-        place = clean(" ".join(heading))
+        place = self._heading_place(response)
         if self._area_name and "sav." not in place:
             place = ", ".join(part for part in (place, self._area_name) if part)
         return place
+
+    @staticmethod
+    def _heading_place(response: Response) -> str:
+        """The place in the page heading ("Elnių tak., Kumponų vs."), without the "show on the
+        map" link that stands beside it."""
+        return clean(" ".join(response.css("h1.title .address > span:first-child ::text").getall()))
 
     @staticmethod
     def _status_marks(response: Response, info: dict[str, str]) -> list[str]:
@@ -379,14 +393,18 @@ class RealuSpider(ListingSpider):
         parts = [clean(p) for p in response.css("#accordion-3 .height-limit p ::text").getall()]
         return clean(" ".join(clean_lines(parts).split("\n")))
 
-    @staticmethod
-    def _address(title: str, response: Response) -> str:
+    def _address(self, title: str, response: Response) -> str:
+        """The place from a title the portal wrote ("Jokūbavo k., Kretingos r. sav."), else the
+        heading's place: a title the seller wrote ("PARDUODAMAS SODO NAMAS ... KUMPONUOSE, ELNIŲ
+        TAK. 5") is not an address, and asked of the geocoder it dropped the ad at every scan.
+        The searched district is added to a place that names none, as for plots."""
         match = TITLE_ADDRESS.match(title)
-        if match:
-            return match["address"]
-        if TITLE_PREFIX.match(title):
-            return TITLE_PREFIX.sub("", title)
-        return clean(" ".join(response.css("h1.title .address ::text").getall()))
+        place = match["address"] if match else self._heading_place(response)
+        if not place and TITLE_PREFIX.match(title):
+            place = TITLE_PREFIX.sub("", title)
+        if place and self._area_name and "sav." not in place:
+            place = f"{place}, {self._area_name}"
+        return place
 
     @staticmethod
     def _photos(response: Response, estate_id: str) -> list[str]:
