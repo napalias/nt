@@ -212,6 +212,25 @@ class IndexTest(unittest.TestCase):
                     ADS + "parduodamas-4930-a-sklypas-kretingoje/", {r.url for r in details}
                 )
 
+    def test_cards_that_write_the_district_as_rajonas_are_followed(self) -> None:
+        for address in (
+            "Kurmaičiai, Kretingos rajone",
+            "Kretingos rajonas, Lietuva",
+            "Kurmaičiai, Kretingos raj, Lietuva",
+        ):
+            with self.subTest(address=address):
+                markup = with_card_data(
+                    read_fixture("arasnt_index_all.html"), "16372", address=address
+                )
+                sp = spider("plot")
+                # The saved list's Palanga card is warned about; this card must not be.
+                with self.assertLogs("arasnt", "WARNING") as logs:
+                    details, _ = split_requests(sp, parse_index(sp, markup))
+                self.assertFalse(any("parduodamas-4930" in m for m in logs.output))
+                self.assertIn(
+                    ADS + "parduodamas-4930-a-sklypas-kretingoje/", {r.url for r in details}
+                )
+
     def test_a_street_named_after_the_town_is_not_the_town(self) -> None:
         markup = with_card_data(
             read_fixture("arasnt_index_all.html"),
@@ -573,6 +592,37 @@ class PlotTest(unittest.TestCase):
                 )
                 self.assertEqual(item["address"], "Pamario g., Kretinga, Kretingos r. sav.")
                 self.assertEqual(item["city"], "Kretinga")
+
+    def test_short_addresses_with_no_settlement_part_keep_the_street_as_the_street(self) -> None:
+        # (address on the page, stored address, city passed on)
+        cases = (
+            (
+                "Vilniaus g. 5, Kretingos m.",
+                "Vilniaus g. 5, Kretinga, Kretingos r. sav.",
+                "Kretinga",
+            ),
+            ("Vilniaus g. 5, Kretingos r.", "Vilniaus g. 5, Kretingos r. sav.", ""),
+            # A place written with its kind is the genitive: no town is passed, the pipeline
+            # reads the settlement's own name from the address.
+            ("Kurmaičių k., Kretingos r.", "Kurmaičių k., Kretingos r. sav.", ""),
+            ("Darbėnų mstl., Kretingos raj.", "Darbėnų mstl., Kretingos r. sav.", ""),
+            (
+                "Žemaičių g. 3, Kurmaičių k., Kretingos rajonas",
+                "Žemaičių g. 3, Kurmaičių k., Kretingos r. sav.",
+                "",
+            ),
+            ("Kurmaičiai, Kretingos rajone", "Kurmaičiai, Kretingos r. sav.", "Kurmaičiai"),
+        )
+        for address, stored, city in cases:
+            with self.subTest(address=address):
+                item = one(
+                    "arasnt_detail_plot.html",
+                    "x",
+                    "plot",
+                    lambda m, a=address: m.replace(KRETINGA_ADDRESS, a),
+                )
+                self.assertEqual(item["address"], stored)
+                self.assertEqual(item["city"], city)
 
     def test_the_plot_size_is_read_from_the_themes_facts_block(self) -> None:
         # "Plotas 217 arų" in `.lfact-title` / `.lfact-num` on the saved page.

@@ -73,6 +73,7 @@ from realestate_spiders.spiders.listings.fields import (
     number,
     plot_ares,
     price_reading,
+    town_name,
     whole_number,
     year,
 )
@@ -93,10 +94,14 @@ SALE_STATUSES = frozenset({"pardavimas"})
 SOLD_STATUSES = frozenset({"parduota"})
 RENTAL_STATUSES = frozenset({"nuoma", "trumpalaikė nuoma"})
 # How an address names the district: "Kretingos rajono savivaldybė" (every address of the four
-# ads), the short forms "Kretingos r." (also "r. sav."), "Kretingos raj." and "Kretingos m.", or
-# the town itself with its postcode ("Kretinga 97179"). A street named after the town ("Kretingos
-# g. 52, Palanga 00151") matches none of them: "g." is not a municipality's word.
-MUNICIPALITY = re.compile(r"kretingos\s+(?:rajono\s+savivaldyb|r\.|raj\.|m\.)", re.IGNORECASE)
+# ads), any other case of "rajonas" ("Kretingos rajone"), the short forms "Kretingos r." (also
+# "r. sav."), "Kretingos raj." (with or without its dot) and "Kretingos m.", or the town itself
+# with its postcode ("Kretinga 97179"). A street named after the town ("Kretingos g. 52, Palanga
+# 00151") matches none of them: "g." is not a municipality's word.
+MUNICIPALITY = re.compile(r"kretingos\s+(?:rajon\w*|raj\b\.?|r\.|m\.)", re.IGNORECASE)
+# "Kretingos m.": the town itself, written where the municipality stands.
+TOWN_PART = re.compile(r"kretingos\s+m\.", re.IGNORECASE)
+TOWN = "Kretinga"
 TOWN_WITH_POSTCODE = re.compile(r"\bkretinga\s+\d{5}\b", re.IGNORECASE)
 NAMES_DISTRICT = re.compile(f"{MUNICIPALITY.pattern}|{TOWN_WITH_POSTCODE.pattern}", re.IGNORECASE)
 # An address that names some municipality, any: "Klaipėdos miesto savivaldybė 92282", "Kretingos
@@ -256,7 +261,7 @@ class ArasntSpider(ListingSpider):
             property_type=self.target,
             listing_type="sale",
             address=", ".join(part for part in (street, place, SCAN_AREA.municipality) if part),
-            city=place,
+            city=town_name(place),
             municipality=SCAN_AREA.municipality,
             photo_urls=self._photos(response),
             raw_data={"facts": facts, "kind": kind},
@@ -322,16 +327,21 @@ class ArasntSpider(ListingSpider):
         """`Pamario g., Kretinga 97179, Kretingos rajono savivaldybė, Lietuva` -> the street
         ("Pamario g.") and the settlement without its postcode ("Kretinga"). The settlement is
         the part just before the municipality; an address with none ("Pamario g., Kretinga
-        97179, Lietuva") ends it at the town with its postcode."""
+        97179, Lietuva") ends it at the town with its postcode. A short address may have no
+        settlement part: a street right before the municipality stays the street ("Vilniaus g.
+        5, Kretingos r."), and "Kretingos m." there names the town."""
         parts = [p.strip() for p in address.split(",") if p.strip()]
         at = next((i for i, p in enumerate(parts) if MUNICIPALITY.search(p)), None)
+        town = TOWN if at is not None and TOWN_PART.search(parts[at]) else ""
         if at is None:
             at = next((i + 1 for i, p in enumerate(parts) if TOWN_WITH_POSTCODE.search(p)), None)
         if at is None:
             at = len(parts)
         before = parts[:at]
         if not before:
-            return "", ""
+            return "", town
+        if any(word in STREET_SUFFIXES for word in before[-1].lower().split()):
+            return ", ".join(before), town
         return ", ".join(before[:-1]), POSTCODE.sub("", before[-1])
 
     @staticmethod
