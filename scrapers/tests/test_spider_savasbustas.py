@@ -125,12 +125,12 @@ class StartTest(unittest.TestCase):
         self.assertEqual(sp.page_url(HOUSES, 1), HOUSES)
         self.assertEqual(sp.page_url(HOUSES, 2), HOUSES + "?page=2")
 
-    def test_the_registry_entry_is_plain_polite_and_not_yet_on_the_schedule(self) -> None:
+    def test_the_registry_entry_is_plain_polite_and_on_the_schedule(self) -> None:
         source = get_source("savasbustas")
         self.assertEqual(source.label, "Savas būstas")
         self.assertEqual(source.fetch_mode.value, "plain")
         self.assertGreaterEqual(source.delay_s, 3)
-        self.assertFalse(source.enabled)  # the lead switches it on after reading the proof
+        self.assertTrue(source.enabled)  # on since its proving crawl of 2026-12-05 was read
         self.assertEqual((source.schedule.hour, source.schedule.minute), (5, 25))
         # headroom over the one page every district list has (12 ads fit a page)
         self.assertGreaterEqual(int(source.spider_args["max_pages"]), 3)

@@ -104,7 +104,8 @@ sites:
     url: "https://vakarurenta.lt/"
     spider: vakarurenta
 
-  # --- Found 2026-12-05 (round 5): waiting for a crawler (/project:add-sites) ---
+  # --- Found 2026-12-05 (round 5): crawlers built and proved by real crawls the same day ---
+  # (eaukcionai is built and off; the on/off switch of every source is in sources.py)
   - name: "kampas.lt"
     url: "https://www.kampas.lt/namai-kretingoje"
     spider: kampas

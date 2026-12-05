@@ -696,7 +696,8 @@ class TestCatchUp:
         assert not spiders & {"aruodas", "rasknt", "ntseptynetas"}
 
     def test_one_source_s_error_does_not_stop_the_others(self, queued) -> None:
-        queued.side_effect = [RuntimeError("broker"), *[None] * 20]
+        # One answer per queue call: a source may have two targets (house, plot).
+        queued.side_effect = [RuntimeError("broker"), *[None] * (2 * len(scheduled_sources()))]
         result = catch_up_missed_scans()
         first = scheduled_sources()[0].spider
         assert result["skipped"][first] == "RuntimeError: broker"

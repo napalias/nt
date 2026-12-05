@@ -609,7 +609,6 @@ SOURCES: tuple[Source, ...] = (
         fetch_mode=FetchMode.PLAIN,
         delay_s=3,
         schedule=Schedule(hour=5, minute=45),
-        enabled=False,  # the lead switches it on after reading the proving crawl
         # The agency's list pages carry every ad of its type in one Next.js payload (the filter
         # runs in the browser, there is no district parameter): each scan reads its tab and
         # follows only the ads whose city is Kretingos raj. sav. or Kretingos m. sav.
@@ -623,7 +622,10 @@ SOURCES: tuple[Source, ...] = (
             "(283 flats, 63 houses, 11 plots), one house in Kretingos raj. sav. (Darbenai, "
             "reserved), no plot, one flat in Kretingos m. sav. Each list page holds the whole "
             "agency in its payload and prints its tab's count, which ends the walk; one page is "
-            "all there is, max_pages 2 only lets a count that disagrees show as a failed walk."
+            "all there is, max_pages 2 only lets a count that disagrees show as a failed walk. "
+            "Both scans were read by a real crawl on 2026-12-05 and ended ok: the house scan "
+            "stored the one district house of 63 cards, the plot scan read its 11 cards and "
+            "found none of the district."
         ),
     ),
     Source(
@@ -648,7 +650,6 @@ SOURCES: tuple[Source, ...] = (
             ),
         ),
         spider_args={**_REGION, "max_pages": "5"},
-        enabled=False,
         note=(
             "Plain HTML, checked 2026-12-05: Kretingos m. had 1 ad (a plot, marked sold) and "
             "Kretingos r. had 1 (a plot in Lazdininkai, no sold mark); no house in either. 10 "
@@ -658,7 +659,9 @@ SOURCES: tuple[Source, ...] = (
             "cards on /objektai/ have an empty address, so an ad of Kretinga district that the "
             "agency left out of these two places would not be seen. When one of the two places "
             "holds no ad its walk is empty (the site's word for an empty place was never seen, "
-            "so none is taught) and that day's scan counts no removed ad."
+            "so none is taught) and that day's scan counts no removed ad. Both scans were read "
+            "by a real crawl on 2026-12-05 and ended ok: 1 plot stored, 1 turned away as sold, "
+            "no house."
         ),
     ),
     Source(
@@ -668,7 +671,6 @@ SOURCES: tuple[Source, ...] = (
         fetch_mode=FetchMode.PLAIN,
         delay_s=3,
         schedule=Schedule(hour=6, minute=5),
-        enabled=False,  # the lead switches it on after reading the proving crawl
         # The site's own "Savivaldybė" filter (state=kretingos-raj), no object-type filter, so
         # both scans walk the one list and the ad page's own type terms say what each ad is.
         # Pages are /skelbimai/page/N/?state=...; max_pages leaves room for the 21-card pages
@@ -686,7 +688,8 @@ SOURCES: tuple[Source, ...] = (
             "page's type terms (the `property-type-*` classes) are the kind; terms of two "
             "kinds on one ad, or one never seen, are logged as errors. 13 of the 49 cards on "
             "three saved list pages carry no state at all, so the district filter cannot find "
-            "an ad of Kretinga district filed without one (not measured further)."
+            "an ad of Kretinga district filed without one (not measured further). Both scans "
+            "were read by a real crawl on 2026-12-05 and ended ok: the homestead stored, no plot."
         ),
     ),
     Source(
@@ -696,7 +699,6 @@ SOURCES: tuple[Source, ...] = (
         fetch_mode=FetchMode.PLAIN,
         delay_s=3,
         schedule=Schedule(hour=5, minute=50),
-        enabled=False,  # the lead switches it on after reading the proving crawls
         # The agency's one list of every ad (17 on 2026-12-05, any kind and place). Both scans
         # walk it; a card's own map data names the district and the ad page's category says
         # what the object is. Not the district filter (/listing_location/kretingos-r/): its
@@ -772,7 +774,6 @@ SOURCES: tuple[Source, ...] = (
             ),
         ),
         spider_args={**_REGION, "max_pages": "8"},
-        enabled=False,
         note=(
             "Plain HTML (Laravel), checked 2026-12-05: 43 real-estate ads in the town's list "
             "(4 pages of 12) and 3 in the district's, of every kind (flats, rentals, wanted "
@@ -784,7 +785,9 @@ SOURCES: tuple[Source, ...] = (
             "descriptions and are cut. Rental, wanted and swap ads filed under a sale category "
             "are turned away by their title and the opening of their text. When the district's "
             "list (3 ads) empties, its walk is empty and that day's scan counts no removed ad. "
-            "Off until the lead has read the proving crawl."
+            "Both scans were read by a real crawl on 2026-12-05 and ended ok: 13 houses and 10 "
+            "plots stored of 46 ads. The site never expires an ad, so its years-old ads arrive "
+            "once as new."
         ),
     ),
     Source(
@@ -794,7 +797,6 @@ SOURCES: tuple[Source, ...] = (
         fetch_mode=FetchMode.PLAIN,
         delay_s=3,
         schedule=Schedule(hour=5, minute=10),
-        enabled=False,  # the lead switches it on after reading the proving crawl
         # The site filters by a POST form whose answer it keeps in the session, so a start URL
         # here names the form's fields (select_tipe: 11 "Namai", 12 "Žemės sklypai";
         # select_savival=127: "Kretingos r. sav.") and the spider sends them as the form, then
@@ -813,7 +815,8 @@ SOURCES: tuple[Source, ...] = (
             "form and the results page echoes the filter it was drawn for (session_area, "
             "nta_type_search), which the spider checks on every page. A list of fewer than a page "
             "draws no pager. Ad pages carry the district, no map pin and no sold or reserved "
-            "mark; the broker's box is not read."
+            "mark; the broker's box is not read. Both scans were read by a real crawl on "
+            "2026-12-05 and ended ok: 84 houses and 47 plots stored, every card of both lists."
         ),
     ),
     Source(
@@ -823,7 +826,6 @@ SOURCES: tuple[Source, ...] = (
         fetch_mode=FetchMode.PLAIN,
         delay_s=3,
         schedule=Schedule(hour=5, minute=20),
-        enabled=False,
         # The site's own district filter (`region=16` is Kretingos r. sav.), one list per kind.
         # A homestead is in the house list (an ad page calls it "Namas"), so the house list
         # holds every house kind.
@@ -849,7 +851,6 @@ SOURCES: tuple[Source, ...] = (
         fetch_mode=FetchMode.PLAIN,
         delay_s=3,
         schedule=Schedule(hour=5, minute=25),
-        enabled=False,  # built 2026-12-05; switched on once its proving crawls are read
         # A Šiauliai agency. Its district filter is a path (`/<category>/kretingos-rajone`).
         # Houses are spread over three categories (Namai pardavimui, Sodybos, Sodai), each
         # walked once; plots are the Sklypai list.
@@ -871,7 +872,9 @@ SOURCES: tuple[Source, ...] = (
             "Kopų g. plot twice with different prices. The spider keeps each record under its "
             "own id and the dedup of the app joins them. A reserved ad shows a Rezervuota badge. "
             "The house scan walks three lists of 1, 2 and 1 ads: when one of them empties, its "
-            "walk is empty and that day's scan counts no removed house."
+            "walk is empty and that day's scan counts no removed house. Both scans were read "
+            "by a real crawl on 2026-12-05 and ended ok: 4 house records and 2 plot records "
+            "stored (one garden house under three ids)."
         ),
     ),
     Source(

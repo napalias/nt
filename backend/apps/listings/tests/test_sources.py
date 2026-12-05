@@ -99,15 +99,7 @@ PLOT_SOURCES = set(PLOT_START_URLS)
 # audited by someone who did not build it (round 5, 5 Dec 2026). eaukcionai stays here until
 # the owner decides how auction lots are shown.
 BUILT_NOT_YET_ENABLED = {
-    "ntkomanda",
-    "ortusnt",
-    "duprocentai",
-    "arasnt",
-    "eaukcionai",
-    "rinka",
-    "naminta",
-    "remax",
-    "savasbustas",
+    "eaukcionai",  # off until the owner decides how auction lots are shown
     "facebook",  # off until the owner signs in and switches it on himself
 }
 # Plot sources read in a browser from a feed of mixed posts: not plain, not single-kind.
@@ -334,12 +326,12 @@ class TestLocalAgencySources:
     def test_duprocentai_walks_the_one_district_list_for_both_scans(self):
         # state=kretingos-raj is the site's own "Savivaldybė" filter. No type=: a walk per type
         # ends "empty" for every type the district has no ad of, and the ad page's own type
-        # terms say what each ad is. Off until the lead has read the proving crawl.
+        # terms say what each ad is. On since the proving crawl of 2026-12-05 was read.
         source = get_source("duprocentai")
         district = "https://duprocentai.lt/skelbimai/?state=kretingos-raj"
         assert source.target("house").start_urls == (district,)
         assert source.target("plot").start_urls == (district,)
-        assert source.built and not source.enabled
+        assert source.built and source.enabled
 
     def test_rinka_walks_the_town_and_district_lists_for_both_scans(self):
         # "Kretinga" and "Kretingos r." are two city entries of the site; posters pick one, and
@@ -353,8 +345,8 @@ class TestLocalAgencySources:
         )
         assert source.target("house").start_urls == lists
         assert source.target("plot").start_urls == lists
-        assert source.built and not source.enabled
-        assert source.state == State.PAUSED
+        assert source.built and source.enabled
+        assert source.state == State.SCHEDULED
         assert not source.mixed_feed
         # a schedule slot no other source holds
         assert [s.spider for s in SOURCES if s.schedule == source.schedule] == ["rinka"]
@@ -362,7 +354,7 @@ class TestLocalAgencySources:
     def test_naminta_sends_the_district_form_for_each_scan(self):
         # The site filters by a POST form kept in the session: a start URL names the form's
         # fields (select_tipe 11 "Namai", 12 "Žemės sklypai"; select_savival 127 is Kretingos r.
-        # sav.) and the spider posts them. Built, not yet switched on.
+        # sav.) and the spider posts them. On since the proving crawl of 2026-12-05 was read.
         source = get_source("naminta")
         base = "?select_tipe={}&select_savival=127"
         assert source.target("house").start_urls == (
@@ -371,7 +363,7 @@ class TestLocalAgencySources:
         assert source.target("plot").start_urls == (
             "https://www.naminta.lt/lt/zemes-sklypai" + base.format(12),
         )
-        assert source.built and not source.enabled
+        assert source.built and source.enabled
 
     def test_kretingosskelbimai_starts_at_house_sub_categories(self):
         urls = get_source("kretingosskelbimai").start_urls

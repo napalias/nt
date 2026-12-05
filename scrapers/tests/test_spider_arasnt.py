@@ -147,10 +147,10 @@ class StartTest(unittest.TestCase):
         self.assertEqual(spider().region, "kretinga")
         self.assertEqual(spider(max_pages="1").max_pages, 1)
 
-    def test_the_source_is_registered_off_until_the_lead_checks_the_proof(self) -> None:
+    def test_the_source_is_registered_and_on_since_its_proving_crawl_was_read(self) -> None:
         source = get_source("arasnt")
         self.assertTrue(source.built)
-        self.assertFalse(source.enabled)
+        self.assertTrue(source.enabled)  # on since 2026-12-05
 
     def test_no_browser_is_started(self) -> None:
         handlers = ArasntSpider.custom_settings["DOWNLOAD_HANDLERS"]
