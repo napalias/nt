@@ -81,4 +81,4 @@ was signed in and the owner's own browser session was never used.
 - **A page** (an agency's): not measured yet.
 - **By search**: no other Kretinga buy-and-sell group was found; search engines index Facebook groups poorly, so this proves nothing.
 
-What follows: the group's newest posts can be read with no account, but a reader needs a filter (for sale, not wanted or rent; a house or a plot; a place in the district) much more than a login. Reading more than 10 posts needs a signed-in session, which is the owner's own step and his account's risk (Facebook's terms forbid automated collection). No reader is built yet.
+What follows: the group's newest posts can be read with no account, but a reader needs a filter (for sale, not wanted or rent; a house or a plot; a place in the district) much more than a login. Reading more than 10 posts needs a signed-in session, which is the owner's own step and his account's risk (Facebook's terms forbid automated collection). A reader with that filter is built and registered off (`facebook`, 5 Dec 2026; `scrapers/recon/SITES.md`, "facebook").

@@ -873,3 +873,61 @@ house list (pages 1 and 2), one empty list, seven ad pages. The proving crawls t
 - **Not proven.** Page 2 or later of any district list (none has one); the last page of a list with
   a pager; the badge of a sold ad on an ad page; any category beyond the four read; a garden ad that
   is a plot only; a list entry that stays on a list after its ad was removed.
+
+## facebook (the group "Nekilnojamas turtas Kretinga", measured 2026-12-04, proved 2026-12-05)
+
+Scope: houses, homesteads, cottages, garden houses and plots for sale in Kretinga district posted in
+the public group `https://www.facebook.com/groups/2488585661395710/` (about 6.6k members). Registered
+**off** (`enabled=False`): Facebook's terms forbid automated collection, so running it is the
+owner's decision. No account was used for any of this.
+
+- **Fetch.** Plain HTTP answers 400 and `curl_cffi` 200 with no post links (`pnpm inspect`,
+  2026-12-04); only a browser gets the feed. One page load a scan, never retried
+  (`dont_retry`), with one page method (`read_feed`) doing what a reader does: decline the
+  optional cookies ("Atmesti nebūtinus slapukus"), close the login prompt with its own
+  "Uždaryti", wait until the feed stops growing (bounded), keep a copy, then scroll three steps
+  of 1800 px with a random 5 to 9 s wait each, keeping a copy after every step. It stops at the
+  first login wall (a password field inside a `div[role=dialog]`) and reads the last copy taken
+  before it. It never removes or hides an overlay, never clicks "Žr. daugiau", never opens a post.
+- **Signed out.** The wall comes at the second scroll step every time (the 4 Dec probe and all
+  four proving loads). What the copy before it holds varies from load to load: 10 posts on
+  4 Dec (a browser with the inspector's user agent), then 4, 7, 10 and 5 posts on 5 Dec (the
+  project's own headless Chromium, its own user agent). The feed is still loading when the copy
+  is taken; the bounded wait was added after the first two loads.
+- **Markup** (read on the saved real page and in the proving loads): a post is a top-level
+  `div[role=article]` inside `div[role=feed]` (comments are nested articles; loading
+  placeholders have no permalink). Permalink: the first `a[href*="/groups/<id>/posts/<post id>/"]`
+  without `comment_id`; the date Facebook shows ("2026 m. Gruodis 3 d., Ketvirtadienis, 12:17") is
+  the `div` right before it. Text: `[data-ad-rendering-role=story_message]`, one `div[dir=auto]`
+  per line; a cut text ends in "…" and a `div[role=button]` "Žr. daugiau". A sale post carries a
+  Marketplace listing `a[href*="/commerce/listing/<id>/"]`: its first `span[dir=auto]` is
+  "55 000 € · Darbėnai, KL" (price, place, county), its second the listing title; its
+  "Siųsti pranešimą" sits in a `role=button` and is not read. Photos: `img[src*="scontent"]`.
+  The poster's name (`[data-ad-rendering-role=profile_name]`, and the "Veiksmai ... su šiuo
+  <name> įrašu" label) and profile link are in the post and are never read.
+- **What the group holds.** In the 12 distinct posts seen over five loads (the probe and four crawls): wanted posts (3), a flat
+  with land, a rental, a homestead in Skuodas district, a camper, lamps, a wallet, slippers, an
+  unavailable post, and one more the spider read as outside the district (not seen in text). No
+  house or plot for sale in Kretinga district, so no item was written by any load.
+- **Filter.** `judge` in the spider: wanted, rent, flat, no house or plot word, not for sale
+  (the judge may overrule these on the house scan, like kretingosskelbimai), then the scan's
+  kind, the district and "no place" (hard). The place is an "X r." / "X rajone" in the text,
+  else the first settlement of normalize.SETTLEMENTS the text names (not after "iki", "nuo",
+  "netoli", "prie", ...; not before "g."), else the Marketplace place. The district's settlements
+  are a list in the spider written from general knowledge; eight names whose district is not
+  certain (Būbeliai, Drumulis, ...) say nothing either way.
+- **No last page.** A feed has none: every walk ends "cut" after its one page, the run is never
+  complete, and removed posts are never detected. Old posts stay active until
+  `manage.py retire_listings --source facebook --not-seen-since <date>` switches them off.
+- **Blocks.** A login or checkpoint page Facebook sends the browser to (by HTTP redirect or by
+  script) is counted by the project's block detection (`login`, `challenge`). A login prompt that
+  does not close leaves nothing to read: the walk ends "empty" with a warning naming the page.
+  No checkpoint, CAPTCHA or forced login was met in the five loads.
+- **Proving loads, 5 Dec 2026** (throwaway database `realestate_agent_a740b3709d9dfd45c`, each
+  `bash scripts/wt.sh scrapers scrapy crawl facebook -s BROWSER_SESSION_SOURCES= ...`): one
+  navigation each, HTTP 200, the cookie and prompt buttons found and clicked, the wall met at
+  step 2, every walk "cut", ScrapeRun status `empty`, no block counted.
+- **Signed in: unproven.** Nobody signed in. With the owner's own profile
+  (`docs/BROWSER_SESSIONS.md`, "Facebook: signing in yourself") the same three steps would read
+  further down the feed and meet no wall; whether the signed-in feed has the same markup, how
+  many posts three steps load, and whether the "Žr. daugiau" cut is the same are not known.

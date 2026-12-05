@@ -271,6 +271,38 @@ Settings, all optional, in `.env` (`backend/config/settings/base.py` and
 | `LIVE_BROWSER_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Pages allowed to open or close it |
 | `ACTIVITY_RECENT_RUNS` / `ACTIVITY_SESSIONS` / `ACTIVITY_RUNNING_MAX_HOURS` | 30 / 10 / 6 | What `/activity` lists |
 
+## Facebook: signing in yourself
+
+The `facebook` source (the group "Nekilnojamas turtas Kretinga") is built and switched off.
+Switched on and signed out, it reads what Facebook shows anyone: the newest posts, about 5 to
+10 of them, before a login wall locks the page (`scrapers/recon/SITES.md`, "facebook"). Nothing
+in the app signs in, types a password or copies cookies from your own Chrome, and nothing will.
+
+**What signing in would change.** If you open the source's profile with
+`pnpm session facebook` and sign in there yourself, with your own account, then add `facebook`
+to `BROWSER_SESSION_SOURCES` and `pnpm restart`, every scan runs in that profile: no prompt and
+no wall, so the same three slow scroll steps read further down the feed than the newest few
+posts. It still loads the group page once a scan; it does not open posts, comments or profiles.
+
+**What it risks.**
+
+- **It is your personal account.** Facebook's terms forbid automated collection. If Facebook
+  notices a browser reading the group on a schedule, it may ask that account for a check
+  (a checkpoint), limit it or close it. That is your Facebook account, with your friends,
+  messages and everything else on it, not a throwaway.
+- **Your identity rides along.** Every scan is then seen by Facebook as you, reading the group.
+- **Unproven.** No account was used while building this. Whether the signed-in feed has the same
+  markup, how many posts three steps read, and how Facebook treats a scheduled signed-in reader
+  are not known. The first signed-in scan is the test; watch `/activity` and `/scans`.
+- **If Facebook asks for a check.** A redirect to `/checkpoint/...` or `/login/...` is counted
+  as a block (`challenge` or `login`): the scan stops, and with `CAPTCHA_HANDLER=human` it opens
+  a needs-attention item. Solve it yourself in `pnpm session facebook`, or switch the source
+  off again. Nothing tries to get around it.
+
+**Undo.** Take `facebook` out of `BROWSER_SESSION_SOURCES` and `pnpm restart`: the scans are
+signed out again. Signing out inside the profile (`pnpm session facebook`, then Facebook's own
+"Atsijungti") removes the session from the profile too.
+
 ## Solving a block by hand, step by step
 
 1. You get a message "[NT] <site>: reikia jūsų (...)" by e-mail or Telegram, or you see the
