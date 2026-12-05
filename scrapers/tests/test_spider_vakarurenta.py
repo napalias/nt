@@ -339,7 +339,10 @@ class HouseTest(unittest.TestCase):
     def test_the_address_names_the_place_and_the_district(self) -> None:
         item = sodyba()
         self.assertEqual(item["address"], "Beržų g., Kiauleikių k., Kretingos r. sav.")
-        self.assertEqual(item["city"], "Kiauleikių")  # the settlement, without "k."
+        # "Kiauleikių k." is the genitive: no town is passed, the pipeline reads the village's
+        # own name from the address.
+        self.assertEqual(item["city"], "")
+        self.assertEqual(run_pipelines(spider("house"), sodyba())["city"], "Kiauleikiai")
         self.assertEqual(item["municipality"], "Kretingos r. sav.")
 
     def test_address_without_a_street(self) -> None:

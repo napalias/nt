@@ -66,6 +66,7 @@ from realestate_spiders.spiders.listings.fields import (
     number,
     plot_ares,
     price_reading,
+    town_name,
     whole_number,
     year,
 )
@@ -98,8 +99,6 @@ KIND_TERMS = {
 NONE_NOTICE = "nerastas nei vienas skelbimas"
 PAGE_IN_PATH = re.compile(r"/page/(\d+)/?")
 AD_ID = re.compile(r"Skelbimo Nr\.\s*(\d+)")
-# "Laukžemės k.", "Rubulių km.", "Kumponų vs.": the settlement without its kind.
-SETTLEMENT_KIND = re.compile(r"\s+(?:km|k|vs)\.$")
 # The agency's name in a line: its promo ("NT agentūra "DU PROCENTAI" 2% siūlo!"), its standing
 # offer of consultations and its web address. Not about the property.
 AGENCY = re.compile(r"du\s*procentai", re.IGNORECASE)
@@ -227,7 +226,7 @@ class DuprocentaiSpider(ListingSpider):
             listing_type="sale",
             plot_area_ares=plot_ares(facts.get("Sklypo plotas"), decimal_mark=DECIMAL_MARK),
             address=self._address(response, place),
-            city=SETTLEMENT_KIND.sub("", place),
+            city=town_name(place),
             municipality=SCAN_AREA.municipality,
             photo_urls=self._photos(response),
             raw_data={

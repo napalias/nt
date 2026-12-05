@@ -487,6 +487,21 @@ class HouseTest(unittest.TestCase):
         self.assertEqual(sodyba()["city"], "Genčai")
         self.assertEqual(sodyba()["address"], "Genčai, Kretingos r. sav.")
 
+    def test_a_village_written_with_its_kind_is_not_passed_as_the_town(self) -> None:
+        # One ad of the proving crawl read "Rūdaičių k.": the genitive, with its marker. No
+        # town is passed then, and the pipeline reads the village's own name from the address.
+        markup = read_fixture("naminta_detail_house.html")
+        row = '<td class="object_info_table_td">Kretingsodis,  </td>'
+        self.assertEqual(markup.count(row), 1)
+        response = make_response(
+            ADS + "50721-namas-kretingsodis",
+            markup.replace(row, '<td class="object_info_table_td">Rūdaičių k.,  </td>'),
+        )
+        (item,) = spider("house").parse_detail(response)
+        self.assertEqual(item["address"], "Rūdaičių k., Kretingos r. sav.")
+        self.assertEqual(item["city"], "")
+        self.assertEqual(run_pipelines(spider("house"), item)["city"], "Rūdaičiai")
+
     def test_photos_are_the_ads_own_unique_absolute_urls(self) -> None:
         photos = house()["photo_urls"]
         self.assertEqual(

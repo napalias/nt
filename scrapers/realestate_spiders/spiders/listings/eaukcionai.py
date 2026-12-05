@@ -75,7 +75,7 @@ from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 from realestate_spiders.items import ListingItem
 from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
-from realestate_spiders.spiders.listings.fields import number, plot_ares, price_reading
+from realestate_spiders.spiders.listings.fields import number, plot_ares, price_reading, town_name
 from realestate_spiders.spiders.listings.text import clean_lines
 
 # "32,30 Eur", "68,35 kv. m", "1,02 ha.": the comma is this site's decimal mark; thousands are
@@ -90,7 +90,6 @@ HEADING_PREFIX = "Parduodamas turtas:"
 NO_RESULTS = "Pagal nurodytus kriterijus rezultatų nerasta."
 # "Kretingos r. sav. Kretingos m. Tvenkinio g. 1": district, settlement with its kind, street.
 SETTLEMENT = re.compile(r"^(?P<place>.+?\s(?:m|k|km|vs|mstl)\.)(?:\s+(?P<street>.+))?$")
-SETTLEMENT_KIND = re.compile(r"\s+(?:m|k|km|vs|mstl)\.$")
 
 # "Turto potipis" as the site writes it, lower case: the four of real estate (estateType=1).
 LAND = "sklypai"
@@ -332,7 +331,7 @@ class EaukcionaiSpider(ListingSpider):
             property_type=self.target,
             listing_type="sale",
             address=", ".join(p for p in (street, place, SCAN_AREA.municipality) if p),
-            city=SETTLEMENT_KIND.sub("", place),
+            city=town_name(place),
             municipality=SCAN_AREA.municipality,
             photo_urls=self._photos(response, objects),
             raw_data={

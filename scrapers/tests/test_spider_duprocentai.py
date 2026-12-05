@@ -377,7 +377,10 @@ class HouseTest(unittest.TestCase):
     def test_the_address_is_the_pages_own_map_search_and_the_district(self) -> None:
         item = sodyba()
         self.assertEqual(item["address"], "Ilgoji g. 5, Laukžemės k., Kretingos r. sav.")
-        self.assertEqual(item["city"], "Laukžemės")  # the settlement, without "k."
+        # "Laukžemės k." is the genitive: no town is passed, the pipeline reads the village's
+        # own name from the address.
+        self.assertEqual(item["city"], "")
+        self.assertEqual(run_pipelines(spider("house"), sodyba())["city"], "Laukžemė")
         self.assertEqual(item["municipality"], "Kretingos r. sav.")
 
     def test_the_address_without_the_map_link_is_the_place_and_the_district(self) -> None:

@@ -59,6 +59,7 @@ from realestate_spiders.spiders.listings.fields import (
     number,
     plot_ares,
     price_reading,
+    town_name,
     whole_number,
     year,
 )
@@ -85,8 +86,6 @@ BOILERPLATE = re.compile(
     r"|rengiame visus reikalingus|pirkimo atveju taikomas tarpininkavimo|susisiekite",
     re.IGNORECASE,
 )
-# "Kiauleikių k.", "Rubulių km.", "Kumponų vs.": the settlement without its kind.
-SETTLEMENT_KIND = re.compile(r"\s+(?:km|k|vs)\.$")
 AD_ID = re.compile(r"/nt/id/(\d+)")
 
 
@@ -185,7 +184,7 @@ class VakarurentaSpider(ListingSpider):
             listing_type="sale",
             plot_area_ares=plot_ares(facts.get("Sklypo plotas"), decimal_mark=DECIMAL_MARK),
             address=self._address(street, place),
-            city=SETTLEMENT_KIND.sub("", place),
+            city=town_name(place),
             municipality=SCAN_AREA.municipality,
             photo_urls=self._photos(response),
             raw_data={"facts": facts, "kind": kind},

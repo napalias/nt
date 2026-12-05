@@ -29,6 +29,8 @@ BUILDING_TYPE_MAP = {
 }
 
 ENERGY_CLASS = re.compile(r"^[A-G]\+{0,2}$")
+# "Laukžemės k.", "Kretingos m.", "Darbėnų mstl.": a place written with its kind.
+_SETTLEMENT_KIND = re.compile(r"\s(?:m|k|km|vs|mstl)\.$", re.IGNORECASE)
 # Rough box around Lithuania; a coordinate outside it is a bad value, not a location.
 LT_LAT, LT_LON = (53.8, 56.6), (20.9, 26.9)
 
@@ -170,6 +172,16 @@ def year(text: object) -> int | None:
     """The first plausible build year: "1982, 2024 renovuotas" -> 1982."""
     match = _YEAR.search(str(text or ""))
     return int(match.group()) if match else None
+
+
+def town_name(place: object) -> str:
+    """The `city` to pass for a place as a site writes it. A bare name ("Kretinga") is the
+    town's own and is passed on. A place written with its kind ("Laukžemės k.", "Kretingos
+    m.") is in the genitive: "" is passed, and the pipeline reads the settlement's own name
+    from the address (`normalize.listing_city`), or stores none when that is not certain.
+    Cutting the kind off is not enough: "Laukžemės" is not the village's name."""
+    name = " ".join(str(place or "").split())
+    return "" if _SETTLEMENT_KIND.search(name) else name
 
 
 def lt_point(lat: object, lon: object) -> tuple[float, float] | None:

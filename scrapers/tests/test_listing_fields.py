@@ -6,6 +6,7 @@ from realestate_spiders.spiders.listings.fields import (
     lt_point,
     number,
     plot_ares,
+    town_name,
     whole_number,
     year,
 )
@@ -65,6 +66,21 @@ class NumberTest(unittest.TestCase):
     def test_whole_number(self) -> None:
         self.assertEqual(whole_number("3 kamb."), 3)
         self.assertIsNone(whole_number("-"))
+
+
+class TownNameTest(unittest.TestCase):
+    def test_a_bare_name_is_the_towns_own(self) -> None:
+        self.assertEqual(town_name("Kretinga"), "Kretinga")
+        self.assertEqual(town_name("  Nida  "), "Nida")
+
+    def test_a_place_with_its_kind_is_the_genitive_and_is_not_passed(self) -> None:
+        for place in ("Laukžemės k.", "Kretingos m.", "Darbėnų mstl.", "Kumponų vs.", "Abakų km."):
+            with self.subTest(place=place):
+                self.assertEqual(town_name(place), "")
+
+    def test_nothing_is_nothing(self) -> None:
+        self.assertEqual(town_name(None), "")
+        self.assertEqual(town_name(""), "")
 
 
 class PlotAresTest(unittest.TestCase):

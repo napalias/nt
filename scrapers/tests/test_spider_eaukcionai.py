@@ -324,7 +324,7 @@ class PlotLotTest(unittest.TestCase):
     def test_the_address_names_the_place_and_the_district(self) -> None:
         item = plot_share()
         self.assertEqual(item["address"], "Gintarų k., Kretingos r. sav.")
-        self.assertEqual(item["city"], "Gintarų")
+        self.assertEqual(item["city"], "")  # "Gintarų k." is the genitive, not the village's name
         self.assertEqual(item["municipality"], "Kretingos r. sav.")
 
     def test_photos_are_the_lots_own_full_size_urls_once_each(self) -> None:
@@ -396,7 +396,7 @@ class HouseLotTest(unittest.TestCase):
         self.assertEqual(item["price"], 6400)
         self.assertEqual(item["area_sqm"], 68.35)  # "68,35 kv. m": the comma is the decimal mark
         self.assertEqual(item["address"], "Pavyzdžio g. 1, Abakų k., Kretingos r. sav.")
-        self.assertEqual(item["city"], "Abakų")
+        self.assertEqual(item["city"], "")  # "Abakų k.": the genitive
         self.assertEqual(len(item["photo_urls"]), 6)
         self.assertIsNone(item.get("plot_area_ares"))
         self.assertEqual(

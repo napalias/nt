@@ -327,7 +327,7 @@ class DistrictTest(unittest.TestCase):
         self.assertIn("Žiaukų k., Klaipėdos r.", markup)
         self.assertEqual(detail(SODYBA_URL, None, "house", markup)[1], [])
         item = sodyba()
-        self.assertEqual(item["city"], "Žiaukų")
+        self.assertEqual(item["city"], "")  # "Žiaukų k." is the genitive, not the village's name
         self.assertEqual(item["municipality"], "Kretingos r. sav.")
 
     def test_an_ad_naming_kretinga_district_is_taken(self) -> None:

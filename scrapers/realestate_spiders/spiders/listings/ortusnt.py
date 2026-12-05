@@ -61,6 +61,7 @@ from realestate_spiders.spiders.listings.fields import (
     number,
     plot_ares,
     price_reading,
+    town_name,
     whole_number,
     year,
 )
@@ -82,8 +83,6 @@ PIN_VARIABLE = re.compile(r"houzez_single_property_map\s*=\s*(\{.*?\});", re.S)
 MUNICIPALITY_PART = re.compile(r"^(.+?)\s+savivaldybė$", re.IGNORECASE)
 # The "Apskritis/Šalis" row: "Lazdininkų k., Kretingos r." ends with the district.
 STATE_DISTRICT = re.compile(r"^(.+?)\s+(?:r|m|raj)\.(?:\s*sav\.)?$", re.IGNORECASE)
-# "Lazdininkų k.", "Rubulių km.": the settlement without its kind.
-SETTLEMENT_KIND = re.compile(r"\s+(?:km|k|vs)\.$")
 POSTAL_CODE = re.compile(r"^\d{4,5}$")
 # The agency's standing pitch at the end of its descriptions: not about the property.
 BOILERPLATE = re.compile(r"planuojate parduoti|mūsų partneriai taip pat gali", re.IGNORECASE)
@@ -335,14 +334,15 @@ class OrtusntSpider(ListingSpider):
 
     def _city(self, address: str, state: str) -> str:
         """The settlement: the part before the ward ("Lazdininkai, Darbėnų seniūnija"), else the
-        first part of the "Apskritis/Šalis" row without its kind ("Lazdininkų k." -> "Lazdininkų").
+        first part of the "Apskritis/Šalis" row when it is a bare name. A part written with its
+        kind ("Lazdininkų k.") is the genitive: "" then, and the pipeline reads the address.
         """
         parts = self._address_parts(address)
         for i, part in enumerate(parts):
             if part.lower().endswith("seniūnija") and i > 0:
                 return parts[i - 1]
         first = state.split(",")[0].strip() if state else ""
-        return SETTLEMENT_KIND.sub("", first)
+        return town_name(first)
 
     @staticmethod
     def _photos(response: Response) -> list[str]:

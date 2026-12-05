@@ -61,6 +61,7 @@ from realestate_spiders.spiders.listings.fields import (
     number,
     plot_ares,
     price_reading,
+    town_name,
     whole_number,
     year,
 )
@@ -234,7 +235,7 @@ class NamintaSpider(ListingSpider):
             listing_type="sale",
             plot_area_ares=plot_ares(facts.get("Sklypo plotas"), decimal_mark=DECIMAL_MARK),
             address=", ".join([*parts, SCAN_AREA.municipality]),
-            city=parts[0] if parts else "",
+            city=town_name(parts[0]) if parts else "",
             municipality=SCAN_AREA.municipality,
             photo_urls=self._photos(response),
             raw_data={"facts": facts, "kind": kind},
