@@ -2136,3 +2136,150 @@ never used.
 - Not run: the frontend type check and the browser suite (battery at 20%).
 - You said on 5 Dec that not every crawler agreed at the start is built. Right: of the
   sources found, vakarurenta is built; kampas (pages and tests only) and naminta are not.
+
+### Afternoon of 5 Dec: after "complete build everything"
+
+This part replaces the Sources table, the Facebook text, "Who built what" and "What is not
+proven" above. Times are UTC. No commit ids are given: the unpushed history was rewritten
+twice to keep private values out of it (below), so ids from earlier in this section are stale.
+
+**Where every found source stands**
+
+| Source | State | Proof (full real crawl of both scans on the throwaway database) |
+|---|---|---|
+| vakarurenta | on | runs 391, 392 (above) |
+| kampas | on | run 393: 30 houses stored of 30 cards, 33 requests; run 394: 76 plots of 76, 81 requests |
+| avitera | on, Monday and Thursday | its builder's crawl in its own worktree; I read the spider, the saved pages and the stored rows |
+| naminta | on | run 396: 84 houses of 84 cards; run 398: 47 plots of 47 |
+| remax | on | run 409: 2 houses of 2; run 410: 6 plots of 6 |
+| savasbustas | on | run 403: 4 house records over three lists; run 404: 2 plot records |
+| ntkomanda | on | run 405: 63 cards, the 1 district house stored; run 406: 11 cards, none of the district |
+| ortusnt | on | run 399: no house (2 plot cards turned away); run 400: 1 plot stored, 1 turned away as sold |
+| duprocentai | on | run 401: the 1 homestead stored; run 402: no plot |
+| arasnt | on | run 407: 17 cards, no house; run 408: 3 plots stored |
+| rinka | on | run 411: 46 ads, 13 houses stored; run 412: 46 ads, 10 plots stored |
+| eaukcionai | built, off (D36) | saved pages and tests only |
+| Facebook group reader | built, off (D37) | saved signed-out pages and hand-made pages; it never stored a row |
+| ehaus.lt | not built | a different template that re-lists naminta's and ntpulsas's ads |
+| 1partner.lt | not built | 2 district ads (a reserved homestead, a commercial building) |
+
+All sixteen runs of the eight small crawlers (395 to 412) ended `ok` with a complete walk and
+no error line. Runs 395 and 397 (rinka) first ended `partial`: see "The rinka find".
+
+**How it was checked**
+
+- Builders were Sonnet agents, each in its own worktree. None graded its own build.
+- Opus audits, read-only, by agents that built none of it: one of kampas (which I wrote),
+  four over nine small crawlers, one of the Facebook reader, a re-audit of the eight fix
+  commits, and a check of the five small fixes I wrote myself after that re-audit. avitera
+  had no Opus audit: I read it, and I did not build it.
+- The last check earned its keep: it cleared four of my fixes and caught the fifth. My rule
+  for "Sodyba ieško naujų šeimininkų" also let "Ieškau savininko, kuris parduotų sodybą"
+  through as a sale. Fixed before the switch-on.
+- The audit reports are in the round's private work folder, not in this public repo (they
+  quote what the saved pages used to hold).
+
+**What the audits found, in one line each (all fixed, each with a test)**
+
+- kampas: a walk ended on the site's "last page" words without the cards being read; the
+  district check passed a heading it did not understand.
+- ntkomanda: the count line in the genitive ("skelbimų") was not read; an unreadable address
+  was counted as a page turned away on purpose.
+- ortusnt: rentals were stored as sales ("Nuomojama", then "Išnuomojama"); "Kretingalės"
+  passed as the district.
+- rinka: rental, wanted and swap ads filed under a sale category were stored; a page with no
+  district was counted as turned away.
+- naminta: a results page drawn for another filter was trusted; a short page in the middle of
+  a list ended the walk.
+- duprocentai: the broker's signature survived behind Cloudflare's e-mail protection.
+- arasnt: an address with no municipality was skipped without a word; sizes were read from the
+  text, not the facts block; a short address stored its street as the town.
+- remax: a rental that the type filter let through was followed.
+- savasbustas: call-me and licence lines were stored; a village written with its kind was
+  passed on as the town.
+- eaukcionai: a share was stored with the whole plot's size; the list's own filters were not
+  checked; lines naming the debtor were stored.
+- Facebook reader: a flat in a house and a wanted post passed the filter; a login wall at the
+  first load was not counted as a block.
+
+**The rinka find.** The first full crawl logged `Unknown category 'Perka garažus'`: a wanted
+ad sits in a sub-category that is in no menu and in none of the saved pages. The spider now
+takes the first breadcrumb name it knows. Only a full real crawl could show this, which is
+why nothing was switched on from saved pages alone.
+
+**The stored rows, read (153 rows of the eight small crawlers).** Every row has a price, a
+pin within 30 km of Kretinga and the municipality. A search for phone and e-mail shapes found
+none. What is odd is the sites' own data:
+
+- naminta: one house with "1988 m²" (the seller typed the year) and one plot of "0.4 a".
+- remax: one house with no text (its page has none).
+- Six rows name no town (three naminta ads name only the district, two remax ads a village in
+  the genitive, one savasbustas ad). The three naminta ones are pinned at the district's
+  centre.
+- 14 rinka texts end with a broker's name alone, and some remax texts with the office address.
+  The shared signature filter cuts a lone name only beside a contact line, and a second filter
+  in a spider is not allowed.
+- savasbustas keeps one garden house under three ids (the site lists it in three categories).
+  Whether the app's dedup joins the three was not run on these rows.
+
+**Private values in the unpushed history (this repo is public)**
+
+- The eaukcionai saved pages held real street addresses, registry and cadastral numbers of
+  private debtors' sales. They are made-up values now, and the build commit was rewritten so
+  that no commit on `main` holds the originals.
+- Five other crawlers' saved pages held a phone-shaped image name, member dates, broker
+  record ids and office roles before their audit fixes, and one test comment held a seller's
+  phone number. The 60 unpushed commits were rewritten tree by tree: those saved pages have
+  their redacted form in every commit, the number is a placeholder. Checked: the last commit's
+  tree is identical, authors, dates and messages are identical, and of 52 known values none
+  is left in any commit's diff (`git log -S`).
+- Still holding the old commits, on this Mac only: the branches `fix/arasnt`,
+  `fix/duprocentai`, `fix/eaukcionai`, `fix/naminta`, `fix/ntkomanda`, `fix/ortusnt`,
+  `fix/rinka` and this round's `worktree-agent-*` branches, and git's reflog. Never push those
+  branches. Deleting them is your call (D40).
+- One saved Facebook page holds real members' public post texts (no names, numbers or
+  addresses that identify a person). Left as it is; see D37.
+
+**What is not proven**
+
+- No new source has run on the real database or on its schedule. The first scheduled scans
+  are tomorrow morning, 05:10 to 06:10; avitera on Monday.
+- rinka's ads are years old and the site never expires one: on the real database its 23 ads
+  arrive once as new.
+- eaukcionai's check of the list's own filters has met saved pages only, never the live site.
+- The Facebook reader has never read a signed-in page. A login wall sets the block numbers of
+  the run but opens no needs-attention item. A scan of a feed with no sale in it ends `empty`,
+  because a feed's walk never "ends": that needs a shared rule for feed sources, not built.
+- ortusnt's own word for a rental and for an empty place list were never seen on the site.
+- arasnt's short address forms and remax's pager on a district list were tested on edited
+  pages only: the live site shows neither today.
+- The browser suite was not run: no page flow changed (one line per new source in
+  `labels.ts`).
+
+**Kept on purpose.** An empty first page never completes a walk. So ortusnt, rinka and
+savasbustas count no removed ad on a day one of their lists is empty. Their registry notes
+say so.
+
+**Decisions that are yours (new or changed)**
+
+- **D36** (changed). The eaukcionai crawler is built and off. A lot is stored with its start
+  price, end time and share; a share stores the share's own size. Say how lots are shown, or
+  leave it off.
+- **D37** (changed). The Facebook reader is built and off. Signing in is your act and your
+  account's risk; I would still not. If you want it, it also needs the feed rule above.
+- **D38. avitera's cost.** A scan opens every ad of the agency (about 85 requests) to find the
+  district's two or three. It runs twice a week. Keep it, or say "drop avitera".
+- **D39. rinka.** Keep it with its old ads arriving once as new and broker names at the end of
+  14 texts, or say "rinka off".
+- **D40. The side branches** that still hold the old commits: say "delete the side branches".
+- **D41. Pushing.** `main` is 61 commits ahead of `origin/main` and nothing is pushed.
+
+**Closing lines (5 Dec, 15:00 UTC)**
+
+- Scraper suite on `main`: 1679 tests, OK, 1 skipped (858 when the round began, 920 at 09:00).
+- Backend suite on `main` with the eight sources switched on: 3795 passed, 1 failed. The one
+  failure was a test that hard-coded how many sources can be queued (20; the test run
+  schedules 22 now). It is count-independent now and its file passes (87).
+- `ruff`: backend clean. Scrapers: 24 findings in 7 files this round did not touch (25 in 8
+  on `origin/main`).
+- `makemigrations --check`: no changes. Frontend type check: 0 errors, 5 warnings in 1 file.

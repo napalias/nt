@@ -147,7 +147,7 @@ SCAN_PROPERTY_TYPES=house
 
 The list, triage and the map each have a Namai / Sklypai switch to show one type or both.
 
-Seven sources have a plot target: realu, domoplius, capital, meguvosbustas, pamario-nt, alginosnt and vakarurenta. The mixed-feed sources (alio, skelbiu, kretingosskelbimai) have none.
+Seventeen scanned sources have a plot target: realu, domoplius, capital, meguvosbustas, pamario-nt, alginosnt, vakarurenta, kampas, avitera, ntkomanda, ortusnt, duprocentai, arasnt, rinka, naminta, remax and savasbustas. Two more are built with one and switched off: eaukcionai (auction lots) and the Facebook group reader. The mixed-feed sources (alio, skelbiu, kretingosskelbimai) have none.
 
 ## Management commands
 

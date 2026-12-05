@@ -45,6 +45,14 @@ Pilnas sarasas: [Rekvizitai.lt Kretinga](https://rekvizitai.vz.lt/imones/nekilno
 Checked by plain requests, a few pages a site, on the night of 4 to 5 Dec 2026. Counts are what
 the site's own pages said that night. "Built" means a crawler is in the app.
 
+**State on the evening of 5 Dec:** every site in the two lists below that was worth a crawler has
+one. Switched on after an audit by someone who did not build it and a full real crawl whose stored
+rows were read: vakarurenta, kampas, avitera (twice a week), naminta, ntkomanda, ortusnt,
+duprocentai, arasnt, rinka, remax, savasbustas. Built and switched off: eaukcionai (auction lots)
+and the Facebook group reader. Not built: ehaus.lt and 1partner.lt (below). The "State" column and
+the "not built" heading are that night's words; the numbers of each proving crawl are in
+`IMPROVEMENTS_LOG.md` § 13, "Afternoon of 5 Dec".
+
 ### Worth reading
 
 | Site | Kretinga district that night | State |
