@@ -140,3 +140,7 @@ sites:
     url: "https://www.rinka.lt/kretinga/nekilnojamojo-turto-skelbimai"
     spider: rinka
     note: A general classifieds site; the real-estate lists of Kretinga (43 ads) and Kretingos r. (3) mix houses, plots, flats and rentals, posted 2021-2026, the newest house ad from 2024-04. Both lists are walked; the ad page decides.
+  - name: "remax.lt"
+    url: "https://remax.lt/paieska?type=house-sell&region=16"
+    spider: remax
+    note: RE/MAX Lithuania; the site filters by district in the URL (region=16), 2 houses and 6 plots for Kretinga on 2026-12-05, plain HTML.

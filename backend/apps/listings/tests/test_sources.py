@@ -47,6 +47,8 @@ LISTING_SPIDERS = {
     "eaukcionai",
     "rinka",
     "naminta",
+    "remax",
+    "remax",
 }
 GOV_SPIDERS = {"infostatyba", "tpdris"}
 NOT_BUILT = {
@@ -86,6 +88,7 @@ PLOT_START_URLS = {
         "https://www.rinka.lt/kretingos-r/nekilnojamojo-turto-skelbimai",
     ),
     "naminta": "https://www.naminta.lt/lt/zemes-sklypai?select_tipe=12&select_savival=127",
+    "remax": "https://remax.lt/paieska?type=land-sell&region=16",
 }
 PLOT_SOURCES = set(PLOT_START_URLS)
 # Built, and off: switched on only after a real crawl's rows were read and the spider was
@@ -99,6 +102,7 @@ BUILT_NOT_YET_ENABLED = {
     "eaukcionai",
     "rinka",
     "naminta",
+    "remax",
 }
 
 # Issue #6 starting table: fetch mode per site; pamario-nt and ntseptynetas honour a
@@ -126,6 +130,7 @@ FETCH_MODES = {
     "eaukcionai": FetchMode.PLAIN,
     "rinka": FetchMode.PLAIN,
     "naminta": FetchMode.PLAIN,
+    "remax": FetchMode.PLAIN,
     "infostatyba": FetchMode.PLAYWRIGHT,
     "tpdris": FetchMode.PLAYWRIGHT,
 }

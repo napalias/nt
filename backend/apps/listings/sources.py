@@ -811,6 +811,32 @@ SOURCES: tuple[Source, ...] = (
         ),
     ),
     Source(
+        spider="remax",
+        label="RE/MAX",
+        kind=Kind.LISTING,
+        fetch_mode=FetchMode.PLAIN,
+        delay_s=3,
+        schedule=Schedule(hour=5, minute=20),
+        enabled=False,
+        # The site's own district filter (`region=16` is Kretingos r. sav.), one list per kind.
+        # A homestead is in the house list (an ad page calls it "Namas"), so the house list
+        # holds every house kind.
+        targets=(
+            *_houses("https://remax.lt/paieska?type=house-sell&region=16"),
+            _plots("https://remax.lt/paieska?type=land-sell&region=16"),
+        ),
+        spider_args={**_REGION, "max_pages": "5"},
+        note=(
+            "Plain HTML (Apache), counted 2026-12-05: 2 houses and 6 plots for "
+            "Kretingos r. sav., 12 cards a page, ?page=N; the pager is drawn only when there is "
+            "more than one page (the nationwide house list has 9). A list ends by its own pager "
+            "or, with none, by the result count it prints. Ad pages carry a map pin in the "
+            "static-map slide; no sold or reserved mark was seen on any page. Both scans were "
+            "read by a real crawl on 2026-12-05 (2 houses, 6 plots); a pager of the site was "
+            "read only on its nationwide house list, never on a district list."
+        ),
+    ),
+    Source(
         spider="infostatyba",
         label="Infostatyba",
         kind=Kind.GOV,

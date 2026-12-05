@@ -66,6 +66,16 @@ Saved pages the spider tests parse instead of the live site. They carry no conta
 | `avitera_detail_plot_klaipedos_r.html` | `https://www.avitera.lt/lt/nta/36995-sklypas-baukstininkai` (a plot of Klaipedos r. sav.; its description ends in a "tel." sentence; the tests read it also with the district row changed to Kretinga) | 2026-12-05 |
 | `avitera_detail_house.html` | `https://www.avitera.lt/lt/nta/34305-namas` (a house in Katyciai, Silutes r. sav.; the tests read it with the district row changed to Kretinga, there is no Kretinga house ad on the site) | 2026-12-05 |
 | `avitera_detail_house_klaipedos_r.html` | `https://www.avitera.lt/lt/nta/36937-namas-mazuriskiai-sv-valentino-g` (a new house in Mazuriskiai, Klaipedos r. sav.; same district change in the tests) | 2026-12-05 |
+| `remax_index_house_kretinga.html` | `https://remax.lt/paieska?type=house-sell&region=16` (both cards, "Paieškos rezultatai: 2", no pager) | 2026-12-05 |
+| `remax_index_land_kretinga.html` | `https://remax.lt/paieska?type=land-sell&region=16` (all 6 cards, "Paieškos rezultatai: 6", no pager) | 2026-12-05 |
+| `remax_index_house_all_p1.html` | `https://remax.lt/paieska?type=house-sell` (3 of the 12 cards of page 1 of the nationwide list, 99 results, the page's own pager: current 1, next and last links) | 2026-12-05 |
+| `remax_index_house_all_p9.html` | `https://remax.lt/paieska?type=house-sell&page=9` (all 3 cards of the last page, the pager with current 9 and no next or last link) | 2026-12-05 |
+| `remax_index_land_empty.html` | `https://remax.lt/paieska?type=land-sell&region=32` (a district with no plot: "Paieškos rezultatai: 0" and "Skelbimų pagal Jūsų paieškos kriterijus neradome"; Kazlų Rūdos, not ours: Kretinga's lists were not empty) | 2026-12-05 |
+| `remax_detail_house.html` | `https://remax.lt/namai-pardavimui/parduodamas-namas-kretingos-g-jokubavas-96-kv-m-ploto-91004` (a house in Jokūbavas: street, settlement, district, facts, features, description ending in the broker's name, job title, phone and e-mail, the static-map pin) | 2026-12-05 |
+| `remax_detail_house_no_text.html` | `https://remax.lt/namai-pardavimui/parduodamas-namas-drumulio-g-drumulis-307-kv-m-ploto-85776` (a house in Drumulis with no description, only the feature list; 52 photos) | 2026-12-05 |
+| `remax_detail_house_pakruojo.html` | `https://remax.lt/namai-pardavimui/parduodama-sodyba-pakruojo-rajone-megucioniu-kaime-104809` (a homestead of Pakruojo r. sav., whose page calls it "Namas": the other-district case) | 2026-12-05 |
+| `remax_detail_plot.html` | `https://remax.lt/sklypai/parduodamas-sklypas-11-03-a-ploto-88936` (a plot in Kluonaliai, size "11.03 a", two features, a description ending in the broker's phone and name) | 2026-12-05 |
+| `remax_detail_plot_no_street.html` | `https://remax.lt/sklypai/parduodamas-sklypas-zelviai-100-a-ploto-85891` (a plot in Želviai: the heading has no street; a description ending in the broker's name, job title, phone and e-mail) | 2026-12-05 |
 
 The avitera fixtures (2026-12-05) are trimmed to the part of the page the spider reads: the ad's
 `div.firsttbldiv1` (heading, facts, description tables, broker table) and its `a.skelbimas_photo`
@@ -321,3 +331,16 @@ read it, with the name replaced by `Agentas Pavardenis`, the phone by `+370 600 
 `agent@example.invalid`. The descriptions are the site's own, unchanged. The files were grepped for the
 original broker names, phones and e-mails. The searches were a POST of the site's own form plus its
 redirect and a cookie jar, 3 s apart; raw downloads stay outside the repo.
+
+The remax fixtures (2026-12-05) are trimmed to what the spider reads: on list pages the count line,
+the cards of `div.items-list` and the pager, in a minimal shell; on ad pages the heading and
+breadcrumb, the gallery's full-size links and the static-map slide (the small thumbnails, which
+only repeat the photos, are cut), the price, the type line, the attribute table, the description and
+the feature list, and the broker's box, which the spider must never read. Every broker name is
+`Agentas Pavardenis`, every phone `+370 600 00000`, every e-mail `agent@example.invalid`, the broker's
+profile link `/brokeriai/agentas-pavardenis` and picture `example.invalid`; the contact form, which
+holds a reCAPTCHA, is not kept, and the favourite link's own id is dropped. The files were grepped
+for every original name, phone and e-mail. 12 requests in all, 3 s or more apart, a normal browser
+user agent. A throwaway script outside the repo built them from the saved pages. One more run,
+of the spider over the five unredacted ad pages (kept outside the repo, not part of the tests),
+found none of the original names, phones or e-mails in any item.

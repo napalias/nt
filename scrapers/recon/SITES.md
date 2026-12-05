@@ -737,3 +737,54 @@ search, eight ad pages). The site is the webmod platform (`webmod.lt` in the pag
   underscore), cards are `div.object_line` with `/lt/nta/<id>-<slug>` links and "(Viso: 100)" results,
   and its photos come from naminta.lt and ntpulsas.lt: it re-lists other agencies' ads (the first ad of
   its Kretinga houses has naminta's photo and price of 50772, so it looks like the same ad). Not built: a different template, and the ads are copies.
+
+## remax (2026-12-05, proved by real crawls on 2026-12-05)
+
+Scope: houses and plots of RE/MAX Lithuania (remax.lt), the franchise's own site; Kretingos r.
+sav. had 2 houses and 6 plots. Plain HTTP, Apache, no wall seen; reCAPTCHA is only on
+the contact, price-suggestion and report-download forms (never touched). 12 single requests by hand, 3 s or more
+apart, a normal browser user agent: the two district lists, the nationwide house list (pages 1
+and 9), two district ad pages of houses, three of plots, one Pakruojo homestead, and two lists of
+districts with few ads (one with 1 house, one empty). The proving crawls then sent 3 (houses) and 7
+(plots, `max_pages=1`) requests.
+
+- **District filter in the URL.** `https://remax.lt/paieska?type=<kind>&region=<id>`; the search
+  form's region select lists "Kretingos r. sav." as `16` (it also lists Palangos m. sav. 14,
+  Klaipėdos r. sav. 24, Šilutės r. sav. 15 and others). Kinds (`type`): `apartment-sell`,
+  `house-sell`, `land-sell`, `premises-sell`, `garage-sell`, all five read from the form's select;
+  only the house and land lists were fetched.
+- **Lists.** `type=house-sell&region=16` (2) and `type=land-sell&region=16` (6). A homestead sits in
+  the house list: the one seen (Pakruojo, nationwide list) is typed "Namas" on its card and its ad
+  page, so the house list holds every house kind and no separate list was found for homesteads.
+- **Count and pager.** 12 cards a page (`div.items-list > div.list-item`), the count in
+  `span.search-results-label strong` ("Paieškos rezultatai: 99" nationwide). The pager
+  `div.pagination` is drawn only for more than one page: `span.current`, `span.page` links, `span.next`
+  and `span.last` (`>>`) while a later page exists, `span.first`/`span.previous` on page 9. Page 9
+  of 9 (3 cards, 8 x 12 + 3 = 99) has `span.current` 9 and neither a next nor a last link. The district
+  lists have no pager. What the site answers past the last page was not requested.
+- **Empty list.** "Paieškos rezultatai: 0" and `<p class="tac">Skelbimų pagal Jūsų paieškos kriterijus
+  neradome</p>` in the card box (`site_says_none`; read on `type=land-sell&region=32`).
+- **Card.** The ad link in `a.list-item__link` (twice per card, one ends `#map`), the kind in
+  `div.list-item__type` ("Namas", "Sklypai"), the address, the price and the attributes (rooms, year,
+  area, plot size).
+- **Ad page.** The heading `h1` is the address only: street, settlement and district, each set off by
+  runs of spaces, the street and the settlement may be missing ("Želvių k.  Kretingos r. sav."); the
+  district is the part that ends "sav.". The breadcrumb ("Nekilnojamas turtas > Namas" with a
+  `?type=house` link, "Sklypai" with `?type=site`) and `div.object-type-location` ("Namas : Kretingos
+  g.  Kretingos r. sav.") give the kind. `div.object-price` is the price ("140 000 €"; the per-area
+  price beside it has the class `price-per-area`: "1 458,33€/m²", "2 175,88€/a"). The facts are the
+  cells of `table.object-atributes__table`: `Label <strong>value</strong>`: "Kambarių sk.", "Statybos
+  metai", "Plotas" ("96 m²" on a house, "11.03 a" on a plot), "Sklypo plotas" ("31 a", on a house).
+  Decimal mark: a dot ("79.98 m²", "54.38 a"). `div.simple-content` holds the description (`<br />`
+  line breaks) and, after `<h4>Ypatumai</h4>`, the features as `;`-separated words ("Elektra;
+  Vandentiekis;"). A house may have no description at all. The photos are the full-size
+  `a[data-fancybox]` links of `div.detailed-object__media` (6 to 52 on the pages seen; thumbnails repeat
+  them as background images only). The map pin is the static-map slide's marker, `...|55.8282824,21.346011`
+  (lat, lon); every ad page seen had one (6 of 6).
+- **Missing on the site.** No sold or reserved mark on any of the 24 list cards or 6 ad pages seen
+  (the lists probably drop such ads, but that was not observed), no structured heating, floors or
+  land purpose (the purpose is in the description's words only), no publication date, no energy class.
+- **Contact data.** The broker's box (name, picture, office, "Rodyti tel. numerį" button, a `mailto:`
+  link) and the contact form are never read. A broker's name, job title, phone and e-mail also stand at
+  the end of 5 of the 6 descriptions: cut by `clean_lines` (checked on the five unredacted pages).
+- **Cost.** One request per list and one per ad: 3 requests for the houses, 7 for the plots; 3 s apart.
