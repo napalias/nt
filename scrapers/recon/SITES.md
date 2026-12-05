@@ -960,8 +960,18 @@ owner's decision. No account was used for any of this.
   `manage.py retire_listings --source facebook --not-seen-since <date>` switches them off.
 - **Blocks.** A login or checkpoint page Facebook sends the browser to (by HTTP redirect or by
   script) is counted by the project's block detection (`login`, `challenge`). A login prompt that
-  does not close leaves nothing to read: the walk ends "empty" with a warning naming the page.
-  No checkpoint, CAPTCHA or forced login was met in the five loads.
+  does not close leaves nothing to read: the walk ends "empty" with a warning naming the page,
+  and the spider counts it as a `login` block itself (`nt/block/login` and `nt/needs_human`,
+  the stats the middleware sets), because the page is a 200 on the group's own address that the
+  middleware cannot tell from the group; the run is then blocked, not empty. No checkpoint,
+  CAPTCHA or forced login was met in the five loads.
+- **Filter rules (audit fixes, 5 Dec).** Wanted and rent words count only in the opening and
+  only before the post's own sale verb (`parduodu/-a/-ame/-amas/-ama/-ami/-amos`, never
+  `parduodate`); the first house or plot word decides the kind; a flat word with no house word
+  before it is a flat ("... butas, mūrinio namo 3 aukšte"). The title is the first line of the
+  cleaned text; a photo inside a link to a profile is never taken.
+- **Photo links expire.** Stored photo URLs carry Facebook's `oe=` expiry and `oh=` signature and
+  stop loading after some days; the post link stays.
 - **Proving loads, 5 Dec 2026** (throwaway database `realestate_agent_a740b3709d9dfd45c`, each
   `bash scripts/wt.sh scrapers scrapy crawl facebook -s BROWSER_SESSION_SOURCES= ...`): one
   navigation each, HTTP 200, the cookie and prompt buttons found and clicked, the wall met at

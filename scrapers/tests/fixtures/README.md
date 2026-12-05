@@ -149,6 +149,7 @@ placeholders, and so is the phone in the flat's text line. Tests assert none rea
 | `naminta_detail_plot_photo.html` | `.../objektai/13195-sklypas` (an agricultural plot, "Žemės ūkiui", one photo) | 2026-12-05 |
 | `facebook_group_signed_out.html` | `https://www.facebook.com/groups/2488585661395710/` signed out: the feed after the login prompt was closed (10 posts and 2 loading placeholders; 2 wanted, 1 flat with land, a homestead in Skuodas district, 3 not property, 1 unavailable, 1 "wanted" with no text, 1 rental) | 2026-12-04 |
 | `facebook_group_variants.html` | made up, not fetched: 9 posts in the markup of the file above (a house and a plot for sale in the district, a rental, a wanted post, a homestead with "Kaina sutartinė" and a cut text, houses in Palanga, Kretingalė and on a Kretingos g. in Klaipėda, a house that names no place) | made up 2026-12-05 |
+| `facebook_group_photos.html` | made up, not fetched (hand-made): 2 posts in the same markup for the avatar tests: one profile picture drawn as an svg `image`, one as an `img` inside a link to a profile, each post with one real photo; every address is on `example.invalid`, the name is the placeholder | made up 2026-12-05 |
 
 The vakarurenta fixtures (2026-12-04) are trimmed to the part of the page the spider reads: the
 `div.main-block` with the result cards or the one ad card (and, on the pager fixture, the page's own

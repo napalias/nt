@@ -299,6 +299,20 @@ posts. It still loads the group page once a scan; it does not open posts, commen
   a needs-attention item. Solve it yourself in `pnpm session facebook`, or switch the source
   off again. Nothing tries to get around it.
 
+**What the source does not do yet.** Three things to know before it is switched on:
+
+- Posts that are removed are never switched off. A feed has no last page, so no scan counts as
+  complete; an old post stays active until you run `manage.py retire_listings --source facebook`.
+- The house scan and the plot scan each load the group page, so that is two loads a day (a
+  scan caught up after a missed slot loads it again).
+- Before the source can be switched on, a rule for feed sources has to be built. Today a scan
+  that finds no sale among the newest posts (the normal case) is recorded "empty", two in a
+  row message you "nothing found twice", and the scan-cap warning on `/scans` would show for
+  every scan, because every walk ends cut.
+
+Photo links are stored as Facebook gave them, with its expiry (`oe=`) and signature (`oh=`), and
+stop loading after some days or weeks; the link to the post itself keeps working.
+
 **Undo.** Take `facebook` out of `BROWSER_SESSION_SOURCES` and `pnpm restart`: the scans are
 signed out again. Signing out inside the profile (`pnpm session facebook`, then Facebook's own
 "Atsijungti") removes the session from the profile too.

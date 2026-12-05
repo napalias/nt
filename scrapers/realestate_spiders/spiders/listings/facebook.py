@@ -52,6 +52,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlparse
 
+from apps.listings.blocks import NEEDS_HUMAN_STAT, BlockKind, stat_key
 from apps.listings.normalize import SETTLEMENTS
 from apps.listings.sources import SCAN_AREA
 from apps.listings.textnorm import fold
@@ -228,6 +229,27 @@ def _own(node: Selector) -> bool:
     return len(node.xpath('ancestor-or-self::div[@role="article"]')) <= 1
 
 
+# First path segments of facebook.com links that are not a person's or page's profile.
+NOT_PROFILE = frozenset(
+    {"groups", "commerce", "photo", "photos", "video", "videos", "watch", "reel", "reels"}
+)
+
+
+def _profile_href(href: str) -> bool:
+    """Whether `href` goes to a profile: `profile.php`, `people/...`, `profile.<x>`, or one
+    path segment that is a user name (`/some.name`). Group, Marketplace and photo links are not."""
+    parts = urlparse(href)
+    if parts.netloc and not parts.netloc.endswith("facebook.com"):
+        return False
+    segment = parts.path.strip("/").split("/")[0].lower()
+    return bool(segment) and segment not in NOT_PROFILE
+
+
+def _in_profile_link(node: Selector) -> bool:
+    """Whether `node` sits inside a link to a profile: a poster's avatar is never a photo."""
+    return any(_profile_href(a.attrib["href"]) for a in node.xpath("ancestor::a[@href]"))
+
+
 def _words(node: Selector) -> str:
     """The text of `node` without what sits inside buttons, whitespace collapsed."""
     parts = node.xpath('.//text()[not(ancestor::*[@role="button"])]').getall()
@@ -282,7 +304,7 @@ def _post(article: Selector) -> Post | None:
     photos: list[str] = []
     for src in article.xpath('.//img[contains(@src, "scontent")]'):
         url = src.attrib["src"]
-        if _own(src) and url not in photos:
+        if _own(src) and not _in_profile_link(src) and url not in photos:
             photos.append(url)
 
     return Post(
@@ -319,13 +341,21 @@ def posts_on(response: Response | Selector) -> list[Post]:
 # --- which posts are offers ---------------------------------------------------------------
 
 # Read on folded text (lower case, no diacritics), so "Ieškau" and "ieskau" are one word.
-SALE = re.compile(r"parduod|pardavim|parduos")
-# A "wanted" post may carry a sale word further down; these words in the opening mean wanted.
+# A sale is the poster's own sale verb ("parduodu", "parduoda", "parduodamas/-a/-i/-os",
+# "parduodame") or the noun "pardavimui"; never "parduodate" (a reply cue: "if you sell") or
+# "parduodantys" (a wanted post's "those who sell").
+SALE = re.compile(r"\bparduod(?:u|a|ame|amas|ama|ami|amos)\b|\bpardavim|\bparduos")
+# Words of a wanted post. Where one stands before the post's own sale verb in the opening, the
+# post is wanted; a sale verb ahead of it ("Parduodu namą. Domina tik rimti pirkėjai") keeps it
+# a sale. Before the sale verb or without one in the opening, the first word decides.
 WANTED = re.compile(
-    r"\biesko(?:me|m)\b|\bieskau\b|pirktum|pirkciau|\bperku\b|\bnupirk|gal kas parduod"
-    r"|\biesko\s+(?:\w+\s+){0,2}(?:nam|sodyb|sklyp|but)"
+    r"\biesko(?:me|m)\b|\bieskau\b|\bpirks|\bisigyt|\bdomina\b|pirktum|pirkciau|\bperku\b"
+    r"|\bnupirk|gal kas parduod|\biesko\s+(?:\w+\s+){0,2}(?:nam|sodyb|sklyp|but)"
 )
-RENT = re.compile(r"nuom")
+# A rental by its word forms ("išnuomojamas", "nuomojami", "nuomai", "nuomos kaina"), never
+# "nuomonė"/"nuomone" (an opinion). Judged like WANTED, in the opening and before the sale verb:
+# "Išnuomojamas namas" is a rental, "Parduodamas sklypas, šalia nuomojami namai" is a sale.
+RENT = re.compile(r"\b(?:is)?nuomoj|\bnuomai\b|\bnuomos kaina")
 FLAT = re.compile(r"\bbut(?:as|a|ai|us)\b")
 # "namų"/"namu" is left out: "namų valda" (a plot's purpose), "namų tapkės" (slippers).
 HOUSE = re.compile(r"\bnam(?:as|a|o|ai|elis|eli|ukas|uka|uko)\b|sodyb|kotedz|vasarnam|sodo nam")
@@ -499,12 +529,34 @@ class Verdict:
 
 
 def _kind(opening: str, text: str) -> str:
+    """The kind word that comes first, in the opening, else in the whole text: "a plot where a
+    house may be built" is a plot."""
     for part in (opening, text):
-        if HOUSE.search(part):
+        house, plot = HOUSE.search(part), PLOT.search(part)
+        if house and (not plot or house.start() < plot.start()):
             return "house"
-        if PLOT.search(part):
+        if plot:
             return "plot"
     return ""
+
+
+def _before_sale(pattern: re.Pattern[str], opening: str) -> bool:
+    """Whether `pattern` is in the opening and not after the post's own sale verb."""
+    found = pattern.search(opening)
+    if not found:
+        return False
+    sale = SALE.search(opening)
+    return not sale or found.start() <= sale.start()
+
+
+def _flat(opening: str) -> bool:
+    """A flat word in the opening, with no house word before it ("mūrinio namo 3 aukšte" after
+    "butas" is where the flat is, not a house)."""
+    flat = FLAT.search(opening)
+    if not flat:
+        return False
+    house = HOUSE.search(opening)
+    return not (house and house.start() < flat.start())
 
 
 def judge(post: Post, target: str) -> Verdict:
@@ -513,18 +565,27 @@ def judge(post: Post, target: str) -> Verdict:
     The first reason found is given: "no text", then what the post offers ("wanted", "rent",
     "flat", "no house or plot word", "not for sale": the judge may read these otherwise),
     then the hard filters ("a plot" on the house scan, "a house" on the plot scan, "outside
-    the district", "no place")."""
+    the district", "no place").
+
+    The rules, all read in the opening (OPENING_CHARS after the Marketplace title):
+    - wanted and rent: a WANTED or RENT word that stands before the post's own sale verb (or
+      with no sale verb in the opening) decides; a sale verb first keeps the sale, so
+      "Parduodamas sklypas, šalia nuomojami namai" is a plot sale and "Išnuomojamas namas" a
+      rental. A Marketplace attachment never makes a wanted post a sale.
+    - flat: a flat word with no house word before it ("butas ..., mūrinio namo 3 aukšte").
+    - kind: the house or plot word that comes first ("sklypas, galima statyti namą" is a plot).
+    - sale: the poster's own sale verb anywhere in the text, or a Marketplace attachment."""
     if not post.text and not post.listing_title:
         return Verdict("no text")
     text = fold(f"{post.listing_title}\n{post.text}")
     opening = text[: len(fold(post.listing_title)) + 1 + OPENING_CHARS]
     kind = _kind(opening, text)
     doubt = ""
-    if WANTED.search(opening):
+    if _before_sale(WANTED, opening):
         doubt = "wanted"
-    elif RENT.search(text):
+    elif _before_sale(RENT, opening):
         doubt = "rent"
-    elif FLAT.search(opening) and not HOUSE.search(opening):
+    elif _flat(opening):
         doubt = "flat"
     elif not kind:
         doubt = "no house or plot word"
@@ -674,6 +735,12 @@ class FacebookSpider(BrowserSessionSpider, ListingSpider):
                 capture.wall,
                 ", ".join(capture.clicked) or "nothing",
             )
+            if capture.wall:
+                # The login wall at load, nothing read: a block, not an empty list. Recorded
+                # as BlockDetectionMiddleware records a login (apps/listings/blocks.py), so
+                # the run is blocked/login and the profile needs a person.
+                self.crawler.stats.inc_value(stat_key(BlockKind.LOGIN))
+                self.crawler.stats.set_value(NEEDS_HUMAN_STAT, 1)
             self._end_walk(response.meta["index_url"], WalkEnd.EMPTY)
             return
         page = response
@@ -707,12 +774,15 @@ class FacebookSpider(BrowserSessionSpider, ListingSpider):
                 return None
         text = post.text
         city = verdict.place
+        description = clean_lines(list(post.lines))
+        # The first line of the cleaned text, so a signature line is never the title.
+        first_line = next((line for line in description.splitlines() if line.strip()), "")
         item = ListingItem(
             url=post.url,
             source=self.name,
             source_id=post.post_id,
-            title=post.listing_title or (post.lines[0] if post.lines else ""),
-            description=clean_lines(list(post.lines)),
+            title=post.listing_title or first_line,
+            description=description,
             price=price_of(post),
             currency=currency_of(post.price_text),
             property_type=self.target,

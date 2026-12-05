@@ -5,7 +5,8 @@
 `facebook_group_signed_out.html` is the real signed-out page of the group (2026-12-04), trimmed
 and with every name, profile link, id and photo URL replaced. It held no house or plot for sale
 in the district, so `facebook_group_variants.html` carries made-up posts in the same markup for
-the cases it lacked. `FakePage` stands in for the browser to test the scroll and the wall.
+the cases it lacked. `facebook_group_photos.html` is made up too: avatars and photos.
+`FakePage` stands in for the browser to test the scroll and the wall.
 """
 
 import asyncio
@@ -13,6 +14,7 @@ import random
 import unittest
 from unittest import mock
 
+from apps.listings.blocks import NEEDS_HUMAN_STAT, BlockKind, stat_key
 from apps.listings.sources import SCAN_AREA, get_source
 from scrapy.http import HtmlResponse
 from scrapy_playwright.page import PageMethod
@@ -33,6 +35,7 @@ from realestate_spiders.spiders.listings.base import ListingSpider
 from realestate_spiders.spiders.listings.facebook import (
     FacebookSpider,
     FeedCapture,
+    Post,
     posts_on,
     read_feed,
 )
@@ -41,6 +44,7 @@ GROUP_URL = "https://www.facebook.com/groups/2488585661395710/"
 POST = "https://www.facebook.com/groups/2488585661395710/posts/{}/"
 REAL = "facebook_group_signed_out.html"
 VARIANTS = "facebook_group_variants.html"
+PHOTOS = "facebook_group_photos.html"
 
 
 def spider(**kwargs) -> FacebookSpider:
@@ -278,6 +282,158 @@ class OffersTest(unittest.TestCase):
         self.assertEqual(sorted(items), ["8000000000000002"])
 
 
+def made(text: str, *, title: str = "", listing: bool = False, place: str = "") -> Post:
+    """A post written by hand: its lines are the lines of `text`."""
+    return Post(
+        post_id="7000000000000001",
+        url=POST.format("7000000000000001"),
+        lines=tuple(text.split("\n")),
+        truncated=False,
+        posted="",
+        listing_id="7100000000000001" if listing else "",
+        listing_title=title,
+        listing_place=place,
+    )
+
+
+def reason(text: str, target: str = "house", **kwargs) -> str:
+    return facebook.judge(made(text, **kwargs), target).reason
+
+
+def stored(text: str, target: str, **kwargs) -> bool:
+    """Whether the `target` scan stores a post with this text (the judge is off)."""
+    item = spider(target=target)._item(made(text, **kwargs), page(VARIANTS))
+    return item is not None and bool(item["_house_ad_heuristic"])
+
+
+class FlatKindWantedAndRentTest(unittest.TestCase):
+    """R1 to R4 of the audit: what is a flat, a plot, a wanted post and a rental."""
+
+    def test_a_flat_in_a_house_is_a_flat_not_a_house(self) -> None:
+        text = "Parduodamas 2 kambarių butas Kretingoje, mūrinio namo 3 aukšte. Kaina 65000 €"
+        self.assertEqual(reason(text), "flat")
+        self.assertFalse(stored(text, "house"))
+        self.assertFalse(stored(text, "plot"))
+
+    def test_a_house_word_before_the_flat_word_keeps_the_house(self) -> None:
+        text = "Parduodamas namas Kretingoje, kitoje namo pusėje butas šeimininkui. Kaina 90000 €"
+        self.assertEqual(reason(text), "")
+
+    def test_a_plot_where_a_house_may_be_built_is_a_plot(self) -> None:
+        text = "Parduodamas 12 a sklypas Kretingoje, galima statyti namą. Kaina 20000 €"
+        self.assertEqual(reason(text, "plot"), "")
+        self.assertTrue(stored(text, "plot"))
+        self.assertFalse(stored(text, "house"))
+        self.assertEqual(reason(text, "house"), "a plot")
+
+    def test_the_kind_word_that_comes_first_decides(self) -> None:
+        house = "Parduodamas namas Kretingoje su 15 a sklypu. Kaina 90000 €"
+        self.assertTrue(stored(house, "house"))
+        self.assertFalse(stored(house, "plot"))
+
+    def test_wanted_posts_are_not_sales_whatever_they_carry(self) -> None:
+        text = "Pirksiu sklypą Kretingos rajone"
+        for target in ("house", "plot"):
+            self.assertEqual(reason(text, target, listing=True), "wanted", target)
+            self.assertFalse(stored(text, target, listing=True), target)
+        text = "Šeima norėtų įsigyti sodybą Kretingos rajone. Jei parduodate, rašykite"
+        self.assertEqual(reason(text), "wanted")
+        self.assertFalse(stored(text, "house"))
+        for wanted in (
+            "Pirksime namą Kretingoje",
+            "Domina namas Kretingoje, gali būti senas",
+            "Ieškome sodybos Kretingos r.",
+            "Ieskom namo Kretingoje",
+            "Norime isigyti namą Kretingoje",
+        ):
+            self.assertEqual(reason(wanted), "wanted", wanted)
+
+    def test_a_sale_in_the_posters_own_voice_stays_a_sale(self) -> None:
+        for sale in (
+            "Parduodu namą Kretingoje. Domina tik rimti pirkėjai",
+            "Parduodame namą Kretingoje. Kaina 80000 €",
+            "Kretingoje parduoda namą savininkas",
+        ):
+            self.assertEqual(reason(sale), "", sale)
+
+    def test_only_a_sale_verb_in_the_posters_voice_counts_as_a_sale(self) -> None:
+        for other in (
+            "Namas Kretingoje, jei parduodate, rašykite",
+            "Namas Kretingoje, parduodantys",
+        ):
+            self.assertEqual(reason(other), "not for sale", other)
+        # A Marketplace listing on a post with no wanted word still stands for a sale.
+        self.assertEqual(reason("Namas Kretingoje", listing=True), "")
+
+    def test_rent_is_judged_by_its_word_forms_in_the_opening_before_any_sale_verb(self) -> None:
+        self.assertEqual(reason("Išnuomojamas namas Kretingoje"), "rent")
+        self.assertEqual(reason("Nuomojamas namas Kretingoje, 500 € per mėn."), "rent")
+        self.assertEqual(reason("Namas Kretingoje nuomai"), "rent")
+        self.assertEqual(reason("Namas Kretingoje, nuomos kaina 500 €"), "rent")
+        # The sale verb stands first: a rental next door is not this post's offer.
+        near = "Parduodamas sklypas Kretingoje 15 a., šalia nuomojami namai"
+        self.assertEqual(reason(near, "plot"), "")
+        self.assertTrue(stored(near, "plot"))
+        opinion = "Parduodamas namas Kretingoje. Mano nuomone, puiki vieta"
+        self.assertEqual(reason(opinion), "")
+        self.assertTrue(stored(opinion, "house"))
+        # Far past the opening a rental word says nothing.
+        late = "Parduodamas namas Kretingoje. " + "Gražus ir tvarkingas. " * 15 + "Nuomojami butai."
+        self.assertEqual(reason(late), "")
+
+    def test_inputs_the_audit_found_correct_stay_correct(self) -> None:
+        self.assertEqual(reason("Parduodamas namas Palangoje"), "outside the district")
+        self.assertEqual(
+            reason("Parduodamas namas", listing=True, place="Klaipėda"), "outside the district"
+        )
+        self.assertEqual(
+            reason("Parduodamas namas Kretingos g., Klaipėdoje"), "outside the district"
+        )
+        self.assertEqual(reason("Parduodamas namas netoli Palangos, Kretingos r."), "")
+        gaudutis = facebook.judge(made("Parduodamas namas Salantų sen. Gaudučiuose"), "house")
+        self.assertEqual((gaudutis.reason, gaudutis.place), ("", "Salantai"))
+        garden = facebook.judge(made("Parduodamas sodo namas Darbėnuose, 6 arai"), "house")
+        self.assertEqual((garden.reason, garden.place), ("", "Darbėnai"))
+        self.assertEqual(reason("Išnuomojamas namas Kretingoje"), "rent")
+        self.assertEqual(reason("Keičiu namą Kretingoje į butą"), "not for sale")
+        self.assertEqual(reason("Parduodamas namas, kaina sutartinė"), "no place")
+
+
+class TitleTest(unittest.TestCase):
+    def test_the_title_is_the_first_line_of_the_cleaned_description(self) -> None:
+        text = "Agentas Pavardenis, tel. +370 600 00000\nParduodamas namas Kretingoje, 120 kv. m."
+        item = spider()._item(made(text), page(VARIANTS))
+        self.assertIsNotNone(item)
+        self.assertEqual(item["title"], "Parduodamas namas Kretingoje, 120 kv. m.")
+        self.assertNotIn("Agentas", dumped(item))
+        self.assertNotIn("+370", dumped(item))
+
+    def test_a_marketplace_title_still_wins(self) -> None:
+        item = spider()._item(made("Parduodamas namas Kretingoje", title="Namas"), page(VARIANTS))
+        self.assertEqual(item["title"], "Namas")
+
+
+class PhotosTest(unittest.TestCase):
+    """Made-up markup with a profile picture drawn as an svg image and as a linked img."""
+
+    def posts(self) -> dict:
+        return {p.post_id: p for p in posts_on(page(PHOTOS))}
+
+    def test_an_svg_avatar_is_never_a_photo(self) -> None:
+        post = self.posts()["6000000000000001"]
+        self.assertEqual(post.photos, ("https://scontent.example.invalid/photo.jpg",))
+
+    def test_an_image_inside_a_link_to_a_profile_is_never_a_photo(self) -> None:
+        post = self.posts()["6000000000000002"]
+        self.assertEqual(post.photos, ("https://scontent.example.invalid/photo2.jpg",))
+
+    def test_no_avatar_reaches_an_item(self) -> None:
+        for post in self.posts().values():
+            item = spider()._item(post, page(PHOTOS))
+            self.assertIsNotNone(item)
+            self.assertFalse([u for u in item["photo_urls"] if "avatar" in u])
+
+
 class CapturedPageTest(unittest.TestCase):
     """The callback reads what `read_feed` kept, not the page as it stood at the end."""
 
@@ -301,6 +457,33 @@ class CapturedPageTest(unittest.TestCase):
             out = list(sp.parse_index(self.response(capture, read_fixture(VARIANTS))))
         self.assertEqual(out, [])
         self.assertEqual(walk_ends(sp), {"empty": 1})
+
+    def test_a_wall_at_load_with_nothing_read_is_recorded_as_a_login_block(self) -> None:
+        capture = FeedCapture(html=None, wall=True, landed=GROUP_URL)
+        sp = spider()
+        with self.assertLogs(sp.logger.logger, "WARNING"):
+            out = list(sp.parse_index(self.response(capture, read_fixture(VARIANTS))))
+        self.assertEqual(out, [])
+        stats = sp.crawler.stats
+        self.assertEqual(stats.get_value(stat_key(BlockKind.LOGIN)), 1)
+        self.assertEqual(stats.get_value(NEEDS_HUMAN_STAT), 1)
+
+    def test_a_page_with_posts_records_no_block(self) -> None:
+        for wall in (False, True):  # a wall met while scrolling keeps the copy before it
+            capture = FeedCapture(html=read_fixture(VARIANTS), steps=1, wall=wall)
+            sp = spider()
+            list(sp.parse_index(self.response(capture, "<html></html>")))
+            stats = sp.crawler.stats
+            self.assertIsNone(stats.get_value(stat_key(BlockKind.LOGIN)), wall)
+            self.assertIsNone(stats.get_value(NEEDS_HUMAN_STAT), wall)
+
+    def test_a_page_that_is_not_the_group_is_left_to_the_block_detection(self) -> None:
+        capture = FeedCapture(html=None, wall=False, landed="https://www.facebook.com/login/")
+        sp = spider()
+        with self.assertLogs(sp.logger.logger, "WARNING"):
+            list(sp.parse_index(self.response(capture, "<html></html>")))
+        self.assertIsNone(sp.crawler.stats.get_value(stat_key(BlockKind.LOGIN)))
+        self.assertIsNone(sp.crawler.stats.get_value(NEEDS_HUMAN_STAT))
 
 
 # --- The browser page -----------------------------------------------------------------------
