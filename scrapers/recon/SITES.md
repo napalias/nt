@@ -788,3 +788,72 @@ districts with few ads (one with 1 house, one empty). The proving crawls then se
   link) and the contact form are never read. A broker's name, job title, phone and e-mail also stand at
   the end of 5 of the 6 descriptions: cut by `clean_lines` (checked on the five unredacted pages).
 - **Cost.** One request per list and one per ad: 3 requests for the houses, 7 for the plots; 3 s apart.
+
+## savasbustas (2026-12-05, proved by real crawls the same day)
+
+Scope: houses, homesteads, garden houses and plots for sale in Kretinga district on savasbustas.lt,
+the site of a Šiauliai agency ("Savas būstas") with a few Kretinga district ads. Plain HTTP, Laravel,
+no wall, no login; the site sets only its own session and XSRF cookies. 15 single requests by hand,
+3 s or more apart, a normal browser user agent: the home page, the four district lists, an unfiltered
+house list (pages 1 and 2), one empty list, seven ad pages. The proving crawls then sent 7 (houses,
+`max_pages=1`) and 3 (plots) requests, both `finish_reason: finished`, no error.
+
+- **Lists, with the district in the path.** `/objektai/<category>/kretingos-rajone`, counted
+  2026-12-05: `namai-pardavimui` 1, `sodybos` 2, `sodai` 1, `sklypai` 2 ("Rasta: N objektai"). The
+  home page's menu names no Kretinga link; the path works for any district all the same (the page's
+  filter chip reads "Kretingos r."). Other categories (`butai-pardavimui`, `patalpos-pardavimui`,
+  `garazai`, `kita`, the three `*-nuomai`) were not walked: the scan wants houses and plots for sale.
+  The house scan walks `namai-pardavimui`, `sodybos` and `sodai`; the plot scan `sklypai`.
+- **One record, three lists.** The Daubėnai garden house is three records, one per category: id 756
+  in `sodai`, 132 in `namai-pardavimui`, 130 in `sodybos`, each with its own slug (`...-kretingos-r`,
+  `-r-1`, `-r-2`), photos folder, publish date and a slightly different fact set. The Kopų g. plot is
+  two (174 and 310, `-g` and `-g-1`) with different prices (17 900 and 19 200 €); the description
+  text of the twin says 24 200 € under a header price of 19 200 €. No record was seen in two lists
+  at once.
+- **Cards.** `div.grid-3 a.card--vertical` (href `/objektas/<slug>`), 12 a page. A reserved ad's card
+  is `card--closed card--reserved` with `span.card__status--reserved` "Rezervuota"; a sold one is
+  `card--closed card--sold` with "Parduota" (seen only among the similar ads of an ad page).
+- **Pagination.** `?page=N`, 12 ads a page; the unfiltered house list says "Rasta: 57 objektai" and
+  has 5 pages (page 2 answered with its own canonical `?page=2`). The pager
+  (`nav.pagination`, `span.pagination__mobile-info` "2 / 5") is drawn only past one page, so no
+  district list has one. A list's own words give the end: `.results-bar__count strong` and the
+  ItemList `numberOfItems` in its `ld+json` say N, and the walk must have seen N links. A pager,
+  when drawn, must name the page asked for as the last. The last page of the 57 was not requested,
+  so that case is tested on a page changed by hand.
+- **Empty list.** "Rasta: 0 objektai" over "Nerasta objektų pagal pasirinktus filtrus." with no
+  card and no `numberOfItems` (read on `/objektai/namai-nuomai/kretingos-rajone`).
+- **Ad page.** `badge--type` over the heading is the category ("Namai pardavimui", "Sodybos",
+  "Sodai", "Sklypai" seen). Under the heading an address line "Miško g. 76, Daubėnų k., Kretingos
+  r." (street, settlement, district; "Platelių, Kretingos r." and "Kopų g., Kretingos r." too), the
+  price (`listing-header__price`, "34 500 €") and `.specs-grid__item` label and value pairs in two
+  grids ("Pagrindinė informacija", "Techninė informacija"): `Tipas` (not on every page: "Sodo
+  namelis su sklypu", "Sodo namas", "Sodyba"), `Vietovė` (not on every page and written three ways:
+  "Kretingos raj.", "Kretingos r.", "Kretinga"), `Bendras plotas (m²)`, `Sklypo plotas (a)`,
+  `Kambarių sk.`, `Namo aukštų sk.`, `Statybos data`, `Pastato tipas`, `Šildymas` (one page),
+  `Žemės paskirtis`, `Vandentiekis`, `Kanalizacija`, `Dujos`. The decimal mark is a dot ("66.39
+  m²", "8.95 a"). "Skelbimo ID: N" (`.listing-meta__id`) is the site's own id of the record.
+  `ul.listing-features__list` holds the ticked features ("Elektra", "Šulinys"); a plot page had
+  none. The description is `div.listing-description` with `<br>` breaks; its end is the agency's
+  standing text, the broker's name with a licence number, phone and e-mail.
+- **Map pin.** `var lat = 55.987993; var lng = 21.253063;` in an inline script; the three
+  records of one object share it. Ads with no coordinates would show "Koordinatės neprieinamos".
+  The Kopų g. plot's pin (55.9145, 21.1170) lies about 3 km east of Palanga's centre while its text
+  says Kretinga town: not checked on a map. The Platelių ad's pin (56.0658, 21.5874) fits its text
+  (Laivių k., 3 km from Salantai; "Platelių" is the street, not the town of Plateliai).
+- **Photos.** `#listing-gallery[data-images]`, a JSON list of `{url, thumb, srcset, ...}` with
+  relative `/storage/listings/<id>/<uuid>_large.webp` (23 on the Daubėnai ad).
+- **Status.** The reserved ad (a Šiaulių r. house, read once) shows `span.badge.listing-status-badge`
+  "Rezervuota" in `.listing-header__info`, an overlay in the gallery and `LimitedAvailability` in
+  its `ld+json`; the Kretinga ads show none and say `InStock`. The page of a sold ad was not seen.
+  A "similar ads" block under the ad holds cards of other ads (one was "Parduota"): never read.
+- **Contact data.** The broker card (name, role, phone, e-mail, photo) and the description's last
+  lines carry them: the card is never read, the lines are cut. The page's inline script holds a
+  Google Maps key, which is not copied to a fixture.
+- **District rule.** The scan keeps an ad only when the last part of its address line is
+  "Kretingos r." (made "Kretingos r. sav."). The category list's filter is not trusted alone, and
+  neither is the heading ("KRETINGOS R." stands in the Daubėnai headings and in the address).
+- **Cost.** A scan opens 3 lists and 4 ads (houses) and 1 list and 2 ads (plots): 10 requests, about
+  30 seconds at 3 s.
+- **Not proven.** Page 2 or later of any district list (none has one); the last page of a list with
+  a pager; the badge of a sold ad on an ad page; any category beyond the four read; a garden ad that
+  is a plot only; a list entry that stays on a list after its ad was removed.

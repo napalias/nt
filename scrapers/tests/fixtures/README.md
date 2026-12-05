@@ -344,3 +344,18 @@ for every original name, phone and e-mail. 12 requests in all, 3 s or more apart
 user agent. A throwaway script outside the repo built them from the saved pages. One more run,
 of the spider over the five unredacted ad pages (kept outside the repo, not part of the tests),
 found none of the original names, phones or e-mails in any item.
+
+The savasbustas fixtures (2026-12-05) are real pages, trimmed to what the spider reads. Ad pages:
+the gallery tag (first 4 photos, no `srcset`), the heading block, the spec grids, the description,
+the feature list and the `listing-meta` id, the broker card (kept because the spider must never read
+it) and the three `var` lines of the map script (the page's Google Maps key is dropped); the reserved
+page also keeps its "similar ads" block, with a sold card. List pages: the count line, the ItemList
+block, the cards (3 of 12 on the two unfiltered pages, with the count and the pager as the site
+drew them) and the pager. Names are `Agentas Pavardenis`, phones `+370 600 00000`, e-mails
+`agent@example.invalid`, licence numbers `0000000`, broker photos a placeholder path.
+`savasbustas_detail_sodai/namai/sodyba` are the three records of one object (ids 756, 132, 130),
+`savasbustas_detail_plot` and `_plot_twin` the two of one plot (174, 310),
+`savasbustas_detail_plateliai` a homestead with no `Tipas` row and a street-less address (117),
+`savasbustas_detail_reserved` a reserved house of Šiaulių r. (134). `savasbustas_index_empty` is the
+district's rentals list, empty that day. The tests change these pages by hand for what the site was
+not seen to do (a last page with a pager, a count that is not reached, a sold badge, other kinds).

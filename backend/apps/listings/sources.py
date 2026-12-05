@@ -837,6 +837,36 @@ SOURCES: tuple[Source, ...] = (
         ),
     ),
     Source(
+        spider="savasbustas",
+        label="Savas būstas",
+        kind=Kind.LISTING,
+        fetch_mode=FetchMode.PLAIN,
+        delay_s=3,
+        schedule=Schedule(hour=5, minute=25),
+        enabled=False,  # built 2026-12-05; switched on once its proving crawls are read
+        # A Šiauliai agency. Its district filter is a path (`/<category>/kretingos-rajone`).
+        # Houses are spread over three categories (Namai pardavimui, Sodybos, Sodai), each
+        # walked once; plots are the Sklypai list.
+        targets=(
+            *_houses(
+                "https://www.savasbustas.lt/objektai/namai-pardavimui/kretingos-rajone",
+                "https://www.savasbustas.lt/objektai/sodybos/kretingos-rajone",
+                "https://www.savasbustas.lt/objektai/sodai/kretingos-rajone",
+            ),
+            _plots("https://www.savasbustas.lt/objektai/sklypai/kretingos-rajone"),
+        ),
+        spider_args={**_REGION, "max_pages": "4"},
+        note=(
+            "Plain HTML (Laravel), counted 2026-12-05: 1 house, 2 homesteads, 1 garden house "
+            "and 2 plots for Kretingos r., all on one page each (12 ads fit a page, ?page=N, "
+            "the pager is drawn only past one page). A list says Rasta: N and the walk ends "
+            "when it has seen N. The same object is several records on the site, each with its "
+            "own Skelbimo ID: the Daubėnai garden house three times (one per category), the "
+            "Kopų g. plot twice with different prices. The spider keeps each record under its "
+            "own id and the dedup of the app joins them. A reserved ad shows a Rezervuota badge."
+        ),
+    ),
+    Source(
         spider="infostatyba",
         label="Infostatyba",
         kind=Kind.GOV,

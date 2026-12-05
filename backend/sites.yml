@@ -116,6 +116,10 @@ sites:
     url: "https://www.naminta.lt/"
     spider: naminta
     note: The district filter is sent as a form (NT_SOURCES.md, "Source search of 5 Dec 2026").
+  - name: "savasbustas.lt"
+    url: "https://www.savasbustas.lt/objektai/namai-pardavimui/kretingos-rajone"
+    spider: savasbustas
+    note: A Šiauliai agency with a few Kretinga district ads (1 house, 2 homesteads, 1 garden house, 2 plots on 2026-12-05), the district is a path of its category lists, plain HTML. The same object is several records with their own ids.
   - name: "avitera.lt"
     url: "https://www.avitera.lt/lt/sklypai-zeme"
     spider: avitera
