@@ -118,7 +118,7 @@ class TestRequestOpen:
 
     def test_only_registry_sources(self, online):
         with pytest.raises(InvalidRequest, match="Nežinomas šaltinis"):
-            live_browser.request_open("facebook")
+            live_browser.request_open("nera-tokio")
         assert not LiveBrowserSession.objects.exists()
 
     def test_off_site_page_is_refused(self, online):

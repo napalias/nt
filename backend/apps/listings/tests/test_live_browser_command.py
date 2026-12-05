@@ -42,7 +42,7 @@ def test_open_refuses_like_the_page(online):
     with pytest.raises(CommandError, match="šaltinio svetainės"):
         _run("open", "skelbiu", "https://evil.example/")
     with pytest.raises(CommandError, match="Nežinomas šaltinis"):
-        _run("open", "facebook")
+        _run("open", "nera-tokio")
 
 
 def test_open_while_offline():
@@ -65,4 +65,4 @@ def test_scan_queues_a_manual_run():
 
 def test_scan_of_an_unknown_source():
     with pytest.raises(CommandError):
-        _run("scan", "facebook")
+        _run("scan", "nera-tokio")

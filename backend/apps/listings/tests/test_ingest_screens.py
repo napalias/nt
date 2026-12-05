@@ -94,9 +94,9 @@ class TestValidityExpiredQuestion:
 
 
 class TestMixedFeedFlag:
-    def test_only_the_three_mixed_feeds_are_flagged(self):
+    def test_only_the_mixed_feeds_are_flagged(self):
         flagged = {s.spider for s in SOURCES if s.mixed_feed}
-        assert flagged == {"skelbiu", "alio", "kretingosskelbimai"}
+        assert flagged == {"skelbiu", "alio", "kretingosskelbimai", "facebook"}
 
 
 class TestScreenedDropsAreNotTrouble:

@@ -90,7 +90,7 @@ class TestLiveBrowser:
         assert _post(client, "open", {}).status_code == 422
 
     def test_open_an_unknown_source(self, client, online):
-        response = _post(client, "open", {"source": "facebook"})
+        response = _post(client, "open", {"source": "nera-tokio"})
         assert response.status_code == 422
         assert "Nežinomas šaltinis" in response.json()["detail"]
 
