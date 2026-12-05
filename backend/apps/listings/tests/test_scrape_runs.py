@@ -114,6 +114,89 @@ class TestSiteListsNone:
         assert holds_active_ads("pamario-nt", "plot") is True
 
 
+class TestListsNoneOfOurs:
+    """A list read to its end on which every ad was another place or kind, with no active ad
+    of that source and type held, is an ok scan too. A small agency's whole list is walked and
+    the district's ads picked out of it (ntkomanda's 11 plots on 5 Dec 2026: none in the
+    district); "nothing of ours today" is not a broken scan and must not report one daily."""
+
+    READ = {
+        "finish_reason": "finished",
+        "response_received_count": 3,
+        "nt/walks_started": 1,
+        "nt/walks_ended": 1,
+        "nt/links_seen": 11,
+        "nt/links_skipped": 9,  # cards that named another place: not followed
+        "nt/details_skipped": 2,  # ad pages of another kind or place
+        "nt/none_listed_agreed": 1,
+    }
+
+    def test_every_ad_turned_away_and_none_held_is_ok(self):
+        fields = summarize_stats(self.READ)
+        assert fields["status"] == ScrapeRun.Status.OK
+        assert fields["walk_complete"] is True
+        assert fields["links_seen"] == 11
+
+    def test_without_the_recorders_word_it_stays_empty(self):
+        # Ads are held (the recorder did not agree): gone, or the place filter broke.
+        stats = {key: value for key, value in self.READ.items() if key != "nt/none_listed_agreed"}
+        assert summarize_stats(stats)["status"] == ScrapeRun.Status.EMPTY
+
+    def test_an_ad_page_nobody_accounted_for_keeps_it_empty(self):
+        # Two ad pages were asked for and one was counted: the other failed or was lost.
+        stats = {**self.READ, "nt/details_skipped": 1}
+        assert summarize_stats(stats)["status"] == ScrapeRun.Status.EMPTY
+
+    def test_a_cut_walk_keeps_it_empty(self):
+        stats = {**self.READ, "nt/walks_ended": 0, "nt/walks_cut": 1}
+        assert summarize_stats(stats)["status"] == ScrapeRun.Status.EMPTY
+
+    def test_a_failed_walk_keeps_it_empty(self):
+        stats = {**self.READ, "nt/walks_ended": 0, "nt/walks_failed": 1}
+        assert summarize_stats(stats)["status"] == ScrapeRun.Status.EMPTY
+
+    def test_an_empty_first_page_without_the_sites_word_keeps_it_empty(self):
+        stats = {**self.READ, "nt/walks_started": 2, "nt/walks_empty": 1}
+        assert summarize_stats(stats)["status"] == ScrapeRun.Status.EMPTY
+
+    def test_one_list_read_and_one_the_site_calls_empty_is_ok(self):
+        # avitera's house scan of 5 Dec 2026: one list held 7 ads of other places, the other
+        # said "Objektų nerasta".
+        stats = {**self.READ, "nt/walks_started": 2, "nt/walks_empty": 1}
+        fields = summarize_stats({**stats, "nt/walks_none_listed": 1})
+        assert fields["status"] == ScrapeRun.Status.OK
+        assert fields["walk_complete"] is False  # an empty first page is never the natural end
+
+    def test_a_walk_that_never_reported_an_end_keeps_it_empty(self):
+        stats = {**self.READ, "nt/walks_started": 2}
+        assert summarize_stats(stats)["status"] == ScrapeRun.Status.EMPTY
+
+    def test_an_error_keeps_it_empty(self):
+        # A kind the spider was never shown is logged as an error: a person looks.
+        assert summarize_stats({**self.READ, "log_count/ERROR": 1})["status"] == (
+            ScrapeRun.Status.EMPTY
+        )
+
+    def test_a_dropped_ad_keeps_it_empty(self):
+        stats = {**self.READ, "nt/links_skipped": 10, "nt/details_skipped": 0}
+        assert summarize_stats({**stats, "item_dropped_count": 1})["status"] == (
+            ScrapeRun.Status.EMPTY
+        )
+
+    def test_no_ad_read_at_all_is_not_this_rule(self):
+        stats = {**self.READ, "nt/links_seen": 0, "nt/links_skipped": 0, "nt/details_skipped": 0}
+        assert summarize_stats(stats)["status"] == ScrapeRun.Status.EMPTY
+
+    def test_a_block_still_wins(self):
+        stats = {**self.READ, "downloader/response_status_count/403": 1}
+        assert summarize_stats(stats)["status"] == ScrapeRun.Status.BLOCKED
+
+    def test_a_crawl_that_did_not_finish_is_not_ok(self):
+        assert summarize_stats({**self.READ, "finish_reason": "shutdown"})["status"] == (
+            ScrapeRun.Status.FAILED
+        )
+
+
 class TestWalkComplete:
     """ScrapeRun.walk_complete from the ListingSpider walk stats (#4, removed ads)."""
 

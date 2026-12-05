@@ -24,6 +24,7 @@ from apps.listings.scrape_runs import (  # noqa: E402
     DroppedItemLog,
     clip_start_url,
     holds_active_ads,
+    lists_none_of_ours,
     normalize_drop_reason,
     site_lists_none,
     spider_args_from_argv,
@@ -163,11 +164,14 @@ class ScrapeRunRecorder:
         self._apply_lifecycle(spider)
 
     def _agree_none_listed(self, spider: Spider, reason: str) -> None:
-        """A list the site itself says is empty is a good scan only while no active ad of that
-        source and type is held (scrape_runs.holds_active_ads): then NONE_AGREED_STAT lets
+        """A list with nothing for us is a good scan only while no active ad of that source
+        and type is held (scrape_runs.holds_active_ads): then NONE_AGREED_STAT lets
         summarize_stats call the run ok. Asked once, on close, and only when every walk met the
-        site's "nothing listed". A failing lookup agrees to nothing: the run stays "empty"."""
-        if not site_lists_none({**self.stats.get_stats(), "finish_reason": reason}):
+        site's "nothing listed" or the lists were read to their end and every ad on them was
+        turned away on purpose (scrape_runs.lists_none_of_ours). A failing lookup agrees to
+        nothing: the run stays "empty"."""
+        stats = {**self.stats.get_stats(), "finish_reason": reason}
+        if not (site_lists_none(stats) or lists_none_of_ours(stats)):
             return
         try:
             if not holds_active_ads(spider.name, self.property_type):

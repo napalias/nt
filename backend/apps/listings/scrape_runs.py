@@ -57,9 +57,17 @@ INCOMPLETE_WALK_STATS = (WALKS_CUT_STAT, WALKS_FAILED_STAT, WALKS_EMPTY_STAT)
 # An empty first page on which the site itself said it lists nothing ("Rasti: 0"); counted by
 # ListingSpider beside WALKS_EMPTY_STAT, never instead of it.
 WALKS_NONE_STAT = "nt/walks_none_listed"
-# Set by the scrapers' ScrapeRunRecorder on close: every walk met the site's "nothing listed"
-# and no active ad of that source and type is held (site_lists_none, holds_active_ads).
+# Set by the scrapers' ScrapeRunRecorder on close: the site lists nothing for this scan (every
+# walk met its "nothing listed", or the lists were read to their end and every ad on them was
+# another place or kind) and no active ad of that source and type is held (site_lists_none,
+# lists_none_of_ours, holds_active_ads).
 NONE_AGREED_STAT = "nt/none_listed_agreed"
+# What a ListingSpider counts on the way: distinct ad links found on index pages, those of
+# them a spider chose not to follow (a card that names another place), and ad pages it read
+# and turned away on purpose (another kind, another place).
+LINKS_SEEN_STAT = "nt/links_seen"
+LINKS_SKIPPED_STAT = "nt/links_skipped"
+DETAILS_SKIPPED_STAT = "nt/details_skipped"
 
 
 def clip_start_url(url: str) -> str:
@@ -125,12 +133,38 @@ def site_lists_none(stats: Mapping) -> bool:
     )
 
 
+def lists_none_of_ours(stats: Mapping) -> bool:
+    """Whether a finished crawl read its lists to the end and every ad on them was turned away
+    on purpose: the card named another place (a link not followed) or the ad's own page was
+    another kind or place (DETAILS_SKIPPED_STAT).
+
+    That is a small agency's whole list on a day it has nothing in the scan area: read, and
+    none of it ours. Every walk must have reached its natural end or met the site's own
+    "nothing listed"; a walk that was cut, failed, never reported, or stopped on an empty first
+    page without the site's word says nothing. So does an ad page that was asked for and not
+    counted (it failed, or the spider left it without saying why): the numbers then differ.
+    No ad read at all is not this rule (site_lists_none is)."""
+    started = stats.get(WALKS_STARTED_STAT) or 0
+    if stats.get("finish_reason", "") != "finished" or started <= 0:
+        return False
+    none = stats.get(WALKS_NONE_STAT, 0)
+    if stats.get(WALKS_CUT_STAT, 0) or stats.get(WALKS_FAILED_STAT, 0):
+        return False
+    if stats.get(WALKS_EMPTY_STAT, 0) != none or stats.get(WALKS_ENDED_STAT, 0) + none != started:
+        return False
+    seen = stats.get(LINKS_SEEN_STAT, 0)
+    followed = seen - stats.get(LINKS_SKIPPED_STAT, 0)
+    return seen > 0 and followed == stats.get(DETAILS_SKIPPED_STAT, 0)
+
+
 def holds_active_ads(spider: str, property_type: str) -> bool:
     """Whether an active ad of this source is held, of `property_type` when the crawl has one.
 
-    Asked when the site says it lists nothing: with none held the two agree and the scan is in
-    order. With ads held they are gone, or the search URL drifted to a filter that finds
-    nothing; no page can tell which, so the run stays "empty" and a person looks."""
+    Asked when the site lists nothing for the scan (its own "nothing listed", or lists read to
+    the end with none of ours on them): with none held the two agree and the scan is in order.
+    With ads held they are gone, or the search URL drifted to a filter that finds nothing, or
+    the spider's place filter stopped matching; no page can tell which, so the run stays
+    "empty" and a person looks."""
     rows = Listing.objects.filter(source=spider, is_active=True)
     if property_type:
         rows = rows.filter(property_type=property_type)
@@ -198,8 +232,9 @@ def summarize_stats(stats: Mapping) -> dict:
     failed: the crawl did not finish normally, and not because a site blocked it.
     blocked: nothing saved and a block was hit (this includes Scrapy closing the crawl with
     "robotstxt_denied"). empty: nothing saved, no block; but ok when nothing was found, the
-    site itself said it lists nothing and no active ad of that source and type is held
-    (NONE_AGREED_STAT): that is a list that is empty, not a scan that is broken. partial: saved
+    site itself said it lists nothing or its lists were read to the end with none of ours on
+    them, and no active ad of that source and type is held (NONE_AGREED_STAT): that is a list
+    with nothing for us, not a scan that is broken. partial: saved
     some, but logged errors, got 401/403/429 answers or a block page, dropped more than 30% of
     what it found, or tripped the mass-sold guard. ok: the rest. walk_complete: see
     walk_complete_from_stats.
@@ -224,7 +259,10 @@ def summarize_stats(stats: Mapping) -> dict:
         status = ScrapeRun.Status.BLOCKED
     elif saved == 0:
         agreed_none = bool(
-            stats.get(NONE_AGREED_STAT) and found == 0 and not errors and site_lists_none(stats)
+            stats.get(NONE_AGREED_STAT)
+            and found == 0
+            and not errors
+            and (site_lists_none(stats) or lists_none_of_ours(stats))
         )
         status = ScrapeRun.Status.OK if agreed_none else ScrapeRun.Status.EMPTY
     elif errors or block_kind is not None or dropped_too_many or stats.get(SOLD_DOUBTED_STAT):

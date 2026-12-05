@@ -408,6 +408,36 @@ class NoneListedTest(unittest.TestCase):
         self.assertIsNone(agreed)
         lookup.assert_not_called()
 
+    # A list read to its end on which every ad was another place or kind (a small agency's
+    # whole list on a day it has nothing in the district) is asked about the same way.
+    READ = {
+        "nt/walks_started": 1,
+        "nt/walks_ended": 1,
+        "nt/links_seen": 11,
+        "nt/links_skipped": 9,
+        "nt/details_skipped": 2,
+    }
+
+    def test_a_list_read_with_none_of_ours_and_none_held_agrees(self) -> None:
+        agreed, lookup = self._crawl(False, **self.READ)
+        self.assertEqual(agreed, 1)
+        lookup.assert_called_once_with("pamario-nt", "plot")
+
+    def test_a_list_read_with_none_of_ours_while_ads_are_held_does_not_agree(self) -> None:
+        agreed, _ = self._crawl(True, **self.READ)
+        self.assertIsNone(agreed)
+
+    def test_an_ad_page_nobody_accounted_for_never_asks(self) -> None:
+        agreed, lookup = self._crawl(False, **{**self.READ, "nt/details_skipped": 1})
+        self.assertIsNone(agreed)
+        lookup.assert_not_called()
+
+    def test_a_cut_walk_never_asks(self) -> None:
+        stats = {**self.READ, "nt/walks_ended": 0, "nt/walks_cut": 1}
+        agreed, lookup = self._crawl(False, **stats)
+        self.assertIsNone(agreed)
+        lookup.assert_not_called()
+
 
 class DroppedAdsAndWalkStatsTest(unittest.TestCase):
     """The row keeps the dropped ads (URL, reason, title, capped) and how the walks ended,
