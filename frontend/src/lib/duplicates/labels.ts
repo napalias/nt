@@ -19,7 +19,8 @@ const SOURCES: Record<string, string> = {
 	vakarurenta: 'Vakarų renta',
 	kampas: 'Kampas.lt',
 	avitera: 'Avitera',
-	ntkomanda: 'NT Komanda'
+	ntkomanda: 'NT Komanda',
+	ortusnt: 'Ortus NT'
 };
 
 export const sourceLabel = (source: string): string => SOURCES[source] ?? source;

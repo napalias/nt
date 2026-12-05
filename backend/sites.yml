@@ -119,3 +119,7 @@ sites:
     url: "https://ntkomanda.lt/"
     spider: ntkomanda
     note: NT Komanda, a Klaipeda agency. 1 house (reserved, Darbenai) and no plot in Kretinga district on 2026-12-05; the filter runs in the browser, the list page carries every ad in its payload.
+  - name: "ortusnt.lt"
+    url: "https://www.ortusnt.lt/"
+    spider: ortusnt
+    note: A Klaipeda agency; 2 ads in the Kretinga lists on 2026-12-05, both plots (one marked sold). Reads its Kretingos m. and Kretingos r. place lists.

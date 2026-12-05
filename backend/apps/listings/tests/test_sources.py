@@ -41,6 +41,7 @@ LISTING_SPIDERS = {
     "kampas",
     "avitera",
     "ntkomanda",
+    "ortusnt",
 }
 GOV_SPIDERS = {"infostatyba", "tpdris"}
 NOT_BUILT = {
@@ -49,6 +50,10 @@ NOT_BUILT = {
 
 # No spider on purpose: the site's data is behind a login (#13).
 NEEDS_LOGIN = {"rasknt"}
+
+# Built, with a plot target, and still off: the lead switches each on after reading its proving
+# crawl. Remove a name when its source goes on.
+BUILT_NOT_YET_ON = {"ortusnt"}
 
 # T14: plain-HTTP, single-feed sources with a for-sale land-plot target beside the houses.
 # Plot start URLs as verified on 2026-11-21.
@@ -63,6 +68,11 @@ PLOT_START_URLS = {
     "kampas": "https://www.kampas.lt/sklypai-kretingoje",
     "avitera": "https://www.avitera.lt/lt/sklypai-zeme/psl=1",
     "ntkomanda": "https://ntkomanda.lt/paieska/sklypai",
+    # Two lists, the site's own places for Kretinga: the town and the district's villages.
+    "ortusnt": (
+        "https://www.ortusnt.lt/state/kretingos-m/",
+        "https://www.ortusnt.lt/state/kretingos-r/",
+    ),
 }
 PLOT_SOURCES = set(PLOT_START_URLS)
 # Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
@@ -89,6 +99,7 @@ FETCH_MODES = {
     "kampas": FetchMode.PLAIN,
     "avitera": FetchMode.PLAIN,
     "ntkomanda": FetchMode.PLAIN,
+    "ortusnt": FetchMode.PLAIN,
     "infostatyba": FetchMode.PLAYWRIGHT,
     "tpdris": FetchMode.PLAYWRIGHT,
 }
@@ -374,7 +385,10 @@ class TestPlotTargets:
 
     @pytest.mark.parametrize("spider", sorted(PLOT_SOURCES))
     def test_plot_target_starts_at_the_verified_url(self, spider):
-        assert get_source(spider).target("plot").start_urls == (PLOT_START_URLS[spider],)
+        expected = PLOT_START_URLS[spider]
+        assert get_source(spider).target("plot").start_urls == (
+            (expected,) if isinstance(expected, str) else expected
+        )
 
     @pytest.mark.parametrize("spider", sorted(PLOT_SOURCES))
     def test_plot_crawl_command(self, spider):

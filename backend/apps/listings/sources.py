@@ -626,6 +626,39 @@ SOURCES: tuple[Source, ...] = (
         ),
     ),
     Source(
+        spider="ortusnt",
+        label="Ortus NT",
+        kind=Kind.LISTING,
+        fetch_mode=FetchMode.PLAIN,
+        delay_s=3,
+        schedule=Schedule(hour=9, minute=20),
+        # The site (WordPress, Houzez theme) tags every ad with a place, and each place has a
+        # plain list at /state/<slug>/: Kretingos m. and Kretingos r. (the villages, Lazdininkai
+        # among them). The site has no Kretinga district filter beyond these. One list holds
+        # houses and plots, so both scans walk both lists and the ad page's own type decides.
+        targets=(
+            *_houses(
+                "https://www.ortusnt.lt/state/kretingos-m/",
+                "https://www.ortusnt.lt/state/kretingos-r/",
+            ),
+            _plots(
+                "https://www.ortusnt.lt/state/kretingos-m/",
+                "https://www.ortusnt.lt/state/kretingos-r/",
+            ),
+        ),
+        spider_args={**_REGION, "max_pages": "5"},
+        enabled=False,
+        note=(
+            "Plain HTML, checked 2026-12-05: Kretingos m. had 1 ad (a plot, marked sold) and "
+            "Kretingos r. had 1 (a plot in Lazdininkai, no sold mark); no house in either. 10 "
+            "cards a page, /page/N/; the pager is drawn only when there is more than one page, "
+            'and the list shows its count ("22 Objektai"). Ad pages carry a map pin, a sold or '
+            'reserved word in "Objekto būklė" and the page\'s own header label. 9 of the 49 '
+            "cards on /objektai/ have an empty address, so an ad of Kretinga district that the "
+            "agency left out of these two places would not be seen."
+        ),
+    ),
+    Source(
         spider="infostatyba",
         label="Infostatyba",
         kind=Kind.GOV,
