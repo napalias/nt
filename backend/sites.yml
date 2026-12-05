@@ -115,3 +115,7 @@ sites:
     url: "https://www.avitera.lt/lt/sklypai-zeme"
     spider: avitera
     note: A Klaipeda-area agency; 75 plots and 7 houses on 2026-12-05, no district filter in a URL, so the spider opens every ad and keeps those whose own district row is Kretingos r. sav.
+  - name: "ntkomanda.lt"
+    url: "https://ntkomanda.lt/"
+    spider: ntkomanda
+    note: NT Komanda, a Klaipeda agency. 1 house (reserved, Darbenai) and no plot in Kretinga district on 2026-12-05; the filter runs in the browser, the list page carries every ad in its payload.

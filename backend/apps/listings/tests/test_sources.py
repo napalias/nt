@@ -40,6 +40,7 @@ LISTING_SPIDERS = {
     "vakarurenta",
     "kampas",
     "avitera",
+    "ntkomanda",
 }
 GOV_SPIDERS = {"infostatyba", "tpdris"}
 NOT_BUILT = {
@@ -61,10 +62,13 @@ PLOT_START_URLS = {
     "vakarurenta": "https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20",
     "kampas": "https://www.kampas.lt/sklypai-kretingoje",
     "avitera": "https://www.avitera.lt/lt/sklypai-zeme/psl=1",
+    "ntkomanda": "https://ntkomanda.lt/paieska/sklypai",
 }
 PLOT_SOURCES = set(PLOT_START_URLS)
 # Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
 BUILT_NOT_YET_ENABLED: set[str] = set()
+# Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
+BUILT_NOT_YET_ENABLED = {"ntkomanda"}
 
 # Issue #6 starting table: fetch mode per site; pamario-nt and ntseptynetas honour a
 # 10 s robots Crawl-delay.
@@ -84,6 +88,7 @@ FETCH_MODES = {
     "vakarurenta": FetchMode.PLAIN,
     "kampas": FetchMode.PLAIN,
     "avitera": FetchMode.PLAIN,
+    "ntkomanda": FetchMode.PLAIN,
     "infostatyba": FetchMode.PLAYWRIGHT,
     "tpdris": FetchMode.PLAYWRIGHT,
 }

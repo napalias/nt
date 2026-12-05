@@ -75,6 +75,11 @@ must not read it, with the name replaced by `Agentas Pavardenis`, the phones by 
 the e-mail by `agent@example.invalid`; the same replacement was applied to a phone number written
 into a description. Everything else is the site's own text. 15 requests, 3 s or more apart, a
 normal browser user agent.
+| `ntkomanda_index_namai.html` | `https://ntkomanda.lt/paieska/namai-kotedzai` (the houses tab; trimmed to the printed count and a rebuilt payload, see below) | 2026-12-05 |
+| `ntkomanda_index_sklypai.html` | `https://ntkomanda.lt/paieska/sklypai` (the plots tab, same trimming; none of its ads is in Kretinga district) | 2026-12-05 |
+| `ntkomanda_detail_house.html` | `https://ntkomanda.lt/nt/namai-kotedzai/parduodamas-namas-kretingos-raj-darbenuose` (the district's one house, a reserved house in Darbėnai; the page's "similar ads" strip is kept) | 2026-12-05 |
+| `ntkomanda_detail_sold.html` | `https://ntkomanda.lt/nt/namai-kotedzai/parduodamas-namas-su-zemes-skypu-palangoje` (a sold house in Palanga, "Namai soduose": the one sold ad page read; outside the district) | 2026-12-05 |
+| `ntkomanda_detail_plot.html` | `https://ntkomanda.lt/nt/sklypai/parduodamas-15-a-zemes-sklypas-su-statybos-leidimu-nemirsetoje` (a plot in Nemirseta, Palanga: the district has no plot, so the one plot page read is outside it) | 2026-12-05 |
 
 The vakarurenta fixtures (2026-12-04) are trimmed to the part of the page the spider reads: the
 `div.main-block` with the result cards or the one ad card (and, on the pager fixture, the page's own
@@ -159,3 +164,21 @@ the name replaced by `Agentas Pavardenis`, the agency by `Agentūra`, the phone 
 `SeenOnTheCrawlTest` cases are these pages with one fact row replaced by a row the proving crawl
 of 2026-12-05 stored (hectares, "nenurodyta", "Nėra aprašymo", heating, energy class): the rows
 are real, the pages around them are not those ads' own.
+
+NT Komanda fixtures (2026-12-05):
+
+- The ad pages are the `<main>` of the real page (header and footer are not kept), icons and
+  inline styles stripped, and only the first three photos of the ad (the first stays repeated, as
+  on the page); the "similar ads" strip is kept so a test can prove its photos are not read. The
+  broker's box is kept but redacted: `Agentas Pavardenis`, `+370 600 00000`, `tel:+37060000000`,
+  `agent@example.invalid`; the broker's photo is removed. Tests assert none of these reach an item.
+- The list fixtures are not saved pages: a real list page is 3 MB (the whole agency in its
+  payload). They keep the printed count in the page's own markup (`N<!-- --> <!-- -->skelbimai`,
+  twice) and the payload row as the page sends it (`self.__next_f.push([1,"..."])`, split in two
+  chunks), rebuilt from the real entries with only the keys the spider reads (id, slug, title,
+  type, city, place, district, street, price, areas, rooms, floors, year, status, pin). Entries:
+  the houses tab holds 5 real houses (one in Kretingos raj. sav., two sold in Palanga, two in the
+  Klaipeda area), plus a flat in Kretingos m. sav., a flat in Klaipeda and a plot, as the real
+  payload holds every type; the count is 5 where the real page said 63. The plots tab holds 3 real
+  plots (all in Palanga), a house and a flat, count 3 where the real page said 11. Tests change
+  a count or a `city` in these to test the walk end and the district.

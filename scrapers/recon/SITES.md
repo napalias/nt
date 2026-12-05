@@ -339,3 +339,49 @@ form with its follow-up GET, five ad pages. The proving crawls then sent 9 (hous
   description ("Daugiau informacijos tel.+370 ..."): cut by `clean_lines`.
 - **Cost.** About 85 requests a scan (2 plot list pages, 1 houses, 1 gardens, one per ad), 3 s
   apart: about 4.5 minutes.
+
+## ntkomanda (2026-12-05)
+
+Scope: houses and plots of a Klaipeda-region agency in Kretinga district. Plain HTTP, no wall: 8
+single requests, 3 s apart or more, a browser User-Agent (the home page, the three list pages,
+three ad pages and robots.txt, which allows everything but `/valdymas/`). The site is a Next.js app
+on Vercel; the lead's search had found that its list "filters in the browser", and it does: there
+is no district parameter and no JSON endpoint, the data is in the page.
+
+- **Where the data is.** Every list page (`/paieska` flats, `/paieska/namai-kotedzai`,
+  `/paieska/sklypai`) is about 3 MB. Its HTML holds the first 20 cards of the tab; its Next.js
+  payload (`self.__next_f.push([1,"..."])` chunks, joined and decoded as JS strings) holds a client
+  component with `{"listings":[...],"searchData":{...},"initialTab":"namai"}`: **every ad of the
+  agency, all three kinds**, 357 on 2026-12-05 (283 flats, 63 houses, 11 plots), the same on all
+  three pages. Each entry has `id`, `slug`, `title`, `type` (`butai`, `namai`, `sklypai`), `city`,
+  `place`, `district`, `street`, `price`, `area`, `areaLand` (ares), `rooms`, `floorCount`, `year`,
+  `status` (null, `rezervuotas`, `parduotas`), `lat`/`lng` (null on some), `description` (HTML),
+  `photos` and the broker's name, phone and e-mail (never read).
+- **Count.** The tab prints "63 skelbimai" twice (a `span` in the toolbar and a `p` over the
+  cards): the number of its ads, sold ones included; 63 houses, 11 plots and 283 flats equal the
+  payload's counts. The default `/paieska` tab is the flats.
+- **District.** `city` is the municipality the site files the ad under: `Kretingos raj. sav.`
+  (villages, id 7) or `Kretingos m. sav.` (the town, id 3); the other values are `Klaipėdos m. sav.`,
+  `Klaipėdos raj. sav.`, `Palangos m. sav.`, `Šilutės m.`. Counts on 2026-12-05: **houses in
+  Kretingos raj. sav.: 1** (id 100091, Darbėnai, 139.8 m², 39 a, 89 900 €, status `rezervuotas`),
+  houses in Kretingos m. sav.: 0, **plots in either: 0** (the 11 plots are 10 in Palanga and 1 in
+  Klaipeda), one flat in Kretingos m. sav. (id 1227, out of scope). Two Klaipeda flats carry
+  `place` "Kretingos m." with `city` "Klaipėdos m. sav." (their street is in Klaipeda): the spider
+  goes by `city`, which is also what the ad page prints first.
+- **Ad pages** `/nt/namai-kotedzai/<slug>` and `/nt/sklypai/<slug>`: server-rendered. Breadcrumb
+  `nav[aria-label="Naršymo kelias"]`, second link is the kind (`Namai ir sodybos`, `Sklypai`; the
+  flats' was not read). `span` "Objekto ID: N"; `h1` the title; the next `p` the address line
+  ("Kretingos raj. sav., Darbėnai"; a Palanga one "Palangos m. sav., Nemirseta, Gilių g.,"); fact
+  boxes are `div`s of two `div`s, value then label (`Kambariai`, `Plotas` in m² with a dot, `Sklypas`
+  in ares, `Statybos metai`, `Šildymas`, `Namo tipas` = `Gyvenamieji namai` / `Kotedžai / blokuoti
+  namai` / `Namai soduose`, `Būklė`; plots: `Sklypas`, `Paskirtis`); the description is the `div`
+  after the `h2` "Aprašymas"; the price the `p` after "Kaina" in the `aside`. Photos: `div[role=group]`
+  images, each a `/_next/image?url=<supabase URL>` link (the first photo several times); the
+  "Panašūs objektai" strip lower down has other ads' photos. A sold or reserved ad wears a badge
+  span ("Parduotas", "Rezervuotas") in the gallery.
+- **Not on the page.** A map pin (the payload has one on some ads, not on the district's house),
+  floors (payload `floorCount`), a district, an energy class, a structured utility list.
+- **Contact data.** The header and footer carry the agency's phone and e-mail, the broker's box a
+  name, phone and photo, the payload the broker's e-mail; the spider reads none of them. The
+  description ends in standing sentences ("PIRKĖJAMS NT ... PASLAUGOS NEMOKAMOS", "Sudomino
+  objektas? Skambinkite ...", "Padėsime sutvarkyti ..."), cut line by line.

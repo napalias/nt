@@ -602,6 +602,30 @@ SOURCES: tuple[Source, ...] = (
         ),
     ),
     Source(
+        spider="ntkomanda",
+        label="NT Komanda",
+        kind=Kind.LISTING,
+        fetch_mode=FetchMode.PLAIN,
+        delay_s=3,
+        schedule=Schedule(hour=8, minute=40),
+        enabled=False,  # the lead switches it on after reading the proving crawl
+        # The agency's list pages carry every ad of its type in one Next.js payload (the filter
+        # runs in the browser, there is no district parameter): each scan reads its tab and
+        # follows only the ads whose city is Kretingos raj. sav. or Kretingos m. sav.
+        targets=(
+            *_houses("https://ntkomanda.lt/paieska/namai-kotedzai"),
+            _plots("https://ntkomanda.lt/paieska/sklypai"),
+        ),
+        spider_args={**_REGION, "max_pages": "2"},
+        note=(
+            "Klaipeda-region agency (Next.js on Vercel), checked 2026-12-05: 357 ads in all "
+            "(283 flats, 63 houses, 11 plots), one house in Kretingos raj. sav. (Darbenai, "
+            "reserved), no plot, one flat in Kretingos m. sav. Each list page holds the whole "
+            "agency in its payload and prints its tab's count, which ends the walk; one page is "
+            "all there is, max_pages 2 only lets a count that disagrees show as a failed walk."
+        ),
+    ),
+    Source(
         spider="infostatyba",
         label="Infostatyba",
         kind=Kind.GOV,
