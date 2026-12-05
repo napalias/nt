@@ -747,6 +747,41 @@ SOURCES: tuple[Source, ...] = (
         ),
     ),
     Source(
+        spider="rinka",
+        label="Rinka.lt",
+        kind=Kind.LISTING,
+        fetch_mode=FetchMode.PLAIN,
+        delay_s=3,
+        schedule=Schedule(hour=6, minute=10),
+        # A general classifieds site; posters pick a city. "Kretinga" (the town's entry, which
+        # also holds ads of villages of the district) and "Kretingos r." are two lists of its
+        # own. Both scans walk both whole real-estate lists: the category lists are mostly empty
+        # (an empty walk makes a scan never complete) and the ad page's own category and district
+        # row decide what is kept.
+        targets=(
+            *_houses(
+                "https://www.rinka.lt/kretinga/nekilnojamojo-turto-skelbimai",
+                "https://www.rinka.lt/kretingos-r/nekilnojamojo-turto-skelbimai",
+            ),
+            _plots(
+                "https://www.rinka.lt/kretinga/nekilnojamojo-turto-skelbimai",
+                "https://www.rinka.lt/kretingos-r/nekilnojamojo-turto-skelbimai",
+            ),
+        ),
+        spider_args={**_REGION, "max_pages": "8"},
+        enabled=False,
+        note=(
+            "Plain HTML (Laravel), checked 2026-12-05: 43 real-estate ads in the town's list "
+            "(4 pages of 12) and 3 in the district's, of every kind (flats, rentals, wanted "
+            "ads); its houses category held 15 ads (posted 2021-02 to 2024-04) and its plots "
+            "category 11 (2021-06 to 2026-06), some of them outside the district; the site "
+            "marks no ad expired or sold. Each scan "
+            "opens every ad page of both lists, about 46. The ad page's own category and "
+            "'Miestas / Rajonas' row decide what is kept; no map pin; contacts sit in the "
+            "descriptions and are cut. Off until the lead has read the proving crawl."
+        ),
+    ),
+    Source(
         spider="infostatyba",
         label="Infostatyba",
         kind=Kind.GOV,

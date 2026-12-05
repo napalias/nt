@@ -627,3 +627,57 @@ site.
 - **Not seen.** A Turto bankas / "Kiti aukcionai" lot that is announced or running; the state label of
   an announced lot ("Paskelbtos" / "Paskelbtas" are expected, not seen); a lot of a house with a
   share; the pager of exactly one full page.
+
+## rinka (2026-12-05, 24 requests 3 s or more apart, curl with a browser User-Agent)
+
+General classifieds site (Laravel, behind Cloudflare, plain HTML, no JavaScript needed;
+robots.txt: `Disallow:` empty). Houses and plots for sale are a small part of its real-estate
+category.
+
+- **"Kretinga" is two lists.** A poster picks a city from a list of 101 places, and the list holds
+  both "Kretinga" (the town, id 69) and "Kretingos r." (the district, id 57). The URLs are
+  `/kretinga/nekilnojamojo-turto-skelbimai` (43 ads) and `/kretingos-r/nekilnojamojo-turto-skelbimai`
+  (3 ads); `/kretingos-raj/...` and `/kretingos-r-sav/...` are 404. The town's list also holds ads of
+  villages in the district ("Kretingos raj. Kurmaičių k."): a card's `span.city` ("Kretinga") is
+  only the poster's choice. It holds ads of other districts too (a plot in Veiviržėnai, Klaipėdos r.
+  sav.; flats "in Palanga"; "Parduodamas šalia Palangos" was in Kretingos r. sav. after all). So the
+  ad page's own district row decides.
+- **Category lists** (`.../kretinga/nekilnojamojo-turto-skelbimai/<category>`): `parduodami-namai`
+  (15 ads), `parduodami-sklypai` (10), `parduodamos-sodybos` (0: "Rasta 0 skelbimų" and
+  "Skelbimų nerasta."); under `/kretingos-r/`: namai 0, sklypai 1, sodybos 0. Not used as start URLs:
+  an empty first page ends a walk "empty" and a scan with such a walk is never complete. A homestead
+  ad was filed under `parduodami-sklypai` and a cottage ("Butas/Kotedžas") under `parduodami-namai`,
+  so the lists' categories are the posters' choice as well; the ad page's breadcrumb names the
+  category the site holds it under.
+- **Start URLs for both scans:** the two whole lists. 12 ads a page, `?page=N` (the pager's own links
+  say `?query=*&page=N`; `?page=N` alone gives the same list, checked on page 2 of `parduodami-namai`
+  and page 4 of the town list). `?per_page=200` answered 32 ads with a pager of 2 pages: not used.
+- **Result count and pager.** The list header says `Rasta 43 skelbimų`. The pager is
+  `ul.pagging` (current page `li.active > span`, others `a` with `page=N`, `rel="next"` / `rel="prev"`
+  arrows) and is **not drawn at all** on a single page (the 10-ad and 3-ad lists have none): the
+  count is then the evidence. The last page (page 4 of the town list, 7 ads) has `li.active` 4 and
+  no later link. 12 + 12 + 12 + 7 = 43. An empty list has `div.alert-info` "Skelbimų nerasta." and
+  no pager.
+- **Cards.** `#adsBlock div.ad`; link `a.title` (`/skelbimas/<slug>-id-<id>`), `span.price`,
+  `span.city`, `span.date` ("Įkelta: 2026 06 23"). The same card markup is also used for the block
+  "Naujausi skelbimai" below the list, outside `#adsBlock`.
+- **Ad page** (`#adFullBlock`): `h1`; `div.infoBlock` ("Kretinga | 2023 06 21": city and posting
+  date); `div.attributesBlock dl` rows (`dt` label with a colon, `dd` value);
+  `p[itemprop=description]` with `<br />` line breaks; `span.price` ("Kaina: 89000,00 €", or
+  "Kaina: Nenurodyta"); `div.galleryBlock img` (`...-gallery_preview.jpg`). The breadcrumb's last
+  link is the category ("Parduodami namai", "Parduodami sklypai", "Parduodami butai", "Butų
+  nuoma"; the whole menu is on every list page). Rows in the houses category: "Statybos metai",
+  "Būklė", "Bendras plotas, m²" ("76", "86.74": a dot), "Kambarių skaičius", "Šildymas",
+  "Komunikacijos, kanalizacija, vanduo", "Žemės sklypas" (ares), "Ką parduoda" ("Namą", "Dalį
+  namo", "Kotedžą"), "Pastato tipas", "Miestas / Rajonas" ("Kretingos r. sav."), "Mikrorajonas /
+  Gyvenvietė" (settlement), "Gatvė" ("-" when none). Plots: "Komunikacijos, kanalizacija,
+  vanduo", "Sklypo paskirtis", "Sklypo plotas arais", "Kitos ypatybės" plus the three place rows.
+- **Not on the site.** No map pin or coordinates, no sold or reserved mark ("Prekė parduota" is
+  only an option of the report form), no expiry date, no structured floor count of a house.
+- **Contact data.** The seller's box (first name, profile link, phone button with the number in
+  `data-number`) is not read; the descriptions often end with the agent's name, job title, e-mail
+  (Cloudflare-obfuscated) and phone, cut by `clean_lines`. A bare number as the last line, and a
+  "Kreiptis+<number>" line, were also seen.
+- **Age of the ads.** The town's list of 43 holds ads posted 2021-02-23 to 2026-10-19; the houses
+  for sale in it were posted 2021-02 to 2024-04, the plots 2021-06 to 2026-06. Nothing on a page
+  says an old ad is expired or sold.

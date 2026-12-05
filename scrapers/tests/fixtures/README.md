@@ -112,6 +112,18 @@ placeholders, and so is the phone in the flat's text line. Tests assert none rea
 | `eaukcionai_detail_house.html` | `.../auction.do?id=910401&number=910402` (a finished bailiff's auction of a house in Abakai; state "Įvykusios") | 2026-12-05 |
 | `eaukcionai_detail_building_and_land.html` | `.../auction.do?id=337492&number=336747` (a finished Turto bankas auction: an administrative building, yard structures and a plot, three objects; state "Įvykęs") | 2026-12-05 |
 | `eaukcionai_detail_plot_kiti.html` | `.../auction.do?id=339020&number=338688` (a finished "Kiti aukcionai" lot: a state plot in Kretinga, no share; state "Įvykęs") | 2026-12-05 |
+| `rinka_index_city_p1.html` | `https://www.rinka.lt/kretinga/nekilnojamojo-turto-skelbimai` (page 1 of 4: 12 of the town list's 43 cards, "Rasta 43", and the page's own pager) | 2026-12-05 |
+| `rinka_index_city_p4.html` | `.../kretinga/nekilnojamojo-turto-skelbimai?page=4` (the last page: 7 cards, pager with `li.active` 4 and no later page) | 2026-12-05 |
+| `rinka_index_district.html` | `https://www.rinka.lt/kretingos-r/nekilnojamojo-turto-skelbimai` (3 cards, "Rasta 3", no pager) | 2026-12-05 |
+| `rinka_index_empty.html` | `.../kretingos-r/nekilnojamojo-turto-skelbimai/parduodami-namai` (a list with no ad: "Rasta 0 skelbimų" and "Skelbimų nerasta."; not a start URL, saved as the one empty list shape) | 2026-12-05 |
+| `rinka_detail_house.html` | `.../skelbimas/parduodamas-namas-kretingoje-id-5012387` (house in Kretinga town, 2023-06-21; "Ką parduoda: Namą") | 2026-12-05 |
+| `rinka_detail_house_part.html` | `.../skelbimas/strategiskai-patogioje-kretingos-raj-dalyje-padvariu-km-...-id-5002459` (part of a house in Padvariai, area "86.74"; "Ką parduoda: Dalį namo") | 2026-12-05 |
+| `rinka_detail_cottage.html` | `.../skelbimas/parduodamas-butaskotedzas-kretingos-raj-raguviskiu-k-lanko-g-id-5036526` (titled "Butas/Kotedžas", "Ką parduoda: Kotedžą", Raguviškiai; the description's last line is a bare phone number) | 2026-12-05 |
+| `rinka_detail_plot.html` | `.../skelbimas/sklypas-kretingoje-id-5079213` (plot in Kretinga, 2026-06-23, "Kaina galutinė"; ends with a "Kreiptis+<number>" line) | 2026-12-05 |
+| `rinka_detail_plot_sodyba.html` | `.../skelbimas/isskirtine-sodyba-salia-misko-...-id-4964881` (a homestead filed under "Parduodami sklypai" with 792 ares, Balsiškiai) | 2026-12-05 |
+| `rinka_detail_plot_klaipeda.html` | `.../skelbimas/parduodamas-21a-sklypas-namu-valdos-klaipedos-r-veivirzenu-gyvenviete-id-5042067` (listed under "Kretinga", "Miestas / Rajonas: Klaipėdos r. sav.", price "Nenurodyta") | 2026-12-05 |
+| `rinka_detail_flat.html` | `.../skelbimas/parduodamas-butas-kretingoje-savanoriu-g-id-5014243` (category "Parduodami butai") | 2026-12-05 |
+| `rinka_detail_rent.html` | `.../skelbimas/buto-nuoma-id-5057965` (category "Butų nuoma") | 2026-12-05 |
 
 The vakarurenta fixtures (2026-12-04) are trimmed to the part of the page the spider reads: the
 `div.main-block` with the result cards or the one ad card (and, on the pager fixture, the page's own
@@ -271,3 +283,15 @@ cadastral number is `0000/0000:000`, and the auction ids and lot numbers are 91x
 the settlement are kept so the district check is still tested. Lots of the state and Turto bankas keep
 their real ids.
 Nine single requests in all, 5 s or more apart, with a browser user agent.
+
+The rinka fixtures (2026-12-05) are trimmed to what the spider reads. An ad page keeps the page's
+own `section` from the breadcrumb to the end of the photo gallery and the seller's box (the box is
+kept because the spider must not read it); the header, the filter form, the footer, the "similar
+ads" strips, the scripts and the report form are dropped. An index page keeps the `ads-listing`
+section (breadcrumb, result count, cards) and the page's own count and pager below it. Redacted:
+the agent's name (in the description's signature and in the seller's box) is `Agentas Pavardenis`
+or `Agentas`, every phone number is `+370 600 00000` (the seller's phone button
+`data-number="37060000000"`), the agent's e-mail is `agent@example.invalid` (the page served it
+obfuscated, as a Cloudflare e-mail link), the agent's website is `www.example.invalid`, the
+seller's profile id is 1. The files were grepped for the original names and numbers. 24 requests
+were made to the site for the recon (3 s or more apart); raw downloads stay outside the repo.

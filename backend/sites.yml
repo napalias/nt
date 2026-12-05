@@ -135,3 +135,7 @@ sites:
     url: "https://arasnt.lt/listing_location/kretingos-r/"
     spider: arasnt
     note: 17 ads in all on 2026-12-05, 4 in Kretinga district (3 plots, 1 commercial building), no house. The district filter is tagged by hand and missed one plot, so the spider walks the whole list and reads each card's address.
+  - name: "rinka.lt"
+    url: "https://www.rinka.lt/kretinga/nekilnojamojo-turto-skelbimai"
+    spider: rinka
+    note: A general classifieds site; the real-estate lists of Kretinga (43 ads) and Kretingos r. (3) mix houses, plots, flats and rentals, posted 2021-2026, the newest house ad from 2024-04. Both lists are walked; the ad page decides.

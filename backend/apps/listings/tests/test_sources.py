@@ -45,6 +45,7 @@ LISTING_SPIDERS = {
     "duprocentai",
     "arasnt",
     "eaukcionai",
+    "rinka",
 }
 GOV_SPIDERS = {"infostatyba", "tpdris"}
 NOT_BUILT = {
@@ -78,6 +79,11 @@ PLOT_START_URLS = {
         "https://www.eaukcionai.lt/evs/pages/auctions.do?listType=1&page=0&estateType=1"
         "&municipality=127&stateType=PASKELBTA-IR-VYKSTA"
     ),
+    # Two whole real-estate lists (the town's entry and the district's), walked by both scans.
+    "rinka": (
+        "https://www.rinka.lt/kretinga/nekilnojamojo-turto-skelbimai",
+        "https://www.rinka.lt/kretingos-r/nekilnojamojo-turto-skelbimai",
+    ),
 }
 PLOT_SOURCES = set(PLOT_START_URLS)
 # Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
@@ -92,6 +98,8 @@ BUILT_NOT_YET_ENABLED = {"duprocentai"}
 BUILT_NOT_YET_ENABLED = {"arasnt"}
 # Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
 BUILT_NOT_YET_ENABLED = {"eaukcionai"}
+# Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
+BUILT_NOT_YET_ENABLED = {"rinka"}
 
 # Issue #6 starting table: fetch mode per site; pamario-nt and ntseptynetas honour a
 # 10 s robots Crawl-delay.
@@ -116,6 +124,7 @@ FETCH_MODES = {
     "duprocentai": FetchMode.PLAIN,
     "arasnt": FetchMode.PLAIN,
     "eaukcionai": FetchMode.PLAIN,
+    "rinka": FetchMode.PLAIN,
     "infostatyba": FetchMode.PLAYWRIGHT,
     "tpdris": FetchMode.PLAYWRIGHT,
 }
@@ -297,6 +306,24 @@ class TestLocalAgencySources:
         assert source.target("house").start_urls == (district,)
         assert source.target("plot").start_urls == (district,)
         assert source.built and not source.enabled
+
+    def test_rinka_walks_the_town_and_district_lists_for_both_scans(self):
+        # "Kretinga" and "Kretingos r." are two city entries of the site; posters pick one, and
+        # the town's holds ads of villages of the district. Both whole real-estate lists, not
+        # the category lists: most of those are empty, and a scan with an empty walk is never
+        # complete. The ad page's own category and district row decide what is kept.
+        source = get_source("rinka")
+        lists = (
+            "https://www.rinka.lt/kretinga/nekilnojamojo-turto-skelbimai",
+            "https://www.rinka.lt/kretingos-r/nekilnojamojo-turto-skelbimai",
+        )
+        assert source.target("house").start_urls == lists
+        assert source.target("plot").start_urls == lists
+        assert source.built and not source.enabled
+        assert source.state == State.PAUSED
+        assert not source.mixed_feed
+        # a schedule slot no other source holds
+        assert [s.spider for s in SOURCES if s.schedule == source.schedule] == ["rinka"]
 
     def test_kretingosskelbimai_starts_at_house_sub_categories(self):
         urls = get_source("kretingosskelbimai").start_urls
