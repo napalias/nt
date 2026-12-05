@@ -32,12 +32,15 @@ Ad page: `a.cat-opt` links above the heading: `a.cat-opt.status-opt` is the stat
 category list and not seen on a page). `h1.lhead-title` is the title; the address line is the
 Google-maps link in `div.lhead-top-left` (the broker's phone and e-mail are links in the same row
 and are not read); `.list-single-header-price` the price; `div.singleMap[data-lat, data-lng]` the
-pin; `div.cus-field-item` rows ("Paskirtis" on plots, the only one seen) are the facts; the text
-is `div.ldesc-block`. The plot size is in no field: it is a line of the text ("Sklypo plotas –
-49,30 aro.", "Plotas – 2,17 ha"), read by its label, and an ad that gives none (three of four) has
-none. On a house the same way: "Plotas: 125 kv. m" and "Aukštų skaičius: 1" (one cottage in
-Klaipėda was the only house page seen). The agency's standing closing lines are cut, and the
-broker's box (`div.contats-list`) is not read.
+pin; the facts are `div.cus-field-item` rows ("Paskirtis" on plots) and the theme's facts block
+(`.lfact-title` / `.lfact-num`: "Plotas 217 arų", "Elektra Nėra", and on a house "Plotas (m²)
+244", "Kambarių skaičius 4", "Statybos metai 2002", "Namo tipas Mūrinis"); the text is
+`div.ldesc-block`. A size is read from the facts block first and from a labelled line of the text
+after it ("Sklypo plotas – 49,30 aro.", "Plotas – 2,17 ha", "Plotas: 125 kv. m", "Aukštų
+skaičius: 1"), and an ad that gives none has none. On a house "Plotas" is the living area when it
+is in square metres and the land when it is in ares or hectares; with no unit it is not read.
+The agency's standing closing lines are cut, and the broker's box (`div.contats-list`) is not
+read.
 
 Usage:
     scrapy crawl arasnt
@@ -65,11 +68,13 @@ from realestate_spiders.lt_address import STREET_SUFFIXES
 from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
 from realestate_spiders.spiders.listings.fields import (
+    BUILDING_TYPE_MAP,
     lt_point,
     number,
     plot_ares,
     price_reading,
     whole_number,
+    year,
 )
 from realestate_spiders.spiders.listings.text import clean_lines
 
@@ -88,8 +93,15 @@ SALE_STATUSES = frozenset({"pardavimas"})
 SOLD_STATUSES = frozenset({"parduota"})
 RENTAL_STATUSES = frozenset({"nuoma", "trumpalaikė nuoma"})
 # How an address names the district: "Kretingos rajono savivaldybė" (every address of the four
-# ads), or the registry's own short form.
-NAMES_DISTRICT = re.compile(r"kretingos\s+(?:rajono\s+savivaldyb|r\.\s*sav)", re.IGNORECASE)
+# ads), the short forms "Kretingos r." (also "r. sav."), "Kretingos raj." and "Kretingos m.", or
+# the town itself with its postcode ("Kretinga 97179"). A street named after the town ("Kretingos
+# g. 52, Palanga 00151") matches none of them: "g." is not a municipality's word.
+MUNICIPALITY = re.compile(r"kretingos\s+(?:rajono\s+savivaldyb|r\.|raj\.|m\.)", re.IGNORECASE)
+TOWN_WITH_POSTCODE = re.compile(r"\bkretinga\s+\d{5}\b", re.IGNORECASE)
+NAMES_DISTRICT = re.compile(f"{MUNICIPALITY.pattern}|{TOWN_WITH_POSTCODE.pattern}", re.IGNORECASE)
+# An address that names some municipality, any: "Klaipėdos miesto savivaldybė 92282", "Kretingos
+# r. sav.". One that names none (county only, or just a town and a postcode) is not understood.
+NAMES_A_MUNICIPALITY = re.compile(r"savivaldyb|\br\.\s*sav|\braj\.|\brajon", re.IGNORECASE)
 # The agency's standing closing lines of every description, the same on every ad: not about the
 # property. Matched per line.
 BOILERPLATE = re.compile(
@@ -100,6 +112,11 @@ BOILERPLATE = re.compile(
 # "Sklypo plotas – 49,30 aro.", "Plotas: 125 kv. m": a line as "label, separator, value".
 LABELLED_LINE = re.compile(r"^\s*(?P<label>[^:–—-]+?)\s*[:–—-]\s*(?P<value>\S.*)$")
 POSTCODE = re.compile(r"\s+\d{5}$")
+# A size's unit: "125 kv. m", "244 m²" (the building) against "217 arų", "2,17 ha", "49,30 aro"
+# (the land). The theme writes a title's unit in brackets: "Plotas (m²)".
+SQUARE_METRES = re.compile(r"\bkv\.?\s*m\b|m²|\bm2\b", re.IGNORECASE)
+LAND_UNIT = re.compile(r"\d\s*(?:ha\b|a\b|ar[ųoa]\w*)", re.IGNORECASE)
+UNIT_IN_TITLE = re.compile(r"\s*\((?P<unit>m²|m2|kv\.?\s*m|ha|a|ar\w*)\)\s*$", re.IGNORECASE)
 POST_ID = re.compile(r"breadcrumb-item-(\d+)")
 
 
@@ -139,7 +156,18 @@ class ArasntSpider(ListingSpider):
         status = re.sub(r"<[^>]+>", "", str(data.get("lstatus") or "")).strip().lower()
         if status in RENTAL_STATUSES:
             return False
-        return bool(NAMES_DISTRICT.search(str(data.get("address") or "")))
+        address = str(data.get("address") or "")
+        if NAMES_DISTRICT.search(address):
+            return True
+        if address.strip() and not NAMES_A_MUNICIPALITY.search(address):
+            # Not the district, and not understood either: a way of writing the address this
+            # spider was not shown (a county only, a town and a postcode). Not followed, but seen.
+            self.logger.warning(
+                "The address %r on the card of %s names no municipality: not followed",
+                address,
+                href,
+            )
+        return False
 
     def site_says_none(self, response: Response) -> bool:
         """The site's own "Nėra skelbimų" box and a result count of 0 over a list with no card.
@@ -200,11 +228,20 @@ class ArasntSpider(ListingSpider):
             return
 
         address = self._page_address(response)
+        if not address:
+            # A followed card named the district, so a page with no readable address row was
+            # not read (a changed theme), and was not skipped on purpose: an error, not counted.
+            self.logger.error(
+                "No address could be read on %s: the address row of the page has changed",
+                response.url,
+            )
+            return
         if not NAMES_DISTRICT.search(address):
             self._skip(response, f"address {address!r} names no place in the district")
             return
 
         lines = self._lines(response)
+        facts = self._facts(response)
         street, place = self._street_and_place(address)
         item = ListingItem(
             url=response.url,
@@ -222,29 +259,44 @@ class ArasntSpider(ListingSpider):
             city=place,
             municipality=SCAN_AREA.municipality,
             photo_urls=self._photos(response),
-            raw_data={"facts": self._facts(response), "kind": kind},
+            raw_data={"facts": facts, "kind": kind},
             scraped_at=datetime.now(UTC).isoformat(),
         )
         if statuses:
             item["_status_marks"] = statuses
         self._pin(response, item, street)
 
-        sizes = self._labelled(lines)
+        # The theme's facts block is read first, the labelled lines of the text after it.
+        sizes = {**self._labelled(lines), **self._block_sizes(facts)}
         if is_plot_page:
             item["plot_area_ares"] = plot_ares(
                 sizes.get("sklypo plotas") or sizes.get("plotas"), decimal_mark=DECIMAL_MARK
             )
-            item["raw_data"].update(
-                plots.land_facts(item["raw_data"]["facts"].get("Paskirtis"), None)
-            )
+            item["raw_data"].update(plots.land_facts(facts.get("Paskirtis"), None))
         else:
-            item["area_sqm"] = number(sizes.get("plotas"), decimal_mark=DECIMAL_MARK)
-            item["plot_area_ares"] = plot_ares(
-                sizes.get("sklypo plotas"), decimal_mark=DECIMAL_MARK
-            )
+            # "Plotas" is the living area when it is in square metres and the land when it is
+            # in ares or hectares ("Plotas – 2,17 ha"); with no unit it is not guessed.
+            plot_size = sizes.get("sklypo plotas")
+            living = sizes.get("plotas")
+            if living and SQUARE_METRES.search(living):
+                item["area_sqm"] = number(living, decimal_mark=DECIMAL_MARK)
+            elif living and LAND_UNIT.search(living) and not plot_size:
+                plot_size = living
+            item["plot_area_ares"] = plot_ares(plot_size, decimal_mark=DECIMAL_MARK)
             floors = whole_number(sizes.get("aukštų skaičius"))
             if floors:
                 item["total_floors"] = floors
+            rooms = whole_number(sizes.get("kambarių skaičius"))
+            if rooms:
+                item["rooms"] = rooms
+            built = year(facts.get("Statybos metai"))
+            if built:
+                item["year_built"] = built
+            building = BUILDING_TYPE_MAP.get(facts.get("Namo tipas", "").lower())
+            if building:
+                item["building_type"] = building
+            if facts.get("Šildymas"):
+                item["heating_type"] = facts["Šildymas"]
         yield item
 
     def _skip(self, response: Response, why: str) -> None:
@@ -268,9 +320,15 @@ class ArasntSpider(ListingSpider):
     @staticmethod
     def _street_and_place(address: str) -> tuple[str, str]:
         """`Pamario g., Kretinga 97179, Kretingos rajono savivaldybė, Lietuva` -> the street
-        ("Pamario g.") and the settlement without its postcode ("Kretinga")."""
+        ("Pamario g.") and the settlement without its postcode ("Kretinga"). The settlement is
+        the part just before the municipality; an address with none ("Pamario g., Kretinga
+        97179, Lietuva") ends it at the town with its postcode."""
         parts = [p.strip() for p in address.split(",") if p.strip()]
-        at = next((i for i, p in enumerate(parts) if NAMES_DISTRICT.search(p)), len(parts))
+        at = next((i for i, p in enumerate(parts) if MUNICIPALITY.search(p)), None)
+        if at is None:
+            at = next((i + 1 for i, p in enumerate(parts) if TOWN_WITH_POSTCODE.search(p)), None)
+        if at is None:
+            at = len(parts)
         before = parts[:at]
         if not before:
             return "", ""
@@ -278,18 +336,38 @@ class ArasntSpider(ListingSpider):
 
     @staticmethod
     def _facts(response: Response) -> dict[str, str]:
-        """The `Ypatybės` rows (a title and its content), whitespace collapsed."""
+        """The facts of the page by title, whitespace collapsed: the `Ypatybės` rows
+        (`div.cus-field-item`) and the theme's facts block (`.lfact-title` / `.lfact-num`:
+        "Plotas 217 arų", "Plotas (m²) 244", "Kambarių skaičius 4"). The block is read last, so it
+        wins a title both give."""
         facts: dict[str, str] = {}
         for row in response.css("div.cus-field-item"):
             title = " ".join(" ".join(row.css(".cus-field-title ::text").getall()).split())
             content = " ".join(" ".join(row.css(".cus-field-content ::text").getall()).split())
             if title:
                 facts[title] = content
+        for block in response.css("div.lfact-details"):
+            title = " ".join(" ".join(block.css(".lfact-title ::text").getall()).split())
+            content = " ".join(" ".join(block.css(".lfact-num ::text").getall()).split())
+            if title:
+                facts[title] = content
         return facts
 
-    def _description(self, response: Response) -> str:
-        """The description: the text block's lines through the one contact filter."""
-        return clean_lines(self._lines(response))
+    @staticmethod
+    def _block_sizes(facts: dict[str, str]) -> dict[str, str]:
+        """The sizes of the facts, by lower-case label as the text lines give them: a unit in
+        the title ("Plotas (m²) 244") moves to the value ("244 m²"), so one reader of a size
+        serves both places."""
+        sizes: dict[str, str] = {}
+        for title, content in facts.items():
+            label = title.lower()
+            unit = UNIT_IN_TITLE.search(label)
+            if unit:
+                label = UNIT_IN_TITLE.sub("", label).strip()
+                content = f"{content} {unit['unit']}"
+            if content:
+                sizes[label] = content
+        return sizes
 
     @staticmethod
     def _lines(response: Response) -> list[str]:

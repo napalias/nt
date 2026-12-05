@@ -101,10 +101,10 @@ normal browser user agent.
 | `arasnt_index_empty.html` | `https://arasnt.lt/listing_location/03-kretinga/` (a location with no ad: "Nėra skelbimų" and a count of 0; trimmed to that block) | 2026-12-05 |
 | `arasnt_detail_plot.html` | `https://arasnt.lt/skelbimai/parduodamas-4930-a-sklypas-kretingoje/` (a plot in Kretinga town, 5 photos, size in a line of the text) | 2026-12-05 |
 | `arasnt_detail_plots_several.html` | `https://arasnt.lt/skelbimai/salia-palangos-parduodami-namu-valdos-sklypai/` (several plots in Kiauleikiai/Vydmantai, no size given) | 2026-12-05 |
-| `arasnt_detail_plot_no_address.html` | `https://arasnt.lt/skelbimai/parduodamas-sklypas-prie-vydmantu-karjero/` (a plot whose page and card name no address; "Plotas – 2,17 ha" in the text; its address row holds only the broker's phone) | 2026-12-05 |
+| `arasnt_detail_plot_no_address.html` | `https://arasnt.lt/skelbimai/parduodamas-sklypas-prie-vydmantu-karjero/` (a plot whose page and card name no address; "Plotas – 2,17 ha" in the text and "Plotas 217 arų" in the theme's facts block; its address row holds only the broker's phone) | 2026-12-05 |
 | `arasnt_detail_commercial.html` | `https://arasnt.lt/skelbimai/parduodamos-300-kv-irengtos-patalpos-vydmantuose/` (commercial premises in Vydmantai: a kind the spider skips) | 2026-12-05 |
 | `arasnt_detail_cottage_klaipeda.html` | `https://arasnt.lt/skelbimai/parduodamas-125-kv-kotedzas-giruliuose/` (the only house-kind page of the site, a cottage in Giruliai, Klaipėda: "Plotas: 125 kv. m", "Aukštų skaičius: 1" in the text; tests put a Kretinga address into it) | 2026-12-05 |
-| `arasnt_detail_flat_with_status.html` | `https://arasnt.lt/skelbimai/kotedzas-melnrageje-salia-juros-ir-misko/` (a flat in Klaipėda: the one page with a status link "Pardavimas", the broker's phone and e-mail as links in the address row and a "Tel.:" line in the text) | 2026-12-05 |
+| `arasnt_detail_flat_with_status.html` | `https://arasnt.lt/skelbimai/kotedzas-melnrageje-salia-juros-ir-misko/` (a flat in Klaipėda: the one page with a status link "Pardavimas", the theme's facts block "Plotas (m²) 244", "Kambarių skaičius 4", "Statybos metai 2002", "Namo tipas Mūrinis", the broker's phone and e-mail as links in the address row and a "Tel.:" line in the text) | 2026-12-05 |
 
 The arasnt fixtures (2026-12-05) are verbatim slices of the pages in a minimal HTML shell: the
 list keeps each card's opening tag (with `data-lmap`) and its two links; an ad page keeps the

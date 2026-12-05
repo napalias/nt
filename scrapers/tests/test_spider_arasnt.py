@@ -105,6 +105,29 @@ def kretinga_cottage(target="house"):
     return detail("arasnt_detail_cottage_klaipeda.html", "kotedzas", target, edit)
 
 
+def vydmantai_page(kind: str = "Sklypai", facts_block: bool = True):
+    """An edit of the plot page with no address: a Vydmantai address as the site writes one is
+    put in (so the page is one of the district), the category word can be changed, and the
+    theme's facts block (`.lfact-title` / `.lfact-num`: "Plotas 217 arų") can be left out, which
+    leaves the text line "Plotas – 2,17 ha" as the only size."""
+
+    def edit(markup: str) -> str:
+        row = '<div class="geodir-category-location dis-flex-wrap">'
+        link = (
+            '<a href="https://www.google.com/maps/search/?api=1&query=55.9,21.1" '
+            'target="_blank"><i class="fas fa-map-marker-alt"></i>Karjero g. 1, Vydmantai '
+            "97227, Kretingos rajono savivaldybė, Lietuva</a>"
+        )
+        assert row in markup
+        markup = markup.replace(row, row + link, 1).replace(">Sklypai</a>", f">{kind}</a>", 1)
+        if not facts_block:
+            markup = re.sub(r'<h6 class="lfact-title">.*?</span>', "", markup, flags=re.S)
+            assert "lfact-num" not in markup
+        return markup
+
+    return edit
+
+
 class StartTest(unittest.TestCase):
     def test_uses_the_shared_base(self) -> None:
         self.assertTrue(issubclass(ArasntSpider, ListingSpider))
@@ -171,6 +194,64 @@ class IndexTest(unittest.TestCase):
             "liepojoje-parduodamas-2-kambariu-butas-vos-10-min-iki-juros",  # Latvia
         ):
             self.assertNotIn(ADS + slug + "/", followed)
+
+    def test_cards_that_name_the_district_in_the_short_forms_are_followed(self) -> None:
+        for address in (
+            "Pamario g., Kretinga 97179, Lietuva",
+            "Pamario g., Kretinga 97179, Kretingos r., Lietuva",
+            "Pamario g., Kretinga 97179, Kretingos raj., Lietuva",
+            "Pamario g., Kretinga 97179, Kretingos m., Lietuva",
+        ):
+            with self.subTest(address=address):
+                markup = with_card_data(
+                    read_fixture("arasnt_index_all.html"), "16372", address=address
+                )
+                sp = spider("plot")
+                details, _ = split_requests(sp, parse_index(sp, markup))
+                self.assertIn(
+                    ADS + "parduodamas-4930-a-sklypas-kretingoje/", {r.url for r in details}
+                )
+
+    def test_a_street_named_after_the_town_is_not_the_town(self) -> None:
+        markup = with_card_data(
+            read_fixture("arasnt_index_all.html"),
+            "16372",
+            address="Kretingos g. 52, Palanga 00151, Lietuva",
+        )
+        sp = spider("plot")
+        with self.assertLogs("arasnt", "WARNING"):
+            details, _ = split_requests(sp, parse_index(sp, markup))
+        self.assertEqual(len(details), 3)
+        self.assertNotIn(ADS + "parduodamas-4930-a-sklypas-kretingoje/", {r.url for r in details})
+
+    def test_a_card_whose_address_names_no_municipality_is_warned_about(self) -> None:
+        # "Vytauto g. 184, Palanga 00151, Lietuva" names no municipality: not followed, and the
+        # miss is visible, so a changed way of writing an address does not go unseen.
+        markup = with_card_data(
+            read_fixture("arasnt_index_all.html"),
+            "16372",
+            address="Vytauto g. 184, Palanga 00151, Lietuva",
+        )
+        sp = spider("plot")
+        with self.assertLogs("arasnt", "WARNING") as logs:
+            parse_index(sp, markup)
+        self.assertTrue(any("parduodamas-4930" in m for m in logs.output))
+        self.assertTrue(any("municipality" in m for m in logs.output))
+
+    def test_cards_that_name_another_municipality_are_not_warned_about(self) -> None:
+        # Of the saved list's cards, the ones outside the district all name their municipality
+        # or are warned about; a card that names one never is.
+        markup = with_card_data(
+            read_fixture("arasnt_index_all.html"),
+            "16372",
+            address="Pamario g., Kretinga 97179, Klaipėdos miesto savivaldybė, Lietuva",
+        )
+        sp = spider("plot")
+        # The Palanga card of the saved list is warned about; this one, which names its
+        # municipality, is not.
+        with self.assertLogs("arasnt", "WARNING") as logs:
+            parse_index(sp, markup)
+        self.assertFalse(any("parduodamas-4930" in m for m in logs.output))
 
     def test_a_rental_card_is_not_followed(self) -> None:
         markup = with_card_data(
@@ -446,29 +527,76 @@ class PlotTest(unittest.TestCase):
         self.assertEqual(item["city"], "Vydmantai")
         self.assertEqual(len(item["photo_urls"]), 3)
 
-    def test_a_size_in_hectares_is_read_from_the_plot_line(self) -> None:
-        # "Plotas – 2,17 ha" is the line of the plot with no address; the address is put in
-        # here (a Vydmantai address as the site writes one) so the page is one of the district.
-        def edit(markup: str) -> str:
-            row = '<div class="geodir-category-location dis-flex-wrap">'
-            link = (
-                '<a href="https://www.google.com/maps/search/?api=1&query=55.9,21.1" '
-                'target="_blank"><i class="fas fa-map-marker-alt"></i>Karjero g. 1, Vydmantai '
-                "97227, Kretingos rajono savivaldybė, Lietuva</a>"
-            )
-            assert row in markup
-            return markup.replace(row, row + link, 1)
+    def test_a_page_whose_address_cannot_be_read_is_an_error_and_not_counted(self) -> None:
+        # The word "Vydmantai" is in its title and text only: no address row to read. A followed
+        # card always named the district, so an empty address on a page means the page was not
+        # read (a theme change), not an ad skipped on purpose: an error, never counted.
+        for target, kind in (("plot", "Sklypai"), ("house", "Kotedžas")):
+            with self.subTest(target=target):
+                with self.assertLogs("arasnt", "ERROR") as logs:
+                    sp, items = detail(
+                        "arasnt_detail_plot_no_address.html",
+                        "x",
+                        target,
+                        lambda m, k=kind: m.replace(">Sklypai</a>", f">{k}</a>", 1),
+                    )
+                self.assertEqual(items, [])
+                self.assertIn("address", logs.output[0])
+                self.assertIsNone(sp.crawler.stats.get_value("nt/details_skipped"))
 
-        item = one("arasnt_detail_plot_no_address.html", "x", "plot", edit)
-        self.assertEqual(item["plot_area_ares"], 217.0)
-        self.assertEqual(item["price"], 198800)
-
-    def test_a_page_that_names_no_address_is_skipped_not_guessed(self) -> None:
-        # The word "Vydmantai" is in its title and text only, no address names the district.
+    def test_a_page_whose_address_names_another_place_is_counted_as_skipped(self) -> None:
+        # A street named after the town is not the town.
         with self.assertNoLogs("arasnt", "ERROR"):
-            sp, items = detail("arasnt_detail_plot_no_address.html", "x", "plot")
+            sp, items = detail(
+                "arasnt_detail_plot.html",
+                "x",
+                "plot",
+                lambda m: m.replace(KRETINGA_ADDRESS, "Kretingos g. 52, Palanga 00151, Lietuva"),
+            )
         self.assertEqual(items, [])
         self.assertEqual(sp.crawler.stats.get_value("nt/details_skipped"), 1)
+
+    def test_addresses_the_site_writes_without_the_full_municipality_are_read(self) -> None:
+        for address in (
+            "Pamario g., Kretinga 97179, Lietuva",
+            "Pamario g., Kretinga 97179, Kretingos r., Lietuva",
+            "Pamario g., Kretinga 97179, Kretingos raj., Lietuva",
+            "Pamario g., Kretinga 97179, Kretingos m., Lietuva",
+            "Pamario g., Kretinga 97179, Kretingos r. sav., Lietuva",
+        ):
+            with self.subTest(address=address):
+                item = one(
+                    "arasnt_detail_plot.html",
+                    "x",
+                    "plot",
+                    lambda m, a=address: m.replace(KRETINGA_ADDRESS, a),
+                )
+                self.assertEqual(item["address"], "Pamario g., Kretinga, Kretingos r. sav.")
+                self.assertEqual(item["city"], "Kretinga")
+
+    def test_the_plot_size_is_read_from_the_themes_facts_block(self) -> None:
+        # "Plotas 217 arų" in `.lfact-title` / `.lfact-num` on the saved page.
+        item = one("arasnt_detail_plot_no_address.html", "x", "plot", vydmantai_page())
+        self.assertEqual(item["plot_area_ares"], 217.0)
+        self.assertEqual(item["price"], 198800)
+        self.assertEqual(item["raw_data"]["facts"]["Plotas"], "217 arų")
+        self.assertEqual(item["raw_data"]["facts"]["Elektra"], "Nėra")
+        self.assertEqual(item["raw_data"]["land_purpose"], "Žemės ūkio")
+
+    def test_the_facts_block_beats_the_text_line(self) -> None:
+        def edit(markup: str) -> str:
+            return vydmantai_page()(markup).replace("217 arų", "300 arų")
+
+        item = one("arasnt_detail_plot_no_address.html", "x", "plot", edit)
+        self.assertEqual(item["plot_area_ares"], 300.0)
+
+    def test_without_a_facts_block_the_size_is_the_text_line_in_hectares(self) -> None:
+        # "Plotas – 2,17 ha" is the line of the same page.
+        item = one(
+            "arasnt_detail_plot_no_address.html", "x", "plot", vydmantai_page(facts_block=False)
+        )
+        self.assertEqual(item["plot_area_ares"], 217.0)
+        self.assertNotIn("Plotas", item["raw_data"]["facts"])
 
     def test_a_page_in_another_district_is_skipped(self) -> None:
         sp, items = detail("arasnt_detail_cottage_klaipeda.html", "kotedzas", "house")
@@ -581,6 +709,55 @@ class HouseTest(unittest.TestCase):
         self.assertEqual(item["address"], "Pamario g., Kretinga, Kretingos r. sav.")
         self.assertIn("Terasos plotas: 28 kv. m", item["description"])
         self.assertNotIn("land_purpose", item["raw_data"])
+
+    def test_an_area_in_hectares_is_the_plot_not_the_living_area(self) -> None:
+        # "Plotas – 2,17 ha" is a line of the saved page: it is the land.
+        item = one(
+            "arasnt_detail_plot_no_address.html",
+            "x",
+            "house",
+            vydmantai_page(kind="Sodybos", facts_block=False),
+        )
+        self.assertIsNone(item.get("area_sqm"))
+        self.assertEqual(item["plot_area_ares"], 217.0)
+
+    def test_an_area_in_ares_of_the_facts_block_is_the_plot_not_the_living_area(self) -> None:
+        item = one(
+            "arasnt_detail_plot_no_address.html", "x", "house", vydmantai_page(kind="Sodybos")
+        )
+        self.assertIsNone(item.get("area_sqm"))
+        self.assertEqual(item["plot_area_ares"], 217.0)
+
+    def test_the_living_area_is_read_from_the_facts_block(self) -> None:
+        # "Plotas (m²) 244", "Kambarių skaičius 4", "Statybos metai 2002", "Namo tipas Mūrinis"
+        def edit(markup: str) -> str:
+            old = "Molo G. 71, Klaipėda 92279, Klaipėdos apskritis, Lietuva"
+            assert old in markup
+            return markup.replace(old, KRETINGA_ADDRESS).replace(">Butai</a>", ">Kotedžas</a>", 1)
+
+        item = one("arasnt_detail_flat_with_status.html", "x", "house", edit)
+        self.assertEqual(item["area_sqm"], 244.0)
+        self.assertEqual(item["rooms"], 4)
+        self.assertEqual(item["year_built"], 2002)
+        self.assertEqual(item["building_type"], "brick")
+        self.assertEqual(item["heating_type"], "Dujinis")
+        facts = item["raw_data"]["facts"]
+        self.assertEqual(facts["Kambarių skaičius"], "4")
+        self.assertEqual(facts["Statybos metai"], "2002")
+        self.assertEqual(facts["Namo tipas"], "Mūrinis")
+        self.assertEqual(facts["Plotas (m²)"], "244")
+
+    def test_a_text_area_without_a_unit_is_not_guessed(self) -> None:
+        def edit(markup: str) -> str:
+            old = "Palangos g. 15, Klaipėdos miesto savivaldybė 92282, Lietuva"
+            assert old in markup and "Plotas: 125 kv. m" in markup
+            return markup.replace(old, KRETINGA_ADDRESS).replace("Plotas: 125 kv. m", "Plotas: 125")
+
+        item = one("arasnt_detail_cottage_klaipeda.html", "kotedzas", "house", edit)
+        self.assertIsNone(item.get("area_sqm"))
+
+    def test_there_is_no_unused_description_helper(self) -> None:
+        self.assertFalse(hasattr(ArasntSpider, "_description"))
 
     def test_the_house_item_passes_the_listing_pipelines(self) -> None:
         _, items = kretinga_cottage()

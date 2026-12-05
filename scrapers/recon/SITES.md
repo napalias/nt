@@ -557,13 +557,21 @@ not needed. The proving crawl (`bash scripts/wt.sh scrapers scrapy crawl arasnt 
   `lstatus` on the one card that has a status label). The address is
   `Pamario g., Kretinga 97179, Kretingos rajono savivaldybė, Lietuva` for Kretinga district ads,
   `Vytauto g. 184, Palanga 00151, Lietuva` or `... Palangos miesto savivaldybė ...` elsewhere, and
-  empty for the Vydmantai quarry plot. The visible card address is short (`Pamario g., Kretinga
+  empty for the Vydmantai quarry plot, which is seen and not followed (no address and no pin on
+  the card or the page: left out on purpose, never guessed into the district). A card whose
+  address names no municipality and is not the district (`Vytauto g. 184, Palanga 00151,
+  Lietuva`, a county only) is not followed and logs a warning; the district is also read from
+  `Kretingos r.`, `Kretingos raj.`, `Kretingos m.` and `Kretinga <postcode>`, never from a street
+  named after the town (`Kretingos g. 52, Palanga 00151`). The visible card address is short (`Pamario g., Kretinga
   97179`) and names no district. The link is `h3.title-sin_item a`.
 - **Result count and pager.** `div.lresults-data` (display:none) holds the list's count: 17 for the
   whole list, 4 for the district, 0 for an empty location. `div.listings-pagination-wrap` is empty on
   every saved page. `/listings/skelbimai/page/2/` answered 200 with the same 17 cards again, so the
   page scheme past the first page is unknown (the walk ends "failed" at such a repeat and is never
   complete). An empty location: `div.no-results-search` ("Nėra skelbimų") and a count of 0.
+  The walk ends when the cards seen equal `div.lresults-data`; on every saved list that number
+  equals the cards of that one page, so when the list first passes about 20 ads someone checks
+  that the number is still the whole list's total and not one page's count.
 - **Ad page.** `a.cat-opt` links over the heading: `a.cat-opt.status-opt` is the status ("Pardavimas"
   on one old flat; the four Kretinga ads have none) and the other one the category. `h1.lhead-title`;
   address row `div.lhead-top-left` (the Google-maps link is the address; on some ads the broker's
@@ -573,9 +581,13 @@ not needed. The proving crawl (`bash scripts/wt.sh scrapers scrapy crawl arasnt 
   gallery `.lphotos-block a.gal-link` (full size); map `div.singleMap[data-lat][data-lng][data-loc]`
   (missing when the ad has no address); the ad's id in `span.breadcrumb-current` (class
   `breadcrumb-item-<id>`) and the form's `listing_id`.
-- **No plot size field.** The size is a line of the text ("Sklypo plotas – 49,30 aro.", "Plotas – 2,17
-  ha") on 2 of the 4 plots; the other two (several plots in one ad) give none. A house line seen once:
-  "Plotas: 125 kv. m", "Aukštų skaičius: 1". Decimal mark: comma.
+- **Sizes.** The theme's facts block (`.lfact-title` / `.lfact-num`) is read first: "Plotas 217 arų",
+  "Elektra Nėra", "Paskirtis", "Geodeziniai matavimai" on a plot, and on a flat "Plotas (m²) 244",
+  "Kambarių skaičius 4", "Statybos metai 2002", "Šildymas Dujinis", "Namo tipas Mūrinis"; not every ad
+  has it. A line of the text is the fallback ("Sklypo plotas – 49,30 aro.", "Plotas – 2,17 ha"); an
+  ad that gives neither (several plots in one ad) has no size. A house line seen once: "Plotas: 125
+  kv. m", "Aukštų skaičius: 1". On a house "Plotas" is the living area only when it is in m²; an ha or
+  a ares value is the plot. Decimal mark: comma.
 - **Contact data.** The address row, a `contats-list` box and the header carry the broker's phone and
   e-mail; the spider reads only the maps link of the address row and the description (through
   `clean_lines`); the agency's closing lines ("Svarstome visus protingus pasiūlymus!", "Patikėkite
