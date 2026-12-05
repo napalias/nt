@@ -2202,6 +2202,18 @@ no error line. Runs 395 and 397 (rinka) first ended `partial`: see "The rinka fi
 - Facebook reader: a flat in a house and a wanted post passed the filter; a login wall at the
   first load was not counted as a block.
 
+**Three small findings of the re-audit, left open.** None was met on a saved or a live page,
+and no run's status depends on one.
+
+- ntkomanda and duprocentai: a list inside a list item of a description. ntkomanda would
+  store the inner items twice, glued to the parent's words; duprocentai would lose the
+  parent's words.
+- arasnt: every scan warns about the same four cards outside the district (Klaipėda twice,
+  Palanga, Liepoja). A warning does not change a run's status, but a new warning is easy to
+  miss among four known ones.
+- arasnt: a size line that holds both units ("6 a sklypas, namas 80 m²") would give the
+  plot's number as the living area. A made-up input: no page has it.
+
 **The rinka find.** The first full crawl logged `Unknown category 'Perka garažus'`: a wanted
 ad sits in a sub-category that is in no menu and in none of the saved pages. The spider now
 takes the first breadcrumb name it knows. Only a full real crawl could show this, which is
@@ -2242,8 +2254,10 @@ none. What is odd is the sites' own data:
 
 **What is not proven**
 
-- No new source has run on the real database or on its schedule. The first scheduled scans
-  are tomorrow morning, 05:10 to 06:10; avitera on Monday.
+- No new source has run in its own schedule slot yet: those are tomorrow morning, 05:10 to
+  06:10; avitera on Monday. Their first real scans ran today as catch-up after the restart
+  ("On the real database" below), and five sources had not had their turn when this was
+  written.
 - rinka's ads are years old and the site never expires one: on the real database its 23 ads
   arrive once as new.
 - eaukcionai's check of the list's own filters has met saved pages only, never the live site.
@@ -2255,6 +2269,30 @@ none. What is odd is the sites' own data:
   pages only: the live site shows neither today.
 - The browser suite was not run: no page flow changed (one line per new source in
   `labels.ts`).
+
+**On the real database (5 Dec, from 14:55 UTC)**
+
+- `pnpm restart` at 14:55 UTC; all eleven containers running. The catch-up rule queued the
+  first real scan of ten sources (the eight new ones, kampas and avitera), house and plot
+  each, one source every ten minutes (`SCAN_CATCH_UP_SPACING_MINUTES`).
+- Runs 275 to 284, all `ok`, 0 errors, no needs-attention item: kampas 30 houses and 76 plots
+  stored; avitera 7 houses opened and none in the district, 5 plots stored of 75 opened;
+  ntkomanda 1 house of 63 listed, none of 11 plots; ortusnt lists 2 ads and both are plots:
+  1 stored, 1 dropped as sold; duprocentai lists 1 ad, a homestead: stored on the house scan,
+  turned away on the plot scan.
+- arasnt, rinka, naminta, remax and savasbustas had not run yet when this was written (their
+  turns: 15:48 to 16:28 UTC). `/scans` shows each one's result.
+- No saved filter has the instant alert on, so the new ads sent no message; they reach
+  tomorrow's digest.
+- **A sold plot that the site does not mark.** The one plot ortusnt stored (Lazdininkai,
+  24 500 EUR) has "PARDUOTA" stamped into its cover photo, an image from 2023. The ad's own
+  status block is empty and it has no "Objekto būklė" fact, so the scan had nothing to read
+  and the list shows the plot as new. No rule was built: it would have to read pixels or
+  guess from a file name.
+- **A badge that ran over a link (fixed).** On `/scans`, in the aruodas row, "Sesija: reikia
+  žmogaus" ran out of the name column and over "1 laukia". The badge now sits under the state
+  badge and that column is wider. Seen and checked on the real page at 1440 px and 390 px;
+  the scan page's 7 browser tests pass.
 
 **Kept on purpose.** An empty first page never completes a walk. So ortusnt, rinka and
 savasbustas count no removed ad on a day one of their lists is empty. Their registry notes
@@ -2272,14 +2310,20 @@ say so.
 - **D39. rinka.** Keep it with its old ads arriving once as new and broker names at the end of
   14 texts, or say "rinka off".
 - **D40. The side branches** that still hold the old commits: say "delete the side branches".
-- **D41. Pushing.** `main` is 61 commits ahead of `origin/main` and nothing is pushed.
+- **D41. Pushing.** Nothing is pushed: every commit of this round is on the local `main` only
+  (`git rev-list --count origin/main..main` gives the number).
+- **D42. The sold-stamped plot from ortusnt.** Reject it in the list, or say "build a rule".
+- **D43. A Facebook agency page was not read.** Facebook's robots.txt disallows it, and the
+  run that sets robots.txt aside (how the group was measured on 4 Dec) was refused by the
+  working session's permission layer. The two pages stay `skip` in `sites.yml`.
 
 **Closing lines (5 Dec, 15:00 UTC)**
 
 - Scraper suite on `main`: 1679 tests, OK, 1 skipped (858 when the round began, 920 at 09:00).
 - Backend suite on `main` with the eight sources switched on: 3795 passed, 1 failed. The one
   failure was a test that hard-coded how many sources can be queued (20; the test run
-  schedules 22 now). It is count-independent now and its file passes (87).
+  schedules 22 now). It is count-independent now and its file passes (87). The whole suite again afterwards:
+  3796 passed.
 - `ruff`: backend clean. Scrapers: 24 findings in 7 files this round did not touch (25 in 8
   on `origin/main`).
 - `makemigrations --check`: no changes. Frontend type check: 0 errors, 5 warnings in 1 file.
