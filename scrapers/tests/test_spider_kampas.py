@@ -1,0 +1,417 @@
+"""Kampas.lt spider against saved pages (no network).
+
+    bash scripts/wt.sh scrapers python -m unittest discover -s tests -p "test_spider_kampas.py"
+
+The fixtures are real pages, trimmed and redacted (tests/fixtures/README.md).
+"""
+
+import re
+import unittest
+
+from apps.listings.sources import get_source
+from spider_helpers import (
+    PLACEHOLDERS,
+    collect_start,
+    dumped,
+    make_response,
+    make_spider,
+    read_fixture,
+    run_pipelines,
+    split_requests,
+    walk_ends,
+)
+
+from realestate_spiders.availability import Availability, availability
+from realestate_spiders.spiders.listings.base import ListingSpider
+from realestate_spiders.spiders.listings.kampas import KampasSpider
+
+HOUSES = "https://www.kampas.lt/namai-kretingoje"
+HOMESTEADS = "https://www.kampas.lt/sodybos-kretingoje"
+PLOTS = "https://www.kampas.lt/sklypai-kretingoje"
+ADS = "https://www.kampas.lt/skelbimai/"
+HOUSE_AD = ADS + "namas-kretingoje-padvariu-k-vilties-g-parduodami-modernus-a-klases-kotedzai-su-6-1083885"
+SODYBA_AD = ADS + "namas-kretingoje-klibiu-k-salantu-g-parduodama-sodyba-prie-upelio-su-44-aru-namu-1085565"
+PLOT_AD = ADS + "sklypas-kretingoje-jokubavo-k-zalioji-g-parduodamas-12-aru-kampinis-sklypas-1085200"
+BUILDING_FIELDS = ("area_sqm", "rooms", "year_built", "total_floors", "building_type")
+
+
+def spider(target=None, **kwargs) -> KampasSpider:
+    return make_spider(KampasSpider, **({"target": target} if target else {}), **kwargs)
+
+
+def parse_index(sp, fixture="kampas_index_namai_p1.html", page=1, index_url=HOUSES, markup=None):
+    markup = markup or read_fixture(fixture)
+    response = make_response(index_url, markup, index_url=index_url, page=page)
+    return list(sp.parse_index(response))
+
+
+def detail_item(fixture: str, url: str, target: str):
+    items = list(spider(target).parse_detail(make_response(url, read_fixture(fixture))))
+    assert len(items) == 1, items
+    return items[0]
+
+
+def house():
+    return detail_item("kampas_detail_house.html", HOUSE_AD, "house")
+
+
+def sodyba():
+    return detail_item("kampas_detail_sodyba.html", SODYBA_AD, "house")
+
+
+def plot():
+    return detail_item("kampas_detail_plot.html", PLOT_AD, "plot")
+
+
+class StartTest(unittest.TestCase):
+    def test_uses_the_shared_base(self) -> None:
+        self.assertTrue(issubclass(KampasSpider, ListingSpider))
+
+    def test_houses_walk_the_house_and_homestead_lists_and_plots_the_plot_list(self) -> None:
+        source = get_source("kampas")
+        self.assertEqual(
+            [r.url for r in collect_start(spider("house"))], [HOUSES, HOMESTEADS]
+        )
+        self.assertEqual([r.url for r in collect_start(spider("plot"))], [PLOTS])
+        self.assertEqual(source.target("house").start_urls, (HOUSES, HOMESTEADS))
+        self.assertEqual(source.target("plot").start_urls, (PLOTS,))
+        self.assertEqual(spider().target, "house")
+        self.assertEqual(spider().region, "kretinga")
+        self.assertEqual(spider(max_pages="1").max_pages, 1)
+
+    def test_pages_are_added_as_page_param(self) -> None:
+        sp = spider()
+        self.assertEqual(sp.page_url(HOUSES, 1), HOUSES)
+        self.assertEqual(sp.page_url(HOUSES, 2), HOUSES + "?page=2")
+
+    def test_the_registry_entry_is_plain_polite_and_off_until_proved(self) -> None:
+        source = get_source("kampas")
+        self.assertEqual(source.fetch_mode.value, "plain")
+        self.assertGreaterEqual(source.delay_s, 3)
+        self.assertFalse(source.enabled)
+        # headroom over the 5 pages of plots seen on 2026-12-05
+        self.assertGreaterEqual(int(source.spider_args["max_pages"]), 8)
+
+    def test_no_browser_is_started(self) -> None:
+        handlers = KampasSpider.custom_settings["DOWNLOAD_HANDLERS"]
+        for scheme in ("http", "https"):
+            self.assertNotIn("playwright", handlers[scheme].lower())
+
+    def test_polite_settings(self) -> None:
+        self.assertGreaterEqual(KampasSpider.custom_settings["DOWNLOAD_DELAY"], 3)
+        self.assertEqual(KampasSpider.custom_settings["CONCURRENT_REQUESTS_PER_DOMAIN"], 1)
+
+
+class IndexTest(unittest.TestCase):
+    def test_every_result_card_gets_one_detail_request(self) -> None:
+        sp = spider()
+        details, pages = split_requests(sp, parse_index(sp))
+        self.assertEqual(len(details), 3)
+        self.assertTrue(all(r.url.startswith(ADS) for r in details))
+        self.assertEqual(details[0].url, HOUSE_AD)
+        self.assertEqual(sp.crawler.stats.get_value("nt/links_seen"), 3)
+        self.assertEqual([r.url for r in pages], [HOUSES + "?page=2"])
+
+    def test_page_one_of_two_is_not_the_last(self) -> None:
+        sp = spider()
+        parse_index(sp)
+        self.assertEqual(walk_ends(sp), {})
+
+    def test_the_last_page_says_so_twice_and_the_walk_ends(self) -> None:
+        # "Rodoma: 19 - 30 iš 30 rezultatų" and "2 psl. iš 2"
+        sp = spider()
+        details, pages = split_requests(sp, parse_index(sp, "kampas_index_namai_p2.html", page=2))
+        self.assertEqual(len(details), 3)
+        self.assertEqual(pages, [])
+        self.assertEqual(walk_ends(sp), {"ended": 1})
+
+    def test_similar_ads_under_the_results_are_not_followed(self) -> None:
+        sp = spider()
+        details, _ = split_requests(sp, parse_index(sp, "kampas_index_namai_p2.html", page=2))
+        similar = {"1083885", "1085565"}
+        self.assertFalse(any(r.url.rsplit("-", 1)[1] in similar for r in details))
+
+    def test_a_single_page_list_ends_by_its_own_count(self) -> None:
+        # "Rodoma: 1 - 8 iš 8 rezultatų", "1 psl. iš 1", and no pager at all
+        sp = spider()
+        details, pages = split_requests(
+            sp, parse_index(sp, "kampas_index_sodybos.html", index_url=HOMESTEADS)
+        )
+        self.assertEqual(len(details), 3)
+        self.assertEqual(pages, [])
+        self.assertEqual(walk_ends(sp), {"ended": 1})
+
+    def test_the_last_pages_words_for_another_page_do_not_end_the_walk(self) -> None:
+        # the page asked for is 1, the page served says it is page 2 of 2
+        sp = spider()
+        parse_index(sp, "kampas_index_namai_p2.html", page=1)
+        self.assertEqual(walk_ends(sp), {})
+
+    def test_a_count_without_the_page_line_is_not_enough(self) -> None:
+        markup = re.sub(
+            r"<div>\d+ psl\. iš \d+</div>", "", read_fixture("kampas_index_namai_p2.html")
+        )
+        sp = spider()
+        parse_index(sp, page=2, markup=markup)
+        self.assertEqual(walk_ends(sp), {})
+
+    def test_a_count_that_is_not_reached_is_not_the_last(self) -> None:
+        markup = read_fixture("kampas_index_namai_p2.html").replace(
+            "19 - 30 iš 30", "19 - 30 iš 36"
+        )
+        sp = spider()
+        parse_index(sp, page=2, markup=markup)
+        self.assertEqual(walk_ends(sp), {})
+
+    def test_page_one_served_again_for_page_two_is_not_complete(self) -> None:
+        sp = spider()
+        parse_index(sp)
+        parse_index(sp, page=2)
+        self.assertEqual(walk_ends(sp), {"failed": 1})
+
+    def test_a_list_with_no_cards_ends_cleanly_and_is_never_complete(self) -> None:
+        for markup in (
+            "<html><body>nothing</body></html>",
+            '<html><body><div data-testid="search-results-list"></div></body></html>',
+        ):
+            sp = spider()
+            self.assertEqual(parse_index(sp, markup=markup), [])
+            self.assertEqual(walk_ends(sp), {"empty": 1})
+
+    def test_the_similar_ads_of_an_empty_list_are_not_its_results(self) -> None:
+        # The site's empty list was never seen. If it shows "Panašūs skelbimai" with cards, those
+        # are not the walk's links.
+        page = read_fixture("kampas_index_namai_p2.html")
+        similar = page[page.index("<div><h2>Panašūs skelbimai</h2></div>") :]
+        markup = "<html><body>" + similar
+        sp = spider()
+        self.assertEqual(parse_index(sp, markup=markup), [])
+        self.assertEqual(walk_ends(sp), {"empty": 1})
+
+    def test_the_empty_list_has_no_known_words(self) -> None:
+        # No real empty page was saved, so the default stands: nothing is claimed.
+        sp = spider()
+        response = make_response(HOUSES, "<html><body></body></html>")
+        self.assertFalse(sp.site_says_none(response))
+
+    def test_max_pages_stops_the_walk(self) -> None:
+        sp = spider(max_pages="1")
+        _, pages = split_requests(sp, parse_index(sp))
+        self.assertEqual(pages, [])
+        self.assertEqual(walk_ends(sp), {"cut": 1})
+
+
+def as_kind(kind: str | None, fixture: str = "kampas_detail_house.html") -> str:
+    markup = read_fixture(fixture)
+    heading = re.search(r"(<h1>)([^<]*?) pardavimui,", markup)
+    assert heading, fixture
+    return markup.replace(heading[0], f"{heading[1]}{kind} pardavimui," if kind else "<h1>x,")
+
+
+def read_as(kind: str | None, target: str):
+    sp = spider(target)
+    return sp, list(sp.parse_detail(make_response(HOUSE_AD, as_kind(kind))))
+
+
+class KindTest(unittest.TestCase):
+    def test_the_house_scan_takes_the_house_kinds(self) -> None:
+        for kind in ("Namas", "Sodyba", "Kotedžas", "Sodo namas", "Namo dalis"):
+            with self.subTest(kind=kind):
+                _, items = read_as(kind, "house")
+                self.assertEqual([i["property_type"] for i in items], ["house"])
+
+    def test_the_house_scan_skips_what_is_not_a_house_without_a_word(self) -> None:
+        for kind in ("Sklypas", "Butas", "Patalpa", "Garažas"):
+            with self.subTest(kind=kind), self.assertNoLogs("kampas", "WARNING"):
+                sp, items = read_as(kind, "house")
+                self.assertEqual(items, [])
+                self.assertEqual(sp.crawler.stats.get_value("nt/details_skipped"), 1)
+
+    def test_the_plot_scan_takes_plots_only(self) -> None:
+        items = list(spider("plot").parse_detail(make_response(PLOT_AD, read_fixture("kampas_detail_plot.html"))))
+        self.assertEqual([i["property_type"] for i in items], ["plot"])
+        for kind in ("Namas", "Sodyba", "Kotedžas", "Butas"):
+            with self.subTest(kind=kind), self.assertNoLogs("kampas", "WARNING"):
+                sp, items = read_as(kind, "plot")
+                self.assertEqual(items, [])
+                self.assertEqual(sp.crawler.stats.get_value("nt/details_skipped"), 1)
+
+    def test_a_kind_the_spider_was_never_shown_is_an_error_not_a_guess(self) -> None:
+        for target in ("house", "plot"):
+            with self.subTest(target=target):
+                with self.assertLogs("kampas", "ERROR") as logs:
+                    _, items = read_as("Dvaras", target)
+                self.assertEqual(items, [])
+                self.assertIn("Dvaras", logs.output[0])
+
+
+class HouseTest(unittest.TestCase):
+    def test_kotedzas_fields(self) -> None:
+        item = house()
+        self.assertEqual(item["source"], "kampas")
+        self.assertEqual(item["source_id"], "1083885")
+        self.assertEqual(item["url"], HOUSE_AD)
+        self.assertEqual(item["title"], "Kotedžas, Vilties g., Padvarių k.")
+        self.assertEqual(item["property_type"], "house")
+        self.assertEqual(item["listing_type"], "sale")
+        self.assertEqual(item["price"], 149900)
+        self.assertEqual(item["area_sqm"], 85)
+        self.assertEqual(item["rooms"], 4)
+        self.assertEqual(item["total_floors"], 1)
+        self.assertEqual(item["year_built"], 2026)
+        self.assertEqual(item["building_type"], "brick")  # "Konstrukcija: Plytinis"
+        self.assertEqual(item["plot_area_ares"], 6)
+
+    def test_sodyba_fields_and_a_decimal_plot_size(self) -> None:
+        item = sodyba()
+        self.assertEqual(item["source_id"], "1085565")
+        self.assertEqual(item["title"], "Sodyba, Salantų g., Klibių k.")
+        self.assertEqual(item["price"], 72000)
+        self.assertEqual(item["area_sqm"], 104)
+        self.assertEqual(item["rooms"], 5)
+        self.assertEqual(item["total_floors"], 2)
+        self.assertEqual(item["year_built"], 1979)
+        self.assertEqual(item["building_type"], "wooden")
+        self.assertEqual(item["plot_area_ares"], 43.3)  # this site's decimal mark is a dot
+
+    def test_the_address_names_the_place_and_the_district(self) -> None:
+        item = house()
+        self.assertEqual(item["address"], "Vilties g., Padvarių k., Kretingos r. sav.")
+        self.assertEqual(item["city"], "Padvariai")
+        self.assertEqual(item["municipality"], "Kretingos r. sav.")
+
+    def test_the_map_pin_is_read_from_the_page_data(self) -> None:
+        item = house()
+        self.assertEqual(item["latitude"], 55.9133134)
+        self.assertEqual(item["longitude"], 21.2783178)
+        self.assertEqual(item["location_precision"], "street")
+
+    def test_a_pin_outside_lithuania_is_not_kept(self) -> None:
+        markup = read_fixture("kampas_detail_house.html").replace("55.9133134", "5.9133134")
+        (item,) = spider("house").parse_detail(make_response(HOUSE_AD, markup))
+        self.assertNotIn("latitude", item)
+        self.assertNotIn("longitude", item)
+
+    def test_a_page_without_the_data_block_still_gives_the_ad(self) -> None:
+        markup = re.sub(r"<script type=\"application/json\".*?</script>", "", read_fixture("kampas_detail_house.html"), flags=re.S)
+        (item,) = spider("house").parse_detail(make_response(HOUSE_AD, markup))
+        self.assertEqual(item["price"], 149900)
+        self.assertNotIn("latitude", item)
+        self.assertEqual(item["_status_marks"], [])
+
+    def test_photos_are_the_ads_own_absolute_urls(self) -> None:
+        photos = house()["photo_urls"]
+        self.assertEqual(len(photos), 3)
+        self.assertEqual(len(set(photos)), 3)
+        self.assertTrue(all(u.startswith("https://i.kampas.lt/images/") for u in photos))
+
+    def test_description_is_the_listings_own_text_with_line_breaks(self) -> None:
+        text = house()["description"]
+        self.assertTrue(text.startswith("PARDUODAMI MODERNŪS A++ KLASĖS KOTEDŽAI"))
+        self.assertIn("Grindinis šildymas", text)
+        self.assertIn("\n", text)
+
+    def test_no_contact_data_reaches_the_item(self) -> None:
+        for fixture in ("kampas_detail_house.html", "kampas_detail_sodyba.html", "kampas_detail_plot.html"):
+            # The fixture really carries the placeholders, so this test has teeth.
+            self.assertIn("Agentas Pavardenis", read_fixture(fixture))
+            self.assertIn("+370 600 00000", read_fixture(fixture))
+        for item in (house(), sodyba(), plot()):
+            blob = dumped(item)
+            for value in PLACEHOLDERS:
+                self.assertNotIn(value, blob)
+            self.assertNotRegex(blob, r"\+370|@|tel[.:]|telephone")
+
+    def test_the_item_passes_the_listing_pipelines(self) -> None:
+        out = run_pipelines(spider("house"), house())
+        self.assertEqual(out["price"], 149900.0)
+        self.assertEqual(out["currency"], "EUR")
+        self.assertEqual(out["year_built"], 2026)
+        self.assertEqual(out["property_type"], "house")
+
+    def test_a_house_page_with_no_price_gives_none_not_a_guess(self) -> None:
+        markup = re.sub(r'<meta itemprop="price" value="\d+">', "", read_fixture("kampas_detail_house.html"))
+        (item,) = spider("house").parse_detail(make_response(HOUSE_AD, markup))
+        self.assertIsNone(item.get("price"))
+
+    def test_a_plot_page_on_the_house_scan_is_skipped(self) -> None:
+        sp = spider("house")
+        markup = read_fixture("kampas_detail_plot.html")
+        self.assertEqual(list(sp.parse_detail(make_response(PLOT_AD, markup))), [])
+
+    def test_page_without_a_listing_yields_nothing(self) -> None:
+        for target in ("house", "plot"):
+            response = make_response(HOUSE_AD, "<html><body>Puslapis nerastas</body></html>")
+            self.assertEqual(list(spider(target).parse_detail(response)), [])
+
+
+class StatusTest(unittest.TestCase):
+    def test_an_active_ad_carries_only_the_sites_own_active_words(self) -> None:
+        item = house()
+        self.assertEqual(item["_status_marks"], ["active"])
+        self.assertIsNone(availability(item["_status_marks"]))
+
+    def test_the_deal_status_goes_on_as_a_mark(self) -> None:
+        # What the site writes for a reserved or sold ad was never seen: the value is passed on
+        # as it stands and the availability vocabulary decides.
+        markup = read_fixture("kampas_detail_house.html").replace(
+            '"active","active",true', '"active","reserved",true'
+        )
+        (item,) = spider("house").parse_detail(make_response(HOUSE_AD, markup))
+        self.assertEqual(availability(item["_status_marks"]), Availability.RESERVED)
+        markup = markup.replace('"reserved"', '"sold"')
+        (item,) = spider("house").parse_detail(make_response(HOUSE_AD, markup))
+        self.assertEqual(availability(item["_status_marks"]), Availability.SOLD)
+
+
+class PlotTest(unittest.TestCase):
+    def test_plot_fields(self) -> None:
+        item = plot()
+        self.assertEqual(item["property_type"], "plot")
+        self.assertEqual(item["listing_type"], "sale")
+        self.assertEqual(item["source_id"], "1085200")
+        self.assertEqual(item["url"], PLOT_AD)
+        self.assertEqual(item["title"], "Sklypas, Žalioji g., Jokūbavo k.")
+        self.assertEqual(item["price"], 8700)
+        # "Sklypo plotas (a): 12"; the "Plotas a" row and the 1200 m² of the page data say the same
+        self.assertEqual(item["plot_area_ares"], 12.0)
+        self.assertEqual(item["raw_data"]["land_purpose"], "Kita")
+        self.assertEqual(len(item["photo_urls"]), 3)
+        for field in BUILDING_FIELDS:
+            self.assertIsNone(item.get(field), field)
+
+    def test_plot_utilities_come_from_the_feature_list(self) -> None:
+        raw = plot()["raw_data"]
+        self.assertIn("Elektra", raw["features"])
+        self.assertIn("Elektra", raw["utilities"])
+        self.assertNotIn("Kraštinis sklypas", raw["utilities"])
+
+    def test_plot_address_names_the_district(self) -> None:
+        item = plot()
+        self.assertEqual(item["address"], "Žalioji g., Jokūbavo k., Kretingos r. sav.")
+        self.assertEqual(item["city"], "Jokūbavas")
+        self.assertEqual(item["municipality"], "Kretingos r. sav.")
+
+    def test_the_plot_pin(self) -> None:
+        item = plot()
+        self.assertIsNotNone(item.get("latitude"))
+        self.assertEqual(item["location_precision"], "street")
+
+    def test_the_plot_item_passes_the_listing_pipelines(self) -> None:
+        out = run_pipelines(spider("plot"), plot())
+        self.assertEqual(out["price"], 8700.0)
+        self.assertEqual(out["currency"], "EUR")
+        self.assertEqual(out["plot_area_ares"], 12.0)
+        self.assertEqual(out["property_type"], "plot")
+        text = dumped(out)
+        for value in PLACEHOLDERS:
+            self.assertNotIn(value, text)
+
+    def test_a_house_page_on_the_plot_scan_is_skipped(self) -> None:
+        sp = spider("plot")
+        markup = read_fixture("kampas_detail_house.html")
+        self.assertEqual(list(sp.parse_detail(make_response(HOUSE_AD, markup))), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
