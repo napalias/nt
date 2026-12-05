@@ -128,7 +128,10 @@ class IndexTest(unittest.TestCase):
         )
         self.assertIn(rental, markup)
         sp = spider()
-        details, _ = split_requests(sp, parse_index(sp, markup=markup))
+        # A path that is no sale path of this spider is not expected on a sale list: logged.
+        with self.assertLogs("remax", "WARNING") as logs:
+            details, _ = split_requests(sp, parse_index(sp, markup=markup))
+        self.assertTrue(any(rental in m for m in logs.output))
         self.assertEqual([r.url for r in details], [HOUSE_NO_TEXT_AD])
         stats = sp.crawler.stats
         self.assertEqual(stats.get_value("nt/links_seen"), 2)
@@ -140,16 +143,20 @@ class IndexTest(unittest.TestCase):
             "/sklypu-nuoma/nuomojamas-sklypas-jokubavas-3-a-ploto-90440",
         )
         sp = spider("plot")
-        details, _ = split_requests(sp, parse_index(sp, index_url=PLOTS, markup=markup))
+        with self.assertLogs("remax", "WARNING") as logs:
+            details, _ = split_requests(sp, parse_index(sp, index_url=PLOTS, markup=markup))
+        self.assertTrue(any("/sklypu-nuoma/" in m for m in logs.output))
         self.assertEqual(len(details), 5)
         self.assertTrue(all(r.url.startswith("https://remax.lt/sklypai/") for r in details))
         self.assertEqual(sp.crawler.stats.get_value("nt/links_skipped"), 1)
 
     def test_house_cards_on_the_plot_scan_are_seen_and_not_followed(self) -> None:
         sp = spider("plot")
-        details, _ = split_requests(
-            sp, parse_index(sp, "remax_index_house_kretinga.html", index_url=PLOTS)
-        )
+        # A house card is on a sale path the spider knows: not followed here, and not logged.
+        with self.assertNoLogs("remax", "WARNING"):
+            details, _ = split_requests(
+                sp, parse_index(sp, "remax_index_house_kretinga.html", index_url=PLOTS)
+            )
         self.assertEqual(details, [])
         self.assertEqual(sp.crawler.stats.get_value("nt/links_skipped"), 2)
 

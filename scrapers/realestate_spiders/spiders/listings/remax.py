@@ -109,13 +109,23 @@ class RemaxSpider(ListingSpider):
     def index_links(self, response: Response) -> Iterator[IndexLink]:
         # Sale or rent rests on the list's `type=` filter alone, and a house page says "Namas"
         # either way. The link path is the one other sale marker: a card off this scan's sale
-        # path is seen and counted but not followed.
+        # path is seen and counted but not followed. One on no sale path this spider knows (a
+        # rental, or a path the site renamed) is not expected on a sale list: it is logged, so
+        # a renamed path does not go unseen.
         sale_path = SALE_PATHS[self.target]
+        known_paths = tuple(SALE_PATHS.values())
         for card in response.css("div.items-list > div.list-item"):
             href = (card.css("a.list-item__link::attr(href)").get() or "").split("#")[0].strip()
             ad_path = urlsplit(href).path
-            if AD_ID.search(ad_path):
-                yield IndexLink(response.urljoin(href), follow=ad_path.startswith(sale_path))
+            if not AD_ID.search(ad_path):
+                continue
+            if not ad_path.startswith(known_paths):
+                self.logger.warning(
+                    "The card %s on %s is on no sale path this spider knows: not followed",
+                    href,
+                    response.url,
+                )
+            yield IndexLink(response.urljoin(href), follow=ad_path.startswith(sale_path))
 
     @staticmethod
     def _result_count(response: Response) -> int | None:
