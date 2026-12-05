@@ -26,7 +26,7 @@ from spider_helpers import (
 
 from realestate_spiders.availability import Availability, availability
 from realestate_spiders.spiders.listings.base import ListingSpider
-from realestate_spiders.spiders.listings.ortusnt import OrtusntSpider
+from realestate_spiders.spiders.listings.ortusnt import OrtusntSpider, in_scan_area
 
 KRETINGOS_M = "https://www.ortusnt.lt/state/kretingos-m/"
 KRETINGOS_R = "https://www.ortusnt.lt/state/kretingos-r/"
@@ -330,6 +330,34 @@ class DistrictTest(unittest.TestCase):
         self.assertEqual(item["city"], "")  # "Žiaukų k." is the genitive, not the village's name
         self.assertEqual(item["municipality"], "Kretingos r. sav.")
 
+    def test_only_the_word_kretingos_is_the_scan_area(self) -> None:
+        for name in ("Kretingos rajono", "Kretingos r.", "Kretingos", " kretingos r. sav."):
+            with self.subTest(name=name):
+                self.assertTrue(in_scan_area(name))
+        # Kretingale is a village of Klaipeda district; "Kretinga" alone is not the district.
+        for name in ("Kretingalės", "Kretingalės rajono", "Kretinga", "Klaipėdos rajono", ""):
+            with self.subTest(name=name):
+                self.assertFalse(in_scan_area(name))
+
+    def test_a_district_that_only_starts_like_kretingos_is_skipped(self) -> None:
+        # The saved house page, its district swapped by hand for a made-up "Kretingalės" one.
+        markup = read_fixture("ortusnt_detail_house.html").replace(
+            "Klaipėdos rajono savivaldybė", "Kretingalės rajono savivaldybė"
+        )
+        sp, items = detail(HOUSE_URL, None, "house", markup)
+        self.assertEqual(items, [])
+        self.assertEqual(sp.crawler.stats.get_value("nt/details_skipped"), 1)
+
+    def test_a_card_in_kretingale_is_seen_but_not_followed(self) -> None:
+        # The saved Kretinga district list, its card's district swapped by hand.
+        markup = read_fixture("ortusnt_index_kretingos_r.html").replace(
+            "Kretingos rajono savivaldybė", "Kretingalės rajono savivaldybė"
+        )
+        sp = spider("plot")
+        details, _ = split_requests(sp, parse_index(sp, markup=markup))
+        self.assertEqual(details, [])
+        self.assertEqual(sp.crawler.stats.get_value("nt/links_skipped"), 1)
+
     def test_an_ad_naming_kretinga_district_is_taken(self) -> None:
         for item in (plot(), sold_plot(), house()):
             self.assertEqual(item["municipality"], "Kretingos r. sav.")
@@ -458,6 +486,67 @@ class SoldTest(unittest.TestCase):
 
     def test_the_sold_ad_is_sold_on_the_house_scan_too(self) -> None:
         self.assertIs(availability(sodyba()["_status_marks"]), Availability.SOLD)
+
+
+class RentalTest(unittest.TestCase):
+    """The agency also rents out. No rental ad was seen on the site (2026-12-05): the pages below
+    are the saved for-sale house page EDITED BY HAND, its "Parduodama" label and status word
+    swapped for a rental one, because the theme has a rent status and the site's own words are
+    not known. Every word starting with "nuom" (any case) is a rental; "Išnuomota" (let) is not
+    one, it stays a sold mark."""
+
+    def rental_page(self, word, where):
+        base = in_kretinga(read_fixture("ortusnt_detail_house.html"))
+        label = "                Parduodama\n            </a>"
+        row = "<span>Naujas skelbimas, Parduodama</span>"
+        self.assertIn(label, base)
+        self.assertIn(row, base)
+        if where in ("label", "both"):
+            base = base.replace(label, f"                {word}\n            </a>", 1)
+        if where in ("row", "both"):
+            base = base.replace(row, f"<span>Naujas skelbimas, {word}</span>", 1)
+        return base
+
+    def test_a_rental_in_the_status_row_is_skipped_and_counted(self) -> None:
+        for word in ("Nuomojama", "Nuomai", "NUOMOJAMA"):
+            with self.subTest(word=word), self.assertNoLogs("ortusnt", "WARNING"):
+                sp, items = detail(HOUSE_URL, None, "house", self.rental_page(word, "row"))
+                self.assertEqual(items, [])
+                self.assertEqual(sp.crawler.stats.get_value("nt/details_skipped"), 1)
+
+    def test_a_rental_plot_is_skipped_on_the_plot_scan(self) -> None:
+        # The saved for-sale plot page has an empty label block: a rental label put in by hand.
+        base = read_fixture("ortusnt_detail_plot.html")
+        marker = '<div class="property-labels-wrap">\n                </div>'
+        self.assertIn(marker, base)
+        label = '<a href="#" class="label-status label">Nuomojama</a>'
+        markup = base.replace(marker, f'<div class="property-labels-wrap">{label}</div>', 1)
+        sp, items = detail(PLOT_URL, None, "plot", markup)
+        self.assertEqual(items, [])
+        self.assertEqual(sp.crawler.stats.get_value("nt/details_skipped"), 1)
+        self.assertEqual(len(detail(PLOT_URL, None, "plot", base)[1]), 1)
+
+    def test_a_rental_in_a_header_label_is_skipped_and_counted(self) -> None:
+        for word in ("Nuomojama", "nuomai"):
+            with self.subTest(word=word), self.assertNoLogs("ortusnt", "WARNING"):
+                sp, items = detail(HOUSE_URL, None, "house", self.rental_page(word, "label"))
+                self.assertEqual(items, [])
+                self.assertEqual(sp.crawler.stats.get_value("nt/details_skipped"), 1)
+
+    def test_a_rental_is_skipped_once_not_twice(self) -> None:
+        sp, items = detail(HOUSE_URL, None, "house", self.rental_page("Nuomojama", "both"))
+        self.assertEqual(items, [])
+        self.assertEqual(sp.crawler.stats.get_value("nt/details_skipped"), 1)
+
+    def test_a_let_ad_is_still_a_sold_mark_not_a_skipped_rental(self) -> None:
+        sp, items = detail(HOUSE_URL, None, "house", self.rental_page("Išnuomota", "row"))
+        self.assertEqual(len(items), 1)
+        self.assertIs(availability(items[0]["_status_marks"]), Availability.SOLD)
+        self.assertIsNone(sp.crawler.stats.get_value("nt/details_skipped"))
+
+    def test_the_for_sale_pages_are_untouched(self) -> None:
+        self.assertEqual(house()["listing_type"], "sale")
+        self.assertEqual(plot()["listing_type"], "sale")
 
 
 class HouseTest(unittest.TestCase):

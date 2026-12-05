@@ -444,6 +444,20 @@ WordPress with the Houzez theme (`ortusnt.lt` redirects to `www.ortusnt.lt`). 13
 - **Numbers.** The price writes a comma for thousands ("24,500€", "118,000€"), areas a dot for
   decimals ("83.69 m2", "5.81 a"); the descriptions write decimals with a comma. So the spider's
   DECIMAL_MARK is a dot and only the structured rows are read.
+- **Rentals (audit fix, 2026-12-05).** The agency also rents out ("parduoti, pirkti ar išnuomoti")
+  and the Houzez theme has a rent status. No rental ad was seen, so its wording is unknown: the
+  spider skips a page when a word of its status row or of a header label starts with "nuom"
+  ("Nuomojama", "Nuomai", any case) and counts it in `nt/details_skipped`. "Išnuomota" (let) stays
+  a sold mark. The tests prove it on a for-sale page edited by hand (they say so).
+- **An empty place list, still unseen (audit fix, 2026-12-05).** When the agency removes the sold
+  `kretingos-m` ad that walk comes back empty, and `site_says_none` stays False. The place list of
+  the search form has about 40 places (Girgantiškės k., Skuodas, Šilutės r. and so on), but none of
+  the saved pages shows which one holds no ad: a place's tag is the agency's own and an ad's
+  address does not tell it (the footer's list of five places leaves out two places that hold an ad).
+  So no empty list was requested, and no code reads one. Probe when a place list is known to be
+  empty (for instance `kretingos-m` itself after the sold ad goes).
+- **District match.** `in_scan_area` takes the word "Kretingos" at the start of the district
+  ("Kretingos rajono", "Kretingos r."); "Kretingalės" (a village of Klaipėdos r.) is another district.
 - **The type row and the title can disagree.** One Klaipėdos r. ad is titled "Parduodamas žemės ūkio
   paskirties sklypas ..." and typed `Sodybos` (it has rooms, a build year and 42 m² of building). The
   spider goes by the type row, the site's own structured word.

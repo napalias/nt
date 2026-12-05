@@ -76,6 +76,7 @@ DECIMAL_MARK = "."
 HOUSE_KINDS = frozenset({"namai", "sodybos", "namo dalis"})
 PLOT_KINDS = frozenset({"sklypai"})
 OTHER_KINDS = frozenset({"butai", "patalpos"})
+KRETINGOS_WORD = re.compile(r"kretingos\b", re.IGNORECASE)
 RESULT_COUNT = re.compile(r"(\d+)\s+Objekt")
 PAGE_IN_PATH = re.compile(r"/page/(\d+)/?")
 PIN_VARIABLE = re.compile(r"houzez_single_property_map\s*=\s*(\{.*?\});", re.S)
@@ -87,6 +88,10 @@ POSTAL_CODE = re.compile(r"^\d{4,5}$")
 # The agency's standing pitch at the end of its descriptions: not about the property.
 BOILERPLATE = re.compile(r"planuojate parduoti|mūsų partneriai taip pat gali", re.IGNORECASE)
 STATUS_NEW_CONSTRUCTION = "naujos statybos"
+# A word of the ad's own status that starts with "nuom" ("Nuomojama", "Nuomai"): a rental, not a
+# sale. "Išnuomota" (let) starts with "išnuom", so it stays what the availability words make it:
+# sold.
+RENTAL_WORD = re.compile(r"(?<!\w)nuom", re.IGNORECASE)
 
 
 def collapse(text: str) -> str:
@@ -95,8 +100,9 @@ def collapse(text: str) -> str:
 
 def in_scan_area(district: str) -> bool:
     """Whether a district's name ("Kretingos rajono", "Kretingos r.", "Kretingos") is the scan
-    area's. "Kretingalės" (a village of Klaipeda district) does not start with it."""
-    return district.strip().lower().startswith(SCAN_AREA.slug[:-1])
+    area's: its first word is "Kretingos" exactly. "Kretingalės" (a village of Klaipeda district)
+    and a bare "Kretinga" (the town) are not."""
+    return bool(KRETINGOS_WORD.match(district.strip()))
 
 
 def named_district(address: str, state: str) -> str | None:
@@ -216,6 +222,11 @@ class OrtusntSpider(ListingSpider):
             return
 
         marks = self._status_marks(response, facts)
+        if any(RENTAL_WORD.search(mark) for mark in marks):
+            # The agency also rents out: "listing_type" here is always "sale".
+            self.logger.info("Skipping %s: a rental (%s)", response.url, ", ".join(marks))
+            self.crawler.stats.inc_value("nt/details_skipped")
+            return
         item = ListingItem(
             url=response.url,
             source=self.name,
