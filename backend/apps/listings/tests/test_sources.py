@@ -222,6 +222,15 @@ class TestRegistryContents:
         assert source.spider_args["max_pages"] == "1"
         assert source.delay_s >= 30
 
+    def test_facebook_stays_off_until_a_rule_for_feed_sources_exists(self):
+        # Besides the owner's own decision: a feed has no last page, so every scan ends cut.
+        # A scan with no sale among the newest posts is then recorded "empty" (two in a row
+        # message the owner) and /scans shows the scan-cap warning every day. Whoever switches
+        # this source on builds that rule first, and then changes this test.
+        source = get_source("facebook")
+        assert not source.enabled and source not in scheduled_sources()
+        assert "rule for feed sources" in source.note
+
     def test_property_types_mirror_listing_model(self):
         assert set(PROPERTY_TYPES) == set(Listing.PropertyType.values)
 

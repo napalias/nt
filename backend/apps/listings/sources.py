@@ -656,7 +656,9 @@ SOURCES: tuple[Source, ...] = (
             'and the list shows its count ("22 Objektai"). Ad pages carry a map pin, a sold or '
             'reserved word in "Objekto būklė" and the page\'s own header label. 9 of the 49 '
             "cards on /objektai/ have an empty address, so an ad of Kretinga district that the "
-            "agency left out of these two places would not be seen."
+            "agency left out of these two places would not be seen. When one of the two places "
+            "holds no ad its walk is empty (the site's word for an empty place was never seen, "
+            "so none is taught) and that day's scan counts no removed ad."
         ),
     ),
     Source(
@@ -779,7 +781,10 @@ SOURCES: tuple[Source, ...] = (
             "marks no ad expired or sold. Each scan "
             "opens every ad page of both lists, about 46. The ad page's own category and "
             "'Miestas / Rajonas' row decide what is kept; no map pin; contacts sit in the "
-            "descriptions and are cut. Off until the lead has read the proving crawl."
+            "descriptions and are cut. Rental, wanted and swap ads filed under a sale category "
+            "are turned away by their title and the opening of their text. When the district's "
+            "list (3 ads) empties, its walk is empty and that day's scan counts no removed ad. "
+            "Off until the lead has read the proving crawl."
         ),
     ),
     Source(
@@ -864,7 +869,9 @@ SOURCES: tuple[Source, ...] = (
             "when it has seen N. The same object is several records on the site, each with its "
             "own Skelbimo ID: the Daubėnai garden house three times (one per category), the "
             "Kopų g. plot twice with different prices. The spider keeps each record under its "
-            "own id and the dedup of the app joins them. A reserved ad shows a Rezervuota badge."
+            "own id and the dedup of the app joins them. A reserved ad shows a Rezervuota badge. "
+            "The house scan walks three lists of 1, 2 and 1 ads: when one of them empties, its "
+            "walk is empty and that day's scan counts no removed house."
         ),
     ),
     Source(
@@ -892,7 +899,11 @@ SOURCES: tuple[Source, ...] = (
             "spider reads what is on the page before the wall, one page load a scan, never "
             "behind it. A feed has no last page, so removed posts are never detected. Signed in "
             "(the owner's own `pnpm session facebook` and facebook in BROWSER_SESSION_SOURCES) "
-            "it would scroll a few steps more: not tested, no account was used."
+            "it would scroll a few steps more: not tested, no account was used. Before it is "
+            "switched on a rule for feed sources has to be built: today every scan ends cut, so "
+            "a scan with no sale among the newest posts is recorded empty (two in a row message "
+            "the owner) and /scans shows the scan-cap warning. The house and the plot scan each "
+            "load the group page; stored photo links carry Facebook's expiry."
         ),
     ),
     Source(
