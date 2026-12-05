@@ -243,13 +243,36 @@ class IndexTest(unittest.TestCase):
 
 
 def with_category(name: str):
-    """A saved ad page under another category (the breadcrumb's last link)."""
+    """A saved ad page under another category (the breadcrumb's category link)."""
 
     def mutate(markup: str) -> str:
         replaced, count = re.subn(
             r'(<a itemprop="item" href="[^"]*/nekilnojamojo-turto-skelbimai/[^"]+">\s*'
             r'<span itemprop="name">)[^<]+(</span>)',
             rf"\g<1>{name}\g<2>",
+            markup,
+            count=1,
+        )
+        assert count == 1
+        return replaced
+
+    return mutate
+
+
+def with_subcategory(category: str, sub: str):
+    """A saved ad page under a sub-category: the breadcrumb gets a fourth link, in the markup
+    read on 2026-12-05 on a wanted ad ("Ieško nekilnojamojo turto" > "Perka garažus")."""
+
+    def mutate(markup: str) -> str:
+        fourth = (
+            '<li itemprop="itemListElement" itemscope itemtype="http://schema.org/ListItem" >'
+            '<a itemprop="item" href="https://www.rinka.lt/nekilnojamojo-turto-skelbimai/c/s">'
+            f'<span itemprop="name">{sub}</span></a></li>'
+        )
+        replaced, count = re.subn(
+            r'(<a itemprop="item" href="[^"]*/nekilnojamojo-turto-skelbimai/[^"]+">\s*'
+            r'<span itemprop="name">)[^<]+(</span>\s*</a>\s*</li>)',
+            lambda found: found.group(1) + category + found.group(2) + fourth,
             markup,
             count=1,
         )
@@ -385,6 +408,39 @@ class KindTest(unittest.TestCase):
             lambda m: without_attribute("Ką parduoda")(with_category("Parduodamos sodybos")(m)),
         )
         self.assertEqual([i["property_type"] for i in items], ["house"])
+
+    def test_a_sub_category_takes_its_categorys_word(self) -> None:
+        # Read on a live ad on 2026-12-05: "Ieško nekilnojamojo turto" > "Perka garažus". The
+        # wanted section's sub-categories are in no menu; the section's own word decides.
+        for target in ("house", "plot"):
+            with self.subTest(target=target):
+                sp = spider(target)
+                markup = with_subcategory("Ieško nekilnojamojo turto", "Perka garažus")(
+                    read_fixture("rinka_detail_house.html")
+                )
+                with self.assertNoLogs("rinka", "WARNING"):
+                    items = list(sp.parse_detail(make_response(HOUSE_URL, markup)))
+                self.assertEqual(items, [])
+                self.assertEqual(sp.crawler.stats.get_value("nt/details_skipped"), 1)
+
+    def test_a_sale_categorys_sub_category_is_read_as_the_category(self) -> None:
+        # No sale category showed a sub-category; if one does, the category's word still
+        # decides and "Ką parduoda" still gates the kind.
+        item = detail_item(
+            "rinka_detail_house.html",
+            HOUSE_URL,
+            "house",
+            with_subcategory("Parduodami namai", "Mūriniai namai"),
+        )
+        self.assertEqual(item["property_type"], "house")
+
+    def test_an_unknown_category_with_a_sub_category_is_still_an_error(self) -> None:
+        with self.assertLogs("rinka", "ERROR") as logs:
+            items = detail_items(
+                "rinka_detail_house.html", HOUSE_URL, "house", with_subcategory("Žemė", "Miškai")
+            )
+        self.assertEqual(items, [])
+        self.assertIn("Miškai", logs.output[0])
 
     def test_a_category_the_spider_was_never_shown_is_an_error_not_a_guess(self) -> None:
         # An error makes the run partial on /scans, so the category gets added by a person.

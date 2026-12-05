@@ -697,7 +697,10 @@ category.
   `p[itemprop=description]` with `<br />` line breaks; `span.price` ("Kaina: 89000,00 €", or
   "Kaina: Nenurodyta"); `div.galleryBlock img` (`...-gallery_preview.jpg`). The breadcrumb's last
   link is the category ("Parduodami namai", "Parduodami sklypai", "Parduodami butai", "Butų
-  nuoma"; the whole menu is on every list page). Rows in the houses category: "Statybos metai",
+  nuoma"; the whole menu is on every list page). A wanted ad carries a fourth link, a
+  sub-category that is in no menu ("Ieško nekilnojamojo turto" > "Perka garažus", met by the
+  first full crawl on 2026-12-05), so the spider takes the first breadcrumb name it knows, not
+  the last. Rows in the houses category: "Statybos metai",
   "Būklė", "Bendras plotas, m²" ("76", "86.74": a dot), "Kambarių skaičius", "Šildymas",
   "Komunikacijos, kanalizacija, vanduo", "Žemės sklypas" (ares), "Ką parduoda" ("Namą", "Dalį
   namo", "Kotedžą"), "Pastato tipas", "Miestas / Rajonas" ("Kretingos r. sav."), "Mikrorajonas /

@@ -128,6 +128,7 @@ OTHER_CATEGORIES = frozenset(
         "nekilnojamojo turto paslaugos",
     }
 )
+KNOWN_CATEGORIES = HOUSE_CATEGORIES | PLOT_CATEGORIES | OTHER_CATEGORIES
 # "Ką parduoda" in the houses category, read on three ads ("Namą", "Dalį namo", "Kotedžą").
 HOUSE_KINDS = frozenset({"namą", "dalį namo", "kotedžą"})
 HOMESTEAD_CATEGORY = "parduodamos sodybos"
@@ -316,11 +317,20 @@ class RinkaSpider(ListingSpider):
 
     @staticmethod
     def _category(response: Response) -> str:
-        """The breadcrumb's last link: the ad's category in the site's words."""
-        names = response.css(
-            'ol.breadcrumb li[itemprop="itemListElement"] span[itemprop="name"]::text'
-        ).getall()
-        return names[-1].strip() if names else ""
+        """The ad's category in the site's words: the first breadcrumb name the spider knows.
+        A sub-category follows its category ("Ieško nekilnojamojo turto" > "Perka garažus",
+        read on an ad on 2026-12-05) and is in no menu, so the category's word decides. A
+        breadcrumb with no known name gives its last one, which is then reported as unknown."""
+        names = [
+            name.strip()
+            for name in response.css(
+                'ol.breadcrumb li[itemprop="itemListElement"] span[itemprop="name"]::text'
+            ).getall()
+        ]
+        for name in names:
+            if name.lower() in KNOWN_CATEGORIES:
+                return name
+        return names[-1] if names else ""
 
     @staticmethod
     def _facts(block: Selector) -> dict[str, str]:
