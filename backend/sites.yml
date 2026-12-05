@@ -102,3 +102,11 @@ sites:
   - name: "vakarurenta.lt"
     url: "https://vakarurenta.lt/"
     spider: vakarurenta
+
+  # --- Found 2026-12-05 (round 5): waiting for a crawler (/project:add-sites) ---
+  - name: "kampas.lt"
+    url: "https://www.kampas.lt/namai-kretingoje"
+    note: 30 houses, 8 homesteads, 76 plots for Kretinga on 2026-12-05, plain HTML. Saved pages and tests are on branch worktree-agent-a6b518a6a0751a0c3; no spider yet.
+  - name: "naminta.lt"
+    url: "https://www.naminta.lt/"
+    note: The district filter is sent as a form (NT_SOURCES.md, "Source search of 5 Dec 2026").

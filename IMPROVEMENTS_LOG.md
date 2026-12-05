@@ -2004,3 +2004,127 @@ its dry-run numbers below.)*
 | S7 | Merged (photo fetcher) |
 | S8 | Fixed by me, leak shown first |
 | S9 | Fixed by me |
+
+## 13. Fifth round (4 to 5 Dec): review, more sources, Facebook
+
+You asked: "review and find what you can fix and improve, tray finde more sources and need
+check facebook as well". Times are UTC; yours are two hours later. Nothing was pushed.
+The round ended early on your battery rule (sleep below 16%): what that cut is named in
+"What is not proven" below.
+
+### What the app showed on the evening of 4 Dec
+
+| Source | What /scans showed | Cause | What happened |
+|---|---|---|---|
+| aruodas | every scan empty with `TargetClosedError`; your live-browser window died at once (runs 235, 236, 252, 253) | A killed Chromium left `SingletonLock` in the profile; under a new container hostname Chromium refused the profile (exit 21). A window that died at launch was recorded as "solved" and queued a rescan | Fixed, failing tests first (3e134af). Seen live: run 254 at 23:09 opened the profile, fetched 2 pages, no `TargetClosedError`. It ended `blocked` on a captcha at page 2 and the live browser opened session 11 for you |
+| aruodas, second cause | every run logs "Oxylabs API returned HTTP 401" | The Oxylabs credentials are refused, so the crawl falls back to its own browser and meets the captcha | Yours (D33). I never read the two values |
+| pamario-nt | "failing": every scan `empty` | The site lists nothing for the district ("Rasti: 0") and the app holds no active ad from it | Fixed (7537cda): a scan is `ok` when the site itself says it lists nothing (a marker read from a saved empty page) and no active ad of that source and type is held. An empty first page is still never a complete walk (28 Nov rule kept) |
+| realu | two house ads dropped at every scan as "Cannot geocode" | Their titles are not the portal's "place, size" form, so the whole title went to the geocoder. And only the plot path read the page's map box, so most realu houses sat on a village centre | Fixed with tests (10c5ada) |
+| infostatyba | failing | HTTP 404 at its search address | Not fixed: D16 (government data) is still open |
+| tpdris | failing | `ERR_CONNECTION_REFUSED` | Not fixed: D16 |
+
+Also found: the 23:00 aruodas retry started 8 min 49 s late. A Celery countdown keeps a
+deadline that stops while Docker's VM is paused. Logged, not fixed.
+
+### The review: two audits of a771a10..a5ca54c (49 files) by Opus, which wrote none of it
+
+Aruodas route (11 findings):
+
+| # | Finding | Disposition |
+|---|---|---|
+| S1 | The profile's page cap counted pages fetched by Oxylabs (30 of 78 would be refused) | Confirmed in code; fixed, failing test first (375753c) |
+| S2 | The reserved strip on an ad page was never read | Confirmed; fixed (375753c) |
+| S3 | Page copies saved under `scrapers/recon/out/aruodas-pages/` keep brokers' phone numbers and grow without limit | Not touched: deleting files is yours (D34) |
+| S4 | One Oxylabs failure moves the whole crawl to the browser and nothing records that the provider failed | Not built. The 401 above is this case |
+| S5 | Oxylabs pages were credited to the profile | Partly closed by 375753c |
+| S6 | Retries multiply paid calls | Not built |
+| S7 | `DECIMAL_MARK = "."` is wrong for the comma plot field ("1,125 a" would read 1125) | Not confirmed by me, not fixed |
+| S8 | A page that is not an ad can become a stored listing (list-page fallbacks for title, address and pin) | Not fixed |
+| S9 | Price, rooms and year are read outside `fields.py` | Not fixed |
+| S10 | Test gaps: no real routing test, a `unittest.main()` in the middle of a file, a fixture that is not a true trim | Not fixed |
+| S11 | CLAUDE.md "Don't scrape Aruodas without scrapy-playwright + curl_cffi" contradicts the Oxylabs route | Not changed: that file's wording is yours |
+
+App (no serious finding; 2 medium, 5 small):
+
+| # | Finding | Disposition |
+|---|---|---|
+| A1 | A scan started by hand is followed by the scheduled crawl of the same source that day (`tasks._skip_reason` skips only for a backoff or a scheduled run inside `SCAN_DUPLICATE_WINDOW_MINUTES`) | Confirmed by reading. Not changed: the simple fix lets a 2-page hand scan cancel the day's full scan (D35) |
+| A2 | The "Eilėje" mark clears on any run of the source | Not fixed |
+| A3 | A queued hand scan never expires | Not fixed |
+| A4 | `manual_queued_at` is saved before the task is published | Not fixed |
+| A5 | Opening `/scans?spresti=<n>` makes the page send "open live browser" | Not fixed |
+| A6 | Some tests pass only because `wt.sh` blanks `OXYLABS_*` | Not fixed |
+| A7 | `googleMaps.ts` restates API fields by hand | Not fixed |
+| Q | Do scheduled scans fire on Vilnius time? | Yes, read from the scan history: realu's 07:10 slot ran at 07:10 and 07:15 Vilnius on 3 Dec; the 4 Dec runs at 10:23 to 10:32 were late catch-ups |
+
+Docs now follow your 2 Dec decisions (robots.txt not read, rule 13 removed, Oxylabs for
+aruodas): `add-sites.md`, `docs/BROWSER_SESSIONS.md`, the `sources.py` docstring (983dd23).
+`pnpm inspect` got `--ignore-robots` so a disallowed site can be mapped (a7148dc).
+
+### Sources (full notes in NT_SOURCES.md, "Source search of 5 Dec 2026")
+
+| Site | What it has | State |
+|---|---|---|
+| vakarurenta.lt | a Kretinga agency, houses, homesteads and plots | Built, proved, switched on (a05b19d, 3a03f4d). One district search for both scans. Proof: one page each on the throwaway database, runs 391 and 392 `ok` with a complete walk; a homestead and a plot stored with street-level pins, 27 and 16 photos. Limits: plot size in whole ares (4 a where the text says 4,31); the headings "Sodas" and "Namo dalis" are expected, not yet seen; page 2 was never requested |
+| kampas.lt | 30 houses, 8 homesteads, 76 plots for Kretinga, plain HTML: the biggest find | Half built. The builder wrote six redacted saved pages and the tests, then the Mac slept and it died before the spider. Saved on branch `worktree-agent-a6b518a6a0751a0c3`; in `sites.yml` as waiting |
+| naminta.lt | district filter sent as a form | Waiting, in `sites.yml` |
+| eaukcionai.lt | the official auction portal, 1 active lot in the municipality | Not built: an auction lot is not an ad (D36) |
+| arasnt, avitera, rinka, duprocentai, and the dropped ones | small or stale | Not built, reasons in NT_SOURCES.md |
+
+### Facebook
+
+Measured on 4 Dec with no account and no cookie of yours. The public group "NT Kretinga"
+shows its newest 10 posts, then a login wall. None of the 10 was a house or plot for sale
+in the district. Marketplace does not answer for the town without an account. No other
+Kretinga group was found by search. A broker's page was not measured.
+
+No reader was built. The sample held nothing you would want, Facebook's terms forbid
+automated collection, and the only route past the wall is your own signed-in account, so
+the risk would be your account for little gain (D37). No fake account, stealth plugin,
+fingerprint change or captcha solver was added, and your Chrome's Facebook session was
+never used.
+
+### Who built what
+
+- Me: the profile lock and the failed-window rule, realu's pins, the empty-list rule,
+  the aruodas strip and cap, the docs, and the rework and proof of vakarurenta.
+- A Sonnet builder: the vakarurenta spider. I read its diff and reworked it, because its
+  walk per kind of object could never be complete, so removed ads would never be detected.
+- A Sonnet builder: kampas, cut off by the Mac's sleep (above).
+- Two Opus audits and two Sonnet source searches; none read its own work. One search was
+  refused a call to an undocumented Turto bankas address; I did not make it for it.
+
+### What is not proven
+
+- The whole backend suite, the frontend type check and the browser suite were not run on
+  `main` after the last merge: the battery ran out first. The backend files each change
+  touched were run green when it was made. `labels.ts` got one line (the vakarurenta name).
+- No test counts were taken before the first change, so "nothing got worse" rests on the
+  scraper suite alone (see the closing lines below).
+- pamario-nt reading `ok` has not been seen on /scans: it needs its next scan.
+- vakarurenta has never run on the real database or on its 08:30 schedule.
+- aruodas is still blocked: the captcha and the 401 are both outside the code.
+- kampas, naminta: no spider.
+
+### Decisions that are yours
+
+- **D16** (still open). Government data: infostatyba answers 404 and tpdris refuses the
+  connection. Fix the two crawlers, or switch both off so /scans stops showing them.
+- **D33. Oxylabs answers 401.** Check `OXYLABS_USERNAME` and `OXYLABS_PASSWORD` in `.env`,
+  or the account. Until then aruodas runs through its own browser and stops at the captcha.
+- **D34. The saved aruodas pages** in `scrapers/recon/out/aruodas-pages/` hold brokers'
+  phone numbers and nothing prunes them. Delete them, or say "prune samples" and I add a cap.
+- **D35. A hand scan and the scheduled scan of the same day.** Keep both (today), or let
+  a full hand scan stand in for the scheduled one. Say "hand scan counts".
+- **D36. Auction lots** (eaukcionai.lt): show them as ads with a "varžytynės" mark, as
+  their own list, or not at all.
+- **D37. Facebook through your own account.** I would not. If you want it, it is the live
+  browser with a profile you sign in yourself, read at a person's pace: say "facebook reader".
+- **kampas.** Say "build kampas" with the Mac on power: the tests and saved pages are ready.
+
+### Closing lines (5 Dec, 09:00 UTC)
+
+- Scraper suite on `main` after the last merge: 920 tests, OK, 1 skipped (858 when the
+  round began).
+- `pnpm sites`: 21 sites, 13 scanned, 2 off, 4 skipped, 2 waiting for a crawler, no problem
+  reported; `apps/listings/tests/test_sites_file.py` passes with the two new items.
