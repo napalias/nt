@@ -672,7 +672,17 @@ class NotForSaleTest(unittest.TestCase):
                 self.assertIsNone(skipped)
 
     def test_a_wanted_ad_that_names_the_owner_it_would_buy_from_is_still_wanted(self) -> None:
-        for title in ("Ieškau namo iš savininko", "Ieškome sklypo tiesiai iš savininkų"):
+        # "Ieškau savininko" (I look for an owner who sells) is a wanted ad's own phrase.
+        for title in (
+            "Ieškau namo iš savininko",
+            "Ieškome sklypo tiesiai iš savininkų",
+            "Ieškau savininko parduodamo namo",
+            "Ieškau savininko, kuris parduotų sodybą",
+            "Ieškome savininkų, parduodančių sklypus",
+            "Ieškau tikro savininko (ne agentūros)",
+            "Ieškau sodybos savininko",
+            "Ieškome rimtų pardavėjų",
+        ):
             with self.subTest(title=title):
                 items, skipped = self.skipped(self.HOUSE_SALE, with_title(title))
                 self.assertEqual(items, [])

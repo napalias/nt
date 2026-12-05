@@ -98,12 +98,15 @@ TITLE_NOT_FOR_SALE = re.compile(
     re.IGNORECASE,
 )
 TEXT_WANTED = re.compile(r"ieškom|ieškau|pirktum|pirksiu|\bperku\b", re.IGNORECASE)
-# A seller's phrase: the property "seeks" its new owners or a buyer ("Sodyba ieško naujų
-# šeimininkų", "Ieškome rimto pirkėjo"). Only adjectives may stand between, so "Ieškau namo iš
-# savininko" (a wanted ad that names whom it would buy from) is not one. Taken out of the title
-# and the opening before the wanted words are looked for.
+# A seller's phrase: the property "seeks" a buyer, its new owners or its own owner ("Ieškome
+# rimto pirkėjo", "Sodyba ieško naujų šeimininkų", "Namas ieško savo šeimininko"). An owner
+# counts only after "nauj…" or "savo": "Ieškau savininko, kuris parduotų sodybą" and "Ieškau
+# namo iš savininko" are a wanted ad's own words and stay wanted. Taken out of the title and the
+# opening before the wanted words are looked for.
 SEEKS_A_BUYER = re.compile(
-    r"iešk\w*\s+(?:(?:nauj|ger|rimt|tikr|sav)\w*\s+){0,2}(?:šeiminink|savinink|pirkėj)\w*",
+    r"iešk\w*\s+(?:(?:nauj|ger|rimt|tikr)\w*\s+){0,2}pirkėj\w*"
+    r"|iešk\w*\s+(?:sav\w*\s+)?nauj\w*\s+(?:šeiminink|savinink)\w*"
+    r"|iešk\w*\s+savo\s+(?:šeiminink|savinink)\w*",
     re.IGNORECASE,
 )
 TEXT_OPENING = 200
