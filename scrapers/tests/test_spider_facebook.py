@@ -313,6 +313,8 @@ class FakeLocator:
     async def count(self) -> int:
         if self.selector == facebook.WALL_SELECTOR:
             return 1 if self.page.wall else 0
+        if self.selector == facebook.ARTICLES and self.page.feed:
+            return self.page.feed.pop(0) if len(self.page.feed) > 1 else self.page.feed[0]
         return 0
 
     def get_by_role(self, role: str, name: str, exact: bool = False) -> "FakeButton":
@@ -368,6 +370,7 @@ class FakePage:
         self.scrolls = 0
         self.html = "<html>loaded</html>"
         self.mouse = FakeMouse(self)
+        self.feed: list[int] = []  # article counts the feed shows, one per check
 
     async def content(self) -> str:
         return self.html
@@ -400,6 +403,7 @@ class ReadFeedTest(unittest.TestCase):
         self.assertTrue(capture.wall)
         self.assertEqual(capture.html, "<html>after scroll 1</html>")
         self.assertEqual(capture.steps, 2)
+        self.assertEqual(len(capture.articles), 2)  # a copy before scrolling and after step 1
 
     def test_signed_in_it_scrolls_the_bounded_number_of_steps(self) -> None:
         fake = FakePage(prompt=False)
@@ -413,6 +417,17 @@ class ReadFeedTest(unittest.TestCase):
         self.assertGreaterEqual(low, 4)
         scroll_waits = waits[-facebook.SCROLL_STEPS :]
         self.assertTrue(all(low <= w <= high for w in scroll_waits), scroll_waits)
+
+    def test_the_first_copy_waits_while_the_feed_grows_but_not_for_ever(self) -> None:
+        fake = FakePage(prompt=False)
+        fake.feed = [3, 6, 10, 10]
+        capture, waits = run_feed(fake)
+        self.assertEqual(waits.count(facebook.FEED_POLL_S), 3)
+        self.assertEqual(capture.articles[0], 10)
+        endless = FakePage(prompt=False)
+        endless.feed = list(range(1, 50))
+        _, waits = run_feed(endless)
+        self.assertEqual(waits.count(facebook.FEED_POLL_S), facebook.FEED_POLLS)
 
     def test_a_wall_that_does_not_close_leaves_nothing_to_read(self) -> None:
         fake = FakePage(closable=False)

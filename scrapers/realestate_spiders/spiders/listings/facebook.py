@@ -73,10 +73,15 @@ logger = logging.getLogger(__name__)
 # A login form inside a dialog: the prompt shown on load and the wall that locks the page
 # after a scroll. A login form outside a dialog (the page's top bar) is not a wall.
 WALL_SELECTOR = 'div[role="dialog"] input[name="pass"]'
+ARTICLES = 'div[role="feed"] div[role="article"]'
 COOKIE_BUTTONS = ("Atmesti nebūtinus slapukus", "Decline optional cookies")
 CLOSE_BUTTONS = ("Uždaryti", "Close")
 SETTLE_S = 5.0  # after the page loads, before anything is clicked
 AFTER_CLICK_S = 2.0
+# Before the first copy the feed is still loading: wait while the number of articles grows,
+# checking every FEED_POLL_S, at most FEED_POLLS times.
+FEED_POLL_S = 2.0
+FEED_POLLS = 6
 SCROLL_STEPS = 3
 SCROLL_PX = 1800
 SCROLL_WAIT_S = (5.0, 9.0)  # a person's pace: a random wait after each scroll step
@@ -99,6 +104,9 @@ class FeedCapture:
     wall: bool = False  # a login wall was met (and reading stopped there)
     landed: str = ""  # the page's address when reading began
     clicked: tuple[str, ...] = ()
+    # Articles in the feed at each copy taken (the first before any scroll): what each scroll
+    # step added, for the log.
+    articles: tuple[int, ...] = ()
 
 
 async def _click_first(scope: Any, names: tuple[str, ...]) -> str:
@@ -109,6 +117,18 @@ async def _click_first(scope: Any, names: tuple[str, ...]) -> str:
             await button.first.click(timeout=CLICK_TIMEOUT_MS)
             return name
     return ""
+
+
+async def _feed_loaded(page: Any, sleep: Sleep) -> None:
+    """Wait (bounded) until the feed stops growing: two checks in a row with as many
+    articles."""
+    count = await page.locator(ARTICLES).count()
+    for _ in range(FEED_POLLS):
+        await sleep(FEED_POLL_S)
+        again = await page.locator(ARTICLES).count()
+        if again == count:
+            return
+        count = again
 
 
 async def _wall_shown(page: Any) -> bool:
@@ -149,7 +169,9 @@ async def read_feed(
     if await _wall_shown(page):
         return FeedCapture(html=None, wall=True, landed=landed, clicked=tuple(clicked))
 
+    await _feed_loaded(page, sleep)
     html = await page.content()
+    articles = [await page.locator(ARTICLES).count()]
     steps, wall = 0, False
     try:
         for _ in range(SCROLL_STEPS):
@@ -160,9 +182,17 @@ async def read_feed(
                 wall = True
                 break
             html = await page.content()
+            articles.append(await page.locator(ARTICLES).count())
     except Exception:  # noqa: BLE001 - the copy taken before the error is still good
         logger.warning("Scrolling %s stopped after %d steps", landed, steps, exc_info=True)
-    return FeedCapture(html=html, steps=steps, wall=wall, landed=landed, clicked=tuple(clicked))
+    return FeedCapture(
+        html=html,
+        steps=steps,
+        wall=wall,
+        landed=landed,
+        clicked=tuple(clicked),
+        articles=tuple(articles),
+    )
 
 
 # --- the posts on a page ------------------------------------------------------------------
@@ -649,10 +679,13 @@ class FacebookSpider(BrowserSessionSpider, ListingSpider):
         page = response
         if capture is not None:
             self.logger.info(
-                "Read %s after %d scroll steps (login wall: %s)",
+                "Read %s after %d scroll steps (login wall: %s, clicked: %s, articles at each "
+                "copy: %s)",
                 capture.landed,
                 capture.steps,
                 capture.wall,
+                ", ".join(capture.clicked) or "nothing",
+                capture.articles,
             )
             page = response.replace(cls=HtmlResponse, body=capture.html, encoding="utf-8")
         yield from super().parse_index(page)
