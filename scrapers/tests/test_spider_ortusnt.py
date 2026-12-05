@@ -492,8 +492,8 @@ class RentalTest(unittest.TestCase):
     """The agency also rents out. No rental ad was seen on the site (2026-12-05): the pages below
     are the saved for-sale house page EDITED BY HAND, its "Parduodama" label and status word
     swapped for a rental one, because the theme has a rent status and the site's own words are
-    not known. Every word starting with "nuom" (any case) is a rental; "Išnuomota" (let) is not
-    one, it stays a sold mark."""
+    not known. Every word starting with "nuom" or "išnuomoj" (any case) is a rental;
+    "Išnuomota" (let) is not one, it stays a sold mark."""
 
     def rental_page(self, word, where):
         base = in_kretinga(read_fixture("ortusnt_detail_house.html"))
@@ -513,6 +513,15 @@ class RentalTest(unittest.TestCase):
                 sp, items = detail(HOUSE_URL, None, "house", self.rental_page(word, "row"))
                 self.assertEqual(items, [])
                 self.assertEqual(sp.crawler.stats.get_value("nt/details_skipped"), 1)
+
+    def test_a_property_being_let_is_a_rental_too(self) -> None:
+        # "Išnuomojama" (being let) is the commonest rental word; "Išnuomota" (let) is not one.
+        for word in ("Išnuomojama", "Išnuomojamas", "IŠNUOMOJAMA"):
+            for where in ("row", "label"):
+                with self.subTest(word=word, where=where), self.assertNoLogs("ortusnt", "WARNING"):
+                    sp, items = detail(HOUSE_URL, None, "house", self.rental_page(word, where))
+                    self.assertEqual(items, [])
+                    self.assertEqual(sp.crawler.stats.get_value("nt/details_skipped"), 1)
 
     def test_a_rental_plot_is_skipped_on_the_plot_scan(self) -> None:
         # The saved for-sale plot page has an empty label block: a rental label put in by hand.

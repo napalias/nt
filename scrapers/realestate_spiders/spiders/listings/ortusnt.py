@@ -88,10 +88,10 @@ POSTAL_CODE = re.compile(r"^\d{4,5}$")
 # The agency's standing pitch at the end of its descriptions: not about the property.
 BOILERPLATE = re.compile(r"planuojate parduoti|mūsų partneriai taip pat gali", re.IGNORECASE)
 STATUS_NEW_CONSTRUCTION = "naujos statybos"
-# A word of the ad's own status that starts with "nuom" ("Nuomojama", "Nuomai"): a rental, not a
-# sale. "Išnuomota" (let) starts with "išnuom", so it stays what the availability words make it:
-# sold.
-RENTAL_WORD = re.compile(r"(?<!\w)nuom", re.IGNORECASE)
+# A word of the ad's own status that starts with "nuom" ("Nuomojama", "Nuomai") or with
+# "išnuomoj" ("Išnuomojama": being let): a rental, not a sale. "Išnuomota" (let) is neither, so
+# it stays what the availability words make it: sold.
+RENTAL_WORD = re.compile(r"(?<!\w)(?:nuom|išnuomoj)", re.IGNORECASE)
 
 
 def collapse(text: str) -> str:
