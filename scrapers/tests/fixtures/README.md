@@ -341,10 +341,13 @@ real number and the real date). The files were grepped for the original names an
 were made to the site for the recon (3 s or more apart); raw downloads stay outside the repo.
 
 The naminta fixtures (2026-12-05) are trimmed to the part of the page the spider reads: the head script
-that echoes the filter (`session_area`, `nta_type_search`, kept verbatim) and the `div.main_container`
-(the result cards cut to the first three and the pager, or the ad's info block and the similar-ads
-strip) in a minimal HTML shell. The page header, the search form (about 100 option lists), the footer
-and the other scripts are not kept. The broker's box of each ad page is kept because the spider must not
+that echoes the filter (`session_area`, `session_city`, `session_street`, `session_miesto_rajon`,
+`nta_type_search`, kept verbatim) and the `div.main_container` (the result cards cut to the first three
+and the pager, or the ad's info block and the similar-ads strip) in a minimal HTML shell, with the
+footer's copyright line on the list pages (the closing markup `is_last_page` looks for). The page
+header, the search form (about 100 option lists) and the other scripts are not kept. A card image name
+that began like a mobile number was replaced by `sklypas-nuotrauka-1` (the spider never reads card
+images). The tests pad the three cards to a full page of 25 where a rule needs one. The broker's box of each ad page is kept because the spider must not
 read it, with the name replaced by `Agentas Pavardenis`, the phone by `+370 600 00000` and the e-mail by
 `agent@example.invalid`. The descriptions are the site's own, unchanged. The files were grepped for the
 original broker names, phones and e-mails. The searches were a POST of the site's own form plus its

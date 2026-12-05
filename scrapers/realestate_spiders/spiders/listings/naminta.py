@@ -84,6 +84,12 @@ NOTHING_FOUND = "Objektų nerasta"
 AD_LINK = re.compile(r"/lt/objektai/(\d+)-")
 ECHO_AREA = re.compile(r'var\s+session_area\s*=\s*"([^"]*)"')
 ECHO_TYPE = re.compile(r'nta_type_search\s*=\s*"([^"]*)"')
+# The other filter variables the results page echoes: the district's own search has none set.
+# The values are what every saved district page shows (houses, plots, a short list, an empty one).
+ECHO_NARROWING = {"session_city": "", "session_street": "", "session_miesto_rajon": "0"}
+# What the saved pages carry after the card list and the pager: the footer's copyright line. A page
+# cut off in its cards has neither the pager nor this, so a short list without it ends nothing.
+CLOSING_MARKUP = "footer#footer div.copyright"
 FOR_SALE = re.compile(r"\s+pardavimui$", re.IGNORECASE)
 
 
@@ -127,9 +133,22 @@ class NamintaSpider(ListingSpider):
         return query.get("select_savival", ""), query.get("select_tipe", "")
 
     def _filter_is_ours(self, response: Response) -> bool:
-        """Whether the page says it was drawn for this walk's search."""
+        """Whether the page says it was drawn for this walk's search, the whole district and
+        nothing narrower (no city, street or quarter set in the session)."""
         area, kind = ECHO_AREA.search(response.text), ECHO_TYPE.search(response.text)
-        return bool(area and kind and (area[1], kind[1]) == self._wanted(response))
+        if not (area and kind and (area[1], kind[1]) == self._wanted(response)):
+            return False
+        return all(
+            (m := re.search(rf'var\s+{name}\s*=\s*"([^"]*)"', response.text)) and m[1] == value
+            for name, value in ECHO_NARROWING.items()
+        )
+
+    @staticmethod
+    def _later_pages(response: Response) -> bool:
+        """Whether the pager links a page after the one asked for."""
+        page = int(response.meta.get("page") or 1)
+        numbers = response.css("div.object_pages a::text").getall()
+        return any(int(t) > page for t in (n.strip() for n in numbers) if t.isdigit())
 
     # --- index ---------------------------------------------------------------------
     def index_links(self, response: Response) -> Iterator[IndexLink]:
@@ -141,7 +160,18 @@ class NamintaSpider(ListingSpider):
                 self._wanted(response),
             )
             return
-        for href in response.css("div.main_container a.second_menu2::attr(href)").getall():
+        cards = response.css("div.main_container a.second_menu2")
+        if self._later_pages(response) and len(cards) != PAGE_SIZE:
+            # Every page but the last holds PAGE_SIZE cards: this one was cut short (a failed
+            # render, say). Its cards are not taken for the page, and the walk fails.
+            self.logger.error(
+                "%s links a later page but holds %d cards, not %d: no link is followed",
+                response.url,
+                len(cards),
+                PAGE_SIZE,
+            )
+            return
+        for href in cards.css("::attr(href)").getall():
             if AD_LINK.search(href):
                 yield IndexLink(response.urljoin(href.strip()))
 
@@ -160,8 +190,9 @@ class NamintaSpider(ListingSpider):
     def is_last_page(self, response: Response) -> bool:
         """With a pager: the page asked for is the one marked `object_page_active` and no link
         names a later page. Without one the site is saying there is a single page (a list of
-        fewer than a page draws none), but only on page 1 and only when it is short: a full page
-        with no pager is a redesign, and says nothing. Never on a page drawn for another
+        fewer than a page draws none), but only on page 1, only when it is short, and only when
+        the page carries its closing markup (a page cut off in its cards looks the same): a full
+        page with no pager is a redesign, and says nothing. Never on a page drawn for another
         search."""
         if not self._filter_is_ours(response):
             return False
@@ -169,7 +200,7 @@ class NamintaSpider(ListingSpider):
         pager = response.css("div.object_pages")
         if not pager:
             cards = response.css("a.second_menu2")
-            return page == 1 and 0 < len(cards) < PAGE_SIZE
+            return page == 1 and 0 < len(cards) < PAGE_SIZE and bool(response.css(CLOSING_MARKUP))
         if pager.css("a.object_page_active::text").get("").strip() != str(page):
             return False
         later = [
@@ -210,7 +241,19 @@ class NamintaSpider(ListingSpider):
             )
             self.crawler.stats.inc_value("nt/details_skipped")
             return
-        if facts.get("Savivaldybė") != SCAN_AREA.municipality:
+        district = facts.get("Savivaldybė", "")
+        if not district.endswith(" sav."):
+            # The search chose the district, so a row that is missing or written another way is
+            # the page drifting, not an ad outside the scan. Not counted as a skip: counted skips
+            # would let a scan with every ad turned away read as ok with nothing stored.
+            self.logger.error(
+                "No district in the form of %r on %s (got %r): the page changed",
+                SCAN_AREA.municipality,
+                response.url,
+                district,
+            )
+            return
+        if district != SCAN_AREA.municipality:
             self.logger.warning(
                 "Skipping %s: its district is %r, not %r",
                 response.url,

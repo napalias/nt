@@ -68,18 +68,48 @@ def with_pager(markup: str, active: int, last: int) -> str:
     return re.sub(r'<div class="object_pages">.*?</div>', pager(active, last), markup, flags=re.S)
 
 
-def full_page_without_pager() -> str:
-    """PAGE_SIZE cards and no pager: a redesign that dropped the pager would look like this."""
-    markup = read_fixture("naminta_index_houses_p1.html")
-    card = re.search(r'<a class="second_menu2".*?</a>', markup, re.S)[0]
-    cards = "".join(card.replace("50772", str(60000 + n)) for n in range(PAGE_SIZE))
-    markup = re.sub(r'<div class="object_pages">.*?</div>', "", markup, flags=re.S)
+def with_cards(markup: str, count: int) -> str:
+    """A saved list page holding `count` cards: its own first, then copies of the first under
+    other ad numbers. The trimmed fixtures keep 3 cards; a real page that links a later page has
+    PAGE_SIZE."""
+    cards = re.findall(r'<a class="second_menu2".*?</a>', markup, re.S)
+    cards += [
+        re.sub(r"/lt/objektai/\d+-", f"/lt/objektai/{60000 + n}-", cards[0])
+        for n in range(count - len(cards))
+    ]
     return re.sub(
-        r'(<div class="ssd_container align-left2">).*?(</div>\s*</div></div></div></body>)',
-        lambda m: m[1] + cards + m[2],
+        r'(?:<a class="second_menu2".*?</a>\s*)+',
+        lambda _: "".join(cards[:count]),
         markup,
+        count=1,
         flags=re.S,
     )
+
+
+def without_pager(markup: str) -> str:
+    return re.sub(r'<div class="object_pages">.*?</div>', "", markup, flags=re.S)
+
+
+def without_footer(markup: str) -> str:
+    """The page cut off after its cards: the closing markup the saved pages carry is gone."""
+    cut = re.sub(r'<div class="main_table"><footer.*?</footer></div>', "", markup, flags=re.S)
+    assert cut != markup
+    return cut
+
+
+def p1(fixture: str = "naminta_index_houses_p1.html") -> str:
+    """Page 1 of a paged list as the site serves it: PAGE_SIZE cards and the pager."""
+    return with_cards(read_fixture(fixture), PAGE_SIZE)
+
+
+def full_page_without_pager() -> str:
+    """PAGE_SIZE cards and no pager: a redesign that dropped the pager would look like this."""
+    return without_pager(p1())
+
+
+def echo_other(markup: str, name: str, value: str) -> str:
+    """A saved list page with another value for one of the echoed session variables."""
+    return re.sub(rf'var {name}="[^"]*"', f'var {name}="{value}"', markup)
 
 
 def detail_item(fixture: str, ad_id: str, target: str):
@@ -173,29 +203,31 @@ class StartTest(unittest.TestCase):
 
     def test_cookies_are_on(self) -> None:
         # The search is kept in the session: without the cookie every page is the whole site.
-        self.assertTrue(NamintaSpider.custom_settings.get("COOKIES_ENABLED", True))
+        self.assertIn("COOKIES_ENABLED", NamintaSpider.custom_settings)
+        self.assertIs(NamintaSpider.custom_settings["COOKIES_ENABLED"], True)
 
 
 class IndexTest(unittest.TestCase):
     def test_every_card_gets_one_detail_request(self) -> None:
         sp = spider()
-        details, _ = split_requests(sp, parse_index(sp))
+        details, _ = split_requests(sp, parse_index(sp, p1()))
         self.assertEqual(
-            [r.url for r in details],
+            [r.url for r in details][:3],
             [
                 ADS + "50772-namas-kretinga",
                 ADS + "50141-namas-darbenai",
                 ADS + "50721-namas-kretingsodis",
             ],
         )
-        self.assertEqual(sp.crawler.stats.get_value("nt/links_seen"), 3)
+        self.assertEqual(len(details), PAGE_SIZE)
+        self.assertEqual(sp.crawler.stats.get_value("nt/links_seen"), PAGE_SIZE)
         # The district was chosen by the search, so no card is left unfollowed.
         self.assertFalse(sp.crawler.stats.get_value("nt/links_skipped"))
 
     def test_page_one_of_a_paged_list_asks_for_page_two(self) -> None:
         sp = spider()
-        details, pages = split_requests(sp, parse_index(sp))
-        self.assertEqual(len(details), 3)
+        details, pages = split_requests(sp, parse_index(sp, p1()))
+        self.assertEqual(len(details), PAGE_SIZE)
         self.assertEqual([r.url for r in pages], [RESULTS + "/psl=2"])
         self.assertEqual(pages[0].meta["page"], 2)
         self.assertEqual(walk_ends(sp), {})
@@ -233,15 +265,15 @@ class IndexTest(unittest.TestCase):
 
     def test_a_page_that_is_not_the_last_does_not_end_the_walk(self) -> None:
         sp = spider()
-        markup = with_pager(read_fixture("naminta_index_houses_last.html"), 3, 4)
+        markup = with_pager(p1("naminta_index_houses_last.html"), 3, 4)
         _, pages = split_requests(sp, parse_index(sp, markup, page=3))
         self.assertEqual([r.meta["page"] for r in pages], [4])
         self.assertEqual(walk_ends(sp), {})
 
     def test_page_one_served_again_for_page_two_is_not_complete(self) -> None:
         sp = spider()
-        parse_index(sp)
-        parse_index(sp, page=2)
+        parse_index(sp, p1())
+        parse_index(sp, p1(), page=2)
         self.assertEqual(walk_ends(sp), {"failed": 1})
 
     def test_a_short_list_has_no_pager_and_is_one_page(self) -> None:
@@ -268,9 +300,51 @@ class IndexTest(unittest.TestCase):
 
     def test_max_pages_stops_the_walk(self) -> None:
         sp = spider(max_pages="1")
-        _, pages = split_requests(sp, parse_index(sp))
+        _, pages = split_requests(sp, parse_index(sp, p1()))
         self.assertEqual(pages, [])
         self.assertEqual(walk_ends(sp), {"cut": 1})
+
+    def test_a_middle_page_cut_short_fails_the_walk(self) -> None:
+        # A page that links a later page holds PAGE_SIZE cards; 10 is the server cutting it
+        # short, and its ads must not be taken for the whole page.
+        sp = spider()
+        markup = with_pager(with_cards(read_fixture("naminta_index_houses_p1.html"), 10), 2, 4)
+        with self.assertLogs("naminta", "ERROR"):
+            self.assertEqual(parse_index(sp, markup, page=2), [])
+        self.assertEqual(walk_ends(sp), {"failed": 1})
+
+    def test_a_first_page_cut_short_with_a_pager_is_not_complete(self) -> None:
+        sp = spider()
+        markup = with_cards(read_fixture("naminta_index_houses_p1.html"), 10)
+        with self.assertLogs("naminta", "ERROR"):
+            self.assertEqual(parse_index(sp, markup), [])
+        self.assertNotIn("ended", walk_ends(sp))
+
+    def test_a_short_page_without_pager_or_closing_markup_does_not_end_the_walk(self) -> None:
+        # The pager and the footer are drawn after the cards: a page cut off in the cards has
+        # neither, and looks like a short list. The saved short list ends only with its footer.
+        short = echo(read_fixture("naminta_index_single.html"), kind="11")
+        sp = spider()
+        details, pages = split_requests(sp, parse_index(sp, short))
+        self.assertEqual((len(details), pages), (3, []))
+        self.assertEqual(walk_ends(sp), {"ended": 1})
+        cut = with_cards(without_footer(short), 10)
+        sp = spider()
+        _, pages = split_requests(sp, parse_index(sp, cut))
+        self.assertEqual([r.meta["page"] for r in pages], [2])
+        self.assertEqual(walk_ends(sp), {})
+
+    def test_the_saved_last_pages_hold_fewer_cards_and_still_end_the_walk(self) -> None:
+        # The real last pages (9 and 22 cards) link no later page, so their count is free.
+        for fixture, page, url, target in (
+            ("naminta_index_houses_last.html", 4, HOUSES_URL, "house"),
+            ("naminta_index_plots_last.html", 2, PLOTS_URL, "plot"),
+        ):
+            with self.subTest(fixture=fixture):
+                sp = spider(target)
+                markup = with_cards(read_fixture(fixture), 9)
+                parse_index(sp, markup, page=page, index_url=url)
+                self.assertEqual(walk_ends(sp), {"ended": 1})
 
     def test_a_list_with_no_cards_ends_cleanly(self) -> None:
         for markup in (
@@ -328,6 +402,37 @@ class FilterEchoTest(unittest.TestCase):
                 self.assertEqual(out, [])
                 self.assertEqual(walk_ends(sp), {"empty": 1})
 
+    def test_a_session_that_holds_a_city_street_or_district_filter_is_not_read(self) -> None:
+        # The saved district pages echo "", "" and "0"; another value is a narrower search.
+        for name, value in (
+            ("session_city", "1196"),
+            ("session_street", "5"),
+            ("session_miesto_rajon", "3"),
+            ("session_miesto_rajon", ""),
+        ):
+            with self.subTest(name=name, value=value):
+                sp = spider()
+                markup = echo_other(read_fixture("naminta_index_houses_p1.html"), name, value)
+                with self.assertLogs("naminta", "ERROR"):
+                    self.assertEqual(parse_index(sp, markup), [])
+                self.assertEqual(walk_ends(sp), {"empty": 1})
+                response = make_response(RESULTS, markup, index_url=HOUSES_URL, page=1)
+                self.assertFalse(sp.is_last_page(response))
+
+    def test_the_saved_pages_all_echo_the_same_three_values(self) -> None:
+        for fixture in (
+            "naminta_index_houses_p1.html",
+            "naminta_index_houses_last.html",
+            "naminta_index_plots_p1.html",
+            "naminta_index_plots_last.html",
+            "naminta_index_single.html",
+            "naminta_index_empty.html",
+        ):
+            markup = read_fixture(fixture)
+            self.assertIn('var session_city="";', markup)
+            self.assertIn('var session_street="";', markup)
+            self.assertIn('var session_miesto_rajon="0";', markup)
+
     def test_a_page_drawn_for_another_kind_is_not_read(self) -> None:
         sp = spider()
         markup = echo(read_fixture("naminta_index_houses_p1.html"), kind="12")
@@ -350,9 +455,9 @@ class FilterEchoTest(unittest.TestCase):
     def test_the_plot_scan_reads_the_plot_echo(self) -> None:
         sp = spider("plot")
         details, _ = split_requests(
-            sp, parse_index(sp, "naminta_index_plots_p1.html", index_url=PLOTS_URL)
+            sp, parse_index(sp, p1("naminta_index_plots_p1.html"), index_url=PLOTS_URL)
         )
-        self.assertEqual(len(details), 3)
+        self.assertEqual(len(details), PAGE_SIZE)
 
 
 def as_kind(kind: str | None, fixture: str = "naminta_detail_sodyba.html") -> str:
@@ -414,29 +519,40 @@ class KindTest(unittest.TestCase):
 
 
 class DistrictTest(unittest.TestCase):
-    def test_an_ad_of_another_district_is_not_stored(self) -> None:
-        markup = read_fixture("naminta_detail_house.html").replace(
-            '<td class="object_info_table_td">Kretingos r. sav.</td>',
-            '<td class="object_info_table_td">Klaipėdos r. sav.</td>',
-        )
-        self.assertIn("Klaipėdos r. sav.", markup)
+    @staticmethod
+    def with_district(value: str | None) -> str:
+        markup = read_fixture("naminta_detail_house.html")
+        row = '<td class="object_info_table_td">Kretingos r. sav.</td>'
+        assert row in markup
+        if value is None:
+            return re.sub(r"<tr[^>]*>\s*<td[^>]*>Savivaldybė:</td>.*?</tr>", "", markup, flags=re.S)
+        return markup.replace(row, f'<td class="object_info_table_td">{value}</td>')
+
+    def parse(self, markup: str):
         sp = spider()
+        response = make_response(ADS + "50721-namas-kretingsodis", markup)
+        return sp, list(sp.parse_detail(response))
+
+    def test_an_ad_of_another_district_is_a_counted_skip(self) -> None:
+        # A well-formed other district ("... sav."): counted so the run's numbers add up.
+        markup = self.with_district("Klaipėdos r. sav.")
+        self.assertIn("Klaipėdos r. sav.", markup)
         with self.assertLogs("naminta", "WARNING"):
-            items = list(sp.parse_detail(make_response(ADS + "50721-namas-kretingsodis", markup)))
+            sp, items = self.parse(markup)
         self.assertEqual(items, [])
         self.assertEqual(sp.crawler.stats.get_value("nt/details_skipped"), 1)
 
-    def test_an_ad_that_names_no_district_is_not_stored(self) -> None:
-        markup = re.sub(
-            r"<tr[^>]*>\s*<td[^>]*>Savivaldybė:</td>.*?</tr>",
-            "",
-            read_fixture("naminta_detail_house.html"),
-            flags=re.S,
-        )
-        self.assertNotIn("Savivaldybė", markup)
-        with self.assertLogs("naminta", "WARNING"):
-            items = list(spider().parse_detail(make_response(ADS + "50721-x", markup)))
-        self.assertEqual(items, [])
+    def test_a_missing_or_reworded_district_is_an_error_and_not_counted(self) -> None:
+        # The search already chose the district, so a row that is gone or written another way
+        # is the page drifting: every ad would be skipped and counted and the scan would read
+        # ok with nothing stored. An error, no count, no item.
+        for value in (None, "", "Kretingos rajonas", "Kretingos r."):
+            with self.subTest(value=value):
+                with self.assertLogs("naminta", "ERROR") as logs:
+                    sp, items = self.parse(self.with_district(value))
+                self.assertEqual(items, [])
+                self.assertFalse(sp.crawler.stats.get_value("nt/details_skipped"))
+                self.assertIn(ADS + "50721-namas-kretingsodis", logs.output[0])
 
 
 class HouseTest(unittest.TestCase):

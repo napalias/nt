@@ -733,12 +733,16 @@ search, eight ad pages). The site is the webmod platform (`webmod.lt` in the pag
   (checked by ad id), so type 11 is the one houses walk. One plot of the site's 48 was not in the 47
   listed (cause not seen).
 - **Filter echo.** Every results page has `var session_area="127"` and `nta_type_search = "11"` in its
-  head script, the filter it was drawn for. A walk must read them (a lost session shows another list).
+  head script, the filter it was drawn for, and `session_city=""`, `session_street=""` and
+  `session_miesto_rajon="0"` (the same on all six saved district pages). A walk must read all five (a
+  lost session shows another list, a session holding a city filter a narrower one).
 - **Pager.** `div.object_pages`: numbered `a.object_page` links, the current one `a.object_page_active`,
   a dead `<a href="">...</a>` when the list is long (page 1 of the whole list reads `1 2 3 4 ... 12`).
   A list of **fewer than a page draws no pager at all** (19, 23 and 0 cards saved). What the pager looks
   like on a middle page of a long list, or on page 12, was not seen. What `psl=N` past the last page
-  answers was not asked.
+  answers was not asked. The spider takes a page that links a later page and holds other than 25 cards
+  for cut short (the walk fails), and a short page 1 with no pager for the whole list only when the
+  footer's copyright line (`footer#footer div.copyright`, drawn after the cards) is on the page.
 - **Cards.** `a.second_menu2` (the ad link in its `href`: `/lt/objektai/<id>-<slug>`), `.ssd_title`
   ("Namas, Kretinga", "Sodyba, Šlaveitai", "Sklypas, Kretinga Laumės g."), `.ssd_description` (cut),
   `.ssd_price` ("165 000 €"). A card has no district and no sold badge.
