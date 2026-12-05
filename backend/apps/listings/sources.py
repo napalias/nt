@@ -687,6 +687,31 @@ SOURCES: tuple[Source, ...] = (
         ),
     ),
     Source(
+        spider="arasnt",
+        label="Aras NT",
+        kind=Kind.LISTING,
+        fetch_mode=FetchMode.PLAIN,
+        delay_s=3,
+        schedule=Schedule(hour=9, minute=20),
+        enabled=False,  # the lead switches it on after reading the proving crawls
+        # The agency's one list of every ad (17 on 2026-12-05, any kind and place). Both scans
+        # walk it; a card's own map data names the district and the ad page's category says
+        # what the object is. Not the district filter (/listing_location/kretingos-r/): its
+        # terms are tagged by hand and missed one Vydmantai plot on 2026-12-05.
+        targets=(
+            *_houses("https://arasnt.lt/listings/skelbimai/"),
+            _plots("https://arasnt.lt/listings/skelbimai/"),
+        ),
+        spider_args={**_REGION, "max_pages": "3"},
+        note=(
+            "Plain HTML (WordPress listing theme), read 2026-12-05: 17 ads in all, 4 in Kretinga "
+            "district (3 plots and a commercial building), no house; no plot size field (a line "
+            "of the text), a map pin on all but one ad. The list is one page with its own count "
+            "(div.lresults-data); /page/2/ served the same list again, so pages after the first "
+            "are untested. One Vydmantai plot has no address at all and is not read."
+        ),
+    ),
+    Source(
         spider="infostatyba",
         label="Infostatyba",
         kind=Kind.GOV,

@@ -21,7 +21,8 @@ const SOURCES: Record<string, string> = {
 	avitera: 'Avitera',
 	ntkomanda: 'NT Komanda',
 	ortusnt: 'Ortus NT',
-	duprocentai: 'Du procentai'
+	duprocentai: 'Du procentai',
+	arasnt: 'Aras NT'
 };
 
 export const sourceLabel = (source: string): string => SOURCES[source] ?? source;

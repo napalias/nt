@@ -512,3 +512,56 @@ with a page (the first one with HTTP 200 and `server: cloudflare`; the saved pag
   an office address, "Mob.", a Cloudflare-protected e-mail link). The spider reads none of them: a
   paragraph with a mail or phone link goes whole, `clean_lines` cuts the rest, and the lines that
   name the agency ("NT agentūra "DU PROCENTAI" 2% siūlo!") go.
+
+## arasnt (2026-12-05, proved by a real crawl on 2026-12-05)
+
+Scope: plots and houses of the agency in Kretinga district. Plain HTTP, no wall, no login (13 single
+requests, at least 3 s apart, a normal browser User-Agent with `curl`: the district page, the plots
+category, the whole list, 7 ad pages, 2 location pages and `/page/2/` of the whole list). The site is
+a WordPress listing theme (HomeRadar) behind LiteSpeed; it has a WP JSON API (`/wp-json/`) which was
+not needed. The proving crawl (`bash scripts/wt.sh scrapers scrapy crawl arasnt -a max_pages=1`, then
+`-a target=plot`; 5 requests each, a throwaway database) ended ok with a complete walk (`nt/walks_ended`
+1); the house crawl stored nothing (the district has no house), the plot crawl stored 3 plots.
+
+- **Every ad of the agency is one list** (`https://arasnt.lt/listings/skelbimai/`): 17 ads on
+  2026-12-05, all on one page, of every kind and place (Klaipėda, Palanga, Giruliai, Liepāja,
+  Kretinga district). Categories (`/listing_cat/<slug>/`): Butai, Komercinės patalpos, Kotedžas,
+  Namai, Sklypai, Sodybos; only Sklypai (6), Komercinės patalpos (2), Kotedžas (1) and Butai (8) have ads
+  today. Kretinga district: 3 plots and 1 commercial building; no house, cottage or homestead.
+- **District filter is not used.** `/listing_location/kretingos-r/` is a hand-tagged taxonomy: it
+  listed the 4 ads above and nothing else, but `/listing_location/02-vydmantai/` held 2 ads (the
+  commercial one and "sklypas prie Vydmantų karjero", which is under no other term), and
+  `/listing_location/03-kretinga/` held none although a plot in Kretinga town is under Kretingos r.
+  So the spider walks the whole list and reads each card's own address.
+- **Cards.** `#listing-items div.listing-item[data-postid][data-lmap]`; `data-lmap` is url-encoded
+  JSON (`url`, `cat`, `title`, `ID`, `price`, `thumbnail`, `latitude`, `longitude`, `address`, and
+  `lstatus` on the one card that has a status label). The address is
+  `Pamario g., Kretinga 97179, Kretingos rajono savivaldybė, Lietuva` for Kretinga district ads,
+  `Vytauto g. 184, Palanga 00151, Lietuva` or `... Palangos miesto savivaldybė ...` elsewhere, and
+  empty for the Vydmantai quarry plot. The visible card address is short (`Pamario g., Kretinga
+  97179`) and names no district. The link is `h3.title-sin_item a`.
+- **Result count and pager.** `div.lresults-data` (display:none) holds the list's count: 17 for the
+  whole list, 4 for the district, 0 for an empty location. `div.listings-pagination-wrap` is empty on
+  every saved page. `/listings/skelbimai/page/2/` answered 200 with the same 17 cards again, so the
+  page scheme past the first page is unknown (the walk ends "failed" at such a repeat and is never
+  complete). An empty location: `div.no-results-search` ("Nėra skelbimų") and a count of 0.
+- **Ad page.** `a.cat-opt` links over the heading: `a.cat-opt.status-opt` is the status ("Pardavimas"
+  on one old flat; the four Kretinga ads have none) and the other one the category. `h1.lhead-title`;
+  address row `div.lhead-top-left` (the Google-maps link is the address; on some ads the broker's
+  `tel:` and `mailto:` links are in the same row, on one ad the phone alone); price
+  `.list-single-header-price` ("99 800 €"); `div.cus-field-item` rows under "Ypatybės" (only
+  "Paskirtis" on plots: "Žemės ūkio", "Namų valda"); description `.ldesc-block` with `<br>` lines;
+  gallery `.lphotos-block a.gal-link` (full size); map `div.singleMap[data-lat][data-lng][data-loc]`
+  (missing when the ad has no address); the ad's id in `span.breadcrumb-current` (class
+  `breadcrumb-item-<id>`) and the form's `listing_id`.
+- **No plot size field.** The size is a line of the text ("Sklypo plotas – 49,30 aro.", "Plotas – 2,17
+  ha") on 2 of the 4 plots; the other two (several plots in one ad) give none. A house line seen once:
+  "Plotas: 125 kv. m", "Aukštų skaičius: 1". Decimal mark: comma.
+- **Contact data.** The address row, a `contats-list` box and the header carry the broker's phone and
+  e-mail; the spider reads only the maps link of the address row and the description (through
+  `clean_lines`); the agency's closing lines ("Svarstome visus protingus pasiūlymus!", "Patikėkite
+  būsto pardavimą mums!", "Rasime geriausią sprendimą Jums!", "Daugiau NT skelbimų rasite:
+  arasnt.lt") are cut. One description holds a "Tel.:+370 ...(WhatsApp)" line (the flat in Klaipėda).
+- **Not seen:** a sold, reserved or rental ad (the filter's statuses are Nuoma, Pardavimas, Parduota,
+  Trumpalaikė nuoma; only Pardavimas was on a page), a "Namai" or "Sodybos" ad, any page past the
+  first of the list, a plot with a structured utility list.

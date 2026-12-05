@@ -127,3 +127,7 @@ sites:
     url: "https://duprocentai.lt/skelbimai/?state=kretingos-raj"
     spider: duprocentai
     note: A low-commission agency's own site. The district filter (state=kretingos-raj) showed 1 homestead on 2026-12-05; about a quarter of its ads carry no state, so the filter can miss an ad.
+  - name: "arasnt.lt"
+    url: "https://arasnt.lt/listing_location/kretingos-r/"
+    spider: arasnt
+    note: 17 ads in all on 2026-12-05, 4 in Kretinga district (3 plots, 1 commercial building), no house. The district filter is tagged by hand and missed one plot, so the spider walks the whole list and reads each card's address.

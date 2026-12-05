@@ -86,6 +86,23 @@ normal browser user agent.
 | `duprocentai_index_last.html` | `https://duprocentai.lt/skelbimai/page/3/?type=sklypas` (the last page, first 2 of its 7 cards, the page's own pager "prev 1 2 3" with no next) | 2026-12-05 |
 | `duprocentai_detail_sodyba.html` | `https://duprocentai.lt/skelbimas/parduodama-autentiska-pajurio-stiliaus-sodyba-su-1-ha-namu-valdos-sklypu/` (the homestead of Kretinga district, Laukžemės k.; type terms Geoterminis šildymas, Namai pardavimui, Sodyba) | 2026-12-05 |
 | `duprocentai_detail_plot.html` | `https://duprocentai.lt/skelbimas/parduodamas-zemes-ukio-sklypas-kelmes-r-sav-bumbuliuku-k/` (a plot ad in Kelmė district, reached through the unfiltered plot list: the district has no plot to save; the page has no state, no city and no map link) | 2026-12-05 |
+| `arasnt_index_all.html` | `https://arasnt.lt/listings/skelbimai/` (the whole list: 17 cards, each trimmed to its `data-lmap` map data, thumbnail link and title link, and the page's own count of 17; 4 cards are in Kretinga district) | 2026-12-05 |
+| `arasnt_index_empty.html` | `https://arasnt.lt/listing_location/03-kretinga/` (a location with no ad: "Nėra skelbimų" and a count of 0; trimmed to that block) | 2026-12-05 |
+| `arasnt_detail_plot.html` | `https://arasnt.lt/skelbimai/parduodamas-4930-a-sklypas-kretingoje/` (a plot in Kretinga town, 5 photos, size in a line of the text) | 2026-12-05 |
+| `arasnt_detail_plots_several.html` | `https://arasnt.lt/skelbimai/salia-palangos-parduodami-namu-valdos-sklypai/` (several plots in Kiauleikiai/Vydmantai, no size given) | 2026-12-05 |
+| `arasnt_detail_plot_no_address.html` | `https://arasnt.lt/skelbimai/parduodamas-sklypas-prie-vydmantu-karjero/` (a plot whose page and card name no address; "Plotas – 2,17 ha" in the text; its address row holds only the broker's phone) | 2026-12-05 |
+| `arasnt_detail_commercial.html` | `https://arasnt.lt/skelbimai/parduodamos-300-kv-irengtos-patalpos-vydmantuose/` (commercial premises in Vydmantai: a kind the spider skips) | 2026-12-05 |
+| `arasnt_detail_cottage_klaipeda.html` | `https://arasnt.lt/skelbimai/parduodamas-125-kv-kotedzas-giruliuose/` (the only house-kind page of the site, a cottage in Giruliai, Klaipėda: "Plotas: 125 kv. m", "Aukštų skaičius: 1" in the text; tests put a Kretinga address into it) | 2026-12-05 |
+| `arasnt_detail_flat_with_status.html` | `https://arasnt.lt/skelbimai/kotedzas-melnrageje-salia-juros-ir-misko/` (a flat in Klaipėda: the one page with a status link "Pardavimas", the broker's phone and e-mail as links in the address row and a "Tel.:" line in the text) | 2026-12-05 |
+
+The arasnt fixtures (2026-12-05) are verbatim slices of the pages in a minimal HTML shell: the
+list keeps each card's opening tag (with `data-lmap`) and its two links; an ad page keeps the
+category and status links, the heading, address row, price, gallery, fact rows, description and
+map box, the broker's name and contact list, and the hidden `listing_id` input. Scripts, menus,
+forms, the similar-ads strip and the footer are not kept. The broker's name, phone
+(`+370 600 00000`, in `tel:` links too), e-mail (`agent@example.invalid`) and author link are
+placeholders, and so is the phone in the flat's text line. Tests assert none reaches an item.
+
 
 The vakarurenta fixtures (2026-12-04) are trimmed to the part of the page the spider reads: the
 `div.main-block` with the result cards or the one ad card (and, on the pager fixture, the page's own
