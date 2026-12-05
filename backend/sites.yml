@@ -48,7 +48,7 @@ sites:
   - name: Aruodas.lt
     url: https://www.aruodas.lt
     spider: aruodas
-    note: Off. Bot protection, and its robots.txt forbids every crawler.
+    note: Fetched through the Oxylabs API (your decision of 2 Dec) and on the schedule only while both OXYLABS values are set. On 2026-12-05 Oxylabs answers 401, so the scan falls back to its own browser and stops at the captcha (IMPROVEMENTS_LOG.md, D33).
   - name: RaskNT.lt
     url: https://rasknt.lt
     spider: rasknt
