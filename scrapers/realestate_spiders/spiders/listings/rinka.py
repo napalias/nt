@@ -19,9 +19,13 @@ parduoda" the spider was never shown is logged as an error and skipped: never a 
 homestead filed under "Parduodami sklypai" (one was) is a plot by the site's own category.
 
 The district. The ad page's "Miestas / Rajonas" row names the municipality ("Kretingos r.
-sav."); only that value is stored, anything else (Palanga, Klaipėdos r. sav., ...) is skipped, and
-an ad that names none is skipped with a warning. "Mikrorajonas / Gyvenvietė" is the settlement and
-"Gatvė" the street ("-" when there is none).
+sav."); only that value is stored, anything else (Palanga, Klaipėdos r. sav., ...) is skipped and
+counted, and a page that names none is an error (not counted: it was not read). "Mikrorajonas /
+Gyvenvietė" is the settlement and "Gatvė" the street ("-" when there is none).
+
+Rentals and wanted ads are filed under sale categories too (with "Ką parduoda" filled in): both
+scans skip an ad whose title holds a rent, wanted or swap word (`TITLE_NOT_FOR_SALE`) or whose
+first 200 characters hold a wanted word (`TEXT_WANTED`). "nuom" is judged on the title only.
 
 Old ads. The site keeps ads for years: the 46 on 2026-12-05 were posted between 2021-02 and
 2026-10 and nothing on a page marks one expired. What the list shows is stored; the posting date
@@ -84,6 +88,17 @@ AD_ID = re.compile(r"-id-(\d+)$")
 RESULT_COUNT = re.compile(r"Rasta\s+(\d+)\s+skelbim")
 PAGE_PARAM = re.compile(r"[?&]page=(\d+)")
 POSTED = re.compile(r"\b(\d{4}) (\d{2}) (\d{2})\b")
+# Rentals, wanted ads and swaps filed under a sale category carry that category and "Ką parduoda"
+# too, so only their words give them away. The title is judged for all of these ("nuom" there
+# only: a house for sale that is rented out today says so in its text); the opening of the text
+# for the wanted ones. Not kretingosskelbimai's NOT_FOR_SALE: it also cuts "statybai", a normal
+# word in a plot ad.
+TITLE_NOT_FOR_SALE = re.compile(
+    r"nuom|išnuomoj|ieškom|ieškau|ieško|pirktum|pirksiu|\bperku\b|\bkeičiu",
+    re.IGNORECASE,
+)
+TEXT_WANTED = re.compile(r"ieškom|ieškau|pirktum|pirksiu|\bperku\b", re.IGNORECASE)
+TEXT_OPENING = 200
 # The list's notice over an empty list.
 NOTHING_FOUND = "Skelbimų nerasta."
 
@@ -186,12 +201,21 @@ class RinkaSpider(ListingSpider):
         is_plot_page = self.target == plots.PROPERTY_TYPE
         if not self._wanted(response, category, facts, is_plot_page):
             return
+        description_lines = self._description_lines(block)
+        if self._not_for_sale(title, description_lines):
+            self.logger.info("Skipping %s: a rental, wanted or swap ad (%r)", response.url, title)
+            self.crawler.stats.inc_value("nt/details_skipped")
+            return
         district = facts.get("Miestas / Rajonas", "")
+        if not district:
+            # A page that names no district was not read (the label renamed, say): an error,
+            # and not a counted skip, which would let a scan that stored nothing look ok.
+            self.logger.error(
+                "No 'Miestas / Rajonas' on %s: the ad page's attribute rows changed?", response.url
+            )
+            return
         if district != SCAN_AREA.municipality:
-            if district:
-                self.logger.info("Skipping %s: district %r", response.url, district)
-            else:
-                self.logger.warning("Skipping %s: the page names no district", response.url)
+            self.logger.info("Skipping %s: district %r", response.url, district)
             self.crawler.stats.inc_value("nt/details_skipped")
             return
 
@@ -204,7 +228,7 @@ class RinkaSpider(ListingSpider):
             source=self.name,
             source_id=source_id,
             title=title,
-            description=clean_lines(self._description_lines(block)),
+            description=clean_lines(description_lines),
             price=price_reading(re.sub(r"^\s*Kaina:?", "", price_text), decimal_mark=PRICE_MARK),
             property_type=self.target,
             listing_type="sale",
@@ -273,6 +297,14 @@ class RinkaSpider(ListingSpider):
             response.url,
         )
         return False
+
+    @staticmethod
+    def _not_for_sale(title: str, description_lines: list[str]) -> bool:
+        """A rental, wanted or swap ad by its title, or a wanted ad by the opening of its text."""
+        if TITLE_NOT_FOR_SALE.search(title):
+            return True
+        opening = " ".join(" ".join(description_lines).split())[:TEXT_OPENING]
+        return bool(TEXT_WANTED.search(opening))
 
     def _keep_or_skip(self, response: Response, category: str, keep: bool) -> bool:
         if not keep:

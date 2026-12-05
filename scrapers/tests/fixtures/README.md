@@ -134,6 +134,7 @@ placeholders, and so is the phone in the flat's text line. Tests assert none rea
 | `rinka_detail_plot_klaipeda.html` | `.../skelbimas/parduodamas-21a-sklypas-namu-valdos-klaipedos-r-veivirzenu-gyvenviete-id-5042067` (listed under "Kretinga", "Miestas / Rajonas: Klaipėdos r. sav.", price "Nenurodyta") | 2026-12-05 |
 | `rinka_detail_flat.html` | `.../skelbimas/parduodamas-butas-kretingoje-savanoriu-g-id-5014243` (category "Parduodami butai") | 2026-12-05 |
 | `rinka_detail_rent.html` | `.../skelbimas/buto-nuoma-id-5057965` (category "Butų nuoma") | 2026-12-05 |
+| `rinka_detail_house_related.html` | the page of `rinka_detail_house.html` with the page's "Kiti vartotojo skelbimai" block (`div#adsBlock`: the same seller's other ads, each with its own price) left in, cut from the raw download; the first 3 of its cards (75000, 90000 and 160000 euro) | 2026-12-05 |
 | `naminta_index_houses_p1.html` | `https://www.naminta.lt/lt/paieskos-rezultatai` page 1 of the houses search (POST `select_tipe=11&select_savival=127`; first 3 of 25 cards, the filter echo and the page's own pager of 4 pages) | 2026-12-05 |
 | `naminta_index_houses_last.html` | `.../paieskos-rezultatai/psl=4` of the same search (first 3 of its 9 cards; pager with page 4 active) | 2026-12-05 |
 | `naminta_index_plots_p1.html` | page 1 of the plots search (`select_tipe=12`, first 3 of 25 cards, pager of 2 pages) | 2026-12-05 |
@@ -334,7 +335,9 @@ the agent's name (in the description's signature and in the seller's box) is `Ag
 or `Agentas`, every phone number is `+370 600 00000` (the seller's phone button
 `data-number="37060000000"`), the agent's e-mail is `agent@example.invalid` (the page served it
 obfuscated, as a Cloudflare e-mail link), the agent's website is `www.example.invalid`, the
-seller's profile id is 1. The files were grepped for the original names and numbers. 24 requests
+seller's profile id is 1. The masked call button ("+3706... rodyti visą") and the poster's
+member-since date ("Nuo 2020 01 01") are placeholders too (the page served the first digits of the
+real number and the real date). The files were grepped for the original names and numbers. 24 requests
 were made to the site for the recon (3 s or more apart); raw downloads stay outside the repo.
 
 The naminta fixtures (2026-12-05) are trimmed to the part of the page the spider reads: the head script

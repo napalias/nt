@@ -698,6 +698,15 @@ category.
 - **Age of the ads.** The town's list of 43 holds ads posted 2021-02-23 to 2026-10-19; the houses
   for sale in it were posted 2021-02 to 2024-04, the plots 2021-06 to 2026-06. Nothing on a page
   says an old ad is expired or sold.
+- **Rentals and wanted ads under sale categories (audit, 2026-12-05).** Posters file rental,
+  wanted and swap ads ("Ūkininkas ieško išsinuomoti žemės", "ieškau išsinuomoti") under the sale
+  categories with "Ką parduoda" filled in, so category and that row do not tell them apart. Both
+  scans skip an ad whose title holds nuom / išnuomoj / ieškom / ieškau / ieško / pirktum / pirksiu
+  / perku / keičiu, or whose first 200 characters of text hold a wanted word; "nuom" is judged on
+  the title only (a house for sale may say in its text that it is rented out). A title with a
+  sale house that has "nuomininkai" in it is skipped as well: stems, not meanings.
+- **A page with no "Miestas / Rajonas" row** is an error (not counted as a skip): the label has
+  been renamed or the page was not read.
 
 ## naminta (2026-12-05)
 

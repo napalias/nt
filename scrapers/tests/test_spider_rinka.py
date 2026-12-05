@@ -457,22 +457,148 @@ class DistrictTest(unittest.TestCase):
         )
         self.assertEqual(items, [])
 
-    def test_an_ad_naming_no_district_is_not_stored_and_is_said(self) -> None:
+    def test_a_house_in_another_district_is_counted_as_a_skip(self) -> None:
+        sp = spider("house")
+        markup = with_attribute("Miestas / Rajonas", "Palangos m. sav.")(
+            read_fixture("rinka_detail_house.html")
+        )
+        self.assertEqual(list(sp.parse_detail(make_response(HOUSE_URL, markup))), [])
+        self.assertEqual(sp.crawler.stats.get_value("nt/details_skipped"), 1)
+
+    def test_an_ad_naming_no_district_is_not_stored_is_an_error_and_is_not_counted(self) -> None:
         # Only Kretinga district ads are stored; one that cannot be placed is not guessed at.
-        with self.assertLogs("rinka", "WARNING") as logs:
-            items = detail_items(
-                "rinka_detail_house.html",
-                HOUSE_URL,
-                "house",
-                without_attribute("Miestas / Rajonas"),
-            )
+        # A page with no "Miestas / Rajonas" row is a page that was not read (the label renamed,
+        # say), not a skip on purpose: it must not look like one, or a scan that stored nothing
+        # is recorded as an ok scan.
+        sp = spider("house")
+        markup = without_attribute("Miestas / Rajonas")(read_fixture("rinka_detail_house.html"))
+        with self.assertLogs("rinka", "ERROR") as logs:
+            items = list(sp.parse_detail(make_response(HOUSE_URL, markup)))
         self.assertEqual(items, [])
         self.assertIn(HOUSE_URL, logs.output[0])
+        self.assertIsNone(sp.crawler.stats.get_value("nt/details_skipped"))
 
     def test_an_ad_posted_under_palanga_but_placed_in_the_district_is_kept(self) -> None:
-        # "Parduodamas šalia Palangos": the title says Palanga, the page says Kretingos r. sav.
-        item = house()
+        # Hand-edited page (the saved house page with its title, its breadcrumb and the poster's
+        # city changed): "Parduodamas šalia Palangos" posted under "Palanga", the attribute rows
+        # still say "Miestas / Rajonas: Kretingos r. sav.". The row decides, not the words.
+        def mutate(markup: str) -> str:
+            markup = markup.replace("Parduodamas Namas Kretingoje", "Parduodamas šalia Palangos")
+            replaced, count = re.subn(r"Kretinga \|", "Palanga |", markup, count=1)
+            assert count == 1
+            return replaced
+
+        item = detail_item("rinka_detail_house.html", HOUSE_URL, "house", mutate)
+        self.assertEqual(item["title"], "Parduodamas šalia Palangos")
         self.assertEqual(item["municipality"], "Kretingos r. sav.")
+        self.assertTrue(item["address"].endswith("Kretingos r. sav."))
+        self.assertNotIn("Palang", item["address"])
+
+
+def with_title(title: str):
+    """A saved ad page whose heading (and breadcrumb) carry another title; hand-edited."""
+
+    def mutate(markup: str) -> str:
+        return markup.replace("Parduodamas Namas Kretingoje", title).replace(
+            "Sklypas Kretingoje", title
+        )
+
+    return mutate
+
+
+def with_description_opening(opening: str):
+    """A saved ad page whose description opens with other words; hand-edited."""
+
+    def mutate(markup: str) -> str:
+        replaced, count = re.subn(
+            r'(<p itemprop="description">)', rf"\g<1>{opening} ", markup, count=1
+        )
+        assert count == 1
+        return replaced
+
+    return mutate
+
+
+class NotForSaleTest(unittest.TestCase):
+    """A rental, a wanted or a swap ad filed under a sale category carries the sale category
+    and "Ką parduoda" too, so only its words give it away. Both scans skip it and count the skip.
+    The pages here are the saved ones edited by hand (title or description opening); no real
+    page of the kind was saved."""
+
+    HOUSE_SALE = ("rinka_detail_house.html", HOUSE_URL, "house")
+    PLOT_SALE = ("rinka_detail_plot.html", PLOT_URL, "plot")
+
+    def skipped(self, page, mutate) -> tuple[list, object]:
+        fixture, url, target = page
+        sp = spider(target)
+        markup = mutate(read_fixture(fixture))
+        items = list(sp.parse_detail(make_response(url, markup)))
+        return items, sp.crawler.stats.get_value("nt/details_skipped")
+
+    def test_wanted_titles_are_skipped_and_counted_on_both_scans(self) -> None:
+        for page in (self.HOUSE_SALE, self.PLOT_SALE):
+            for title in (
+                "Ieškau namo Kretingoje",
+                "Ieškome sklypo Kretingos rajone",
+                "Ieško namo pirkti",
+                "Pirktume namą",
+                "Pirksiu sklypą",
+                "Perku namą Kretingoje",
+                "PERKU SKLYPĄ",
+            ):
+                with self.subTest(page=page[2], title=title):
+                    items, skipped = self.skipped(page, with_title(title))
+                    self.assertEqual(items, [])
+                    self.assertEqual(skipped, 1)
+
+    def test_rental_and_swap_titles_are_skipped_and_counted_on_both_scans(self) -> None:
+        for page in (self.HOUSE_SALE, self.PLOT_SALE):
+            for title in (
+                "Išnuomoju namą Kretingoje",
+                "Nuomojamas namas",
+                "Ūkininkas ieško išsinuomoti žemės",
+                "Keičiu namą į butą",
+            ):
+                with self.subTest(page=page[2], title=title):
+                    items, skipped = self.skipped(page, with_title(title))
+                    self.assertEqual(items, [])
+                    self.assertEqual(skipped, 1)
+
+    def test_a_wanted_opening_of_the_text_is_skipped_and_counted(self) -> None:
+        for page in (self.HOUSE_SALE, self.PLOT_SALE):
+            for opening in ("Ieškau namo.", "Ieškome sklypo.", "Perku namą.", "Pirktume namą."):
+                with self.subTest(page=page[2], opening=opening):
+                    items, skipped = self.skipped(page, with_description_opening(opening))
+                    self.assertEqual(items, [])
+                    self.assertEqual(skipped, 1)
+
+    def test_a_wanted_word_far_down_the_text_is_not_the_opening(self) -> None:
+        # Only the first 200 characters count: a sale text may say "ieškome" later on.
+        later = "x " * 150 + "ieškome pirkėjo"
+        item = detail_item(
+            *self.HOUSE_SALE, lambda m: with_description_opening("Parduodamas namas. " + later)(m)
+        )
+        self.assertEqual(item["property_type"], "house")
+
+    def test_a_sale_ad_whose_text_mentions_a_tenant_is_kept(self) -> None:
+        # "nuom" is judged on the title only: a house for sale that is rented out today stays.
+        for page in (self.HOUSE_SALE, self.PLOT_SALE):
+            with self.subTest(page=page[2]):
+                items, skipped = self.skipped(
+                    page,
+                    with_description_opening(
+                        "Namas šiuo metu išnuomotas, nuomininkas moka nuomą, nuoma galima tęsti."
+                    ),
+                )
+                self.assertEqual(len(items), 1)
+                self.assertIsNone(skipped)
+
+    def test_sale_titles_with_ordinary_words_are_kept(self) -> None:
+        for title in ("Parduodamas namas statybai", "Parduodamas sklypas statybai Kretingoje"):
+            with self.subTest(title=title):
+                items, skipped = self.skipped(self.HOUSE_SALE, with_title(title))
+                self.assertEqual(len(items), 1)
+                self.assertIsNone(skipped)
 
 
 class HouseTest(unittest.TestCase):
@@ -591,9 +717,19 @@ class HouseTest(unittest.TestCase):
         self.assertEqual(item["price"], "Nenurodyta")
 
     def test_the_price_is_the_ads_not_the_similar_ads(self) -> None:
-        # The ad page lists the same seller's other ads below with their own prices.
+        # The ad page lists the same seller's other ads below ("Kiti vartotojo skelbimai") with
+        # their own prices and cards of the same markup. This saved page keeps that block (the
+        # first three of its cards: 75000, 90000 and 160000 euro); its own price is 89000.
+        markup = read_fixture("rinka_detail_house_related.html")
+        self.assertIn("Kiti vartotojo skelbimai", markup)
+        self.assertIn("75000,00", markup)
+        item = list(spider("house").parse_detail(make_response(HOUSE_URL, markup)))[0]
+        self.assertEqual(item["price"], 89000)
         self.assertEqual(house()["price"], 89000)
         self.assertEqual(plot()["price"], 120000)
+        # Nor are the other ads' pictures this ad's.
+        self.assertEqual(item["photo_urls"], house()["photo_urls"])
+        self.assertFalse(any("5014243" in url for url in item["photo_urls"]))
 
 
 class PlotTest(unittest.TestCase):
@@ -653,7 +789,7 @@ class PlotTest(unittest.TestCase):
         self.assertTrue(item["description"].startswith("Parduodamas 30 arų namų valdos sklypas"))
 
     def test_a_contact_line_of_a_plot_description_is_cut(self) -> None:
-        # "Kreiptis+0000000000" was the last line of the ad.
+        # "Kreiptis+<number>" was the last line of the ad.
         self.assertNotIn("Kreiptis", plot()["description"])
 
     def test_the_plot_item_passes_the_listing_pipelines(self) -> None:
