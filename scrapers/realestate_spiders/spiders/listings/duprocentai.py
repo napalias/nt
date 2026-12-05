@@ -15,7 +15,7 @@ found through it. Not measured further (see scrapers/recon/SITES.md).
 
 Index page: the results block `div.ere-archive-property`, its heading `NT skelbimai (N)` states
 the count, 21 cards a page (`div.ere-item-wrap`, the ad link `/skelbimas/<slug>/`), pages are
-`/skelbimas/page/N/?state=...` (the filter stays in the query). The pager
+`/skelbimai/page/N/?state=...` (the filter stays in the query). The pager
 (`div.paging-navigation`, the current page `span.page-numbers.current`, the arrow to the next
 `a.next`) is drawn only when there is more than one page: the list of the district has one
 card and none. So a page is the last when its pager marks it as the current page with no next
@@ -74,12 +74,24 @@ from realestate_spiders.spiders.listings.text import clean_lines
 
 # "14.34 a", "50.62 a" in the cards and ad pages: a full stop is this site's decimal mark.
 DECIMAL_MARK = "."
+# The text blocks of the description: paragraphs, and list items that hold no paragraph or list
+# of their own (a wrapped one is read through its `<p>`), in document order.
+BLOCKS = ".//p | .//li[not(.//p) and not(.//li)]"
+# What marks a block as the broker's signature: a mail or phone link, or the address as the
+# site's CDN serves it (a link to /cdn-cgi/l/email-protection, a `data-cfemail` hex, the class
+# `__cf_email__`), on a link or on the span inside it.
+CONTACT_LINKS = (
+    'a[href^="mailto:"], a[href^="tel:"], a[href*="/cdn-cgi/l/email-protection"], '
+    "[data-cfemail], .__cf_email__"
+)
 # The site's own "Savivaldybė" slug of Kretingos r. sav. (the `state=` of every start URL).
 DISTRICT_STATE = "kretingos-raj"
 # The site's type terms (the slugs of its search form's "Objekto tipas", read on 2026-12-05), by
 # what they say the ad is. Only "sodyba" and "namai-pardavimui" (with the feature term
 # "geoterminis-sildymas") and "sklypas" were read on ad pages; the others are the form's own
-# words, and the ones whose meaning the form does not settle ("namo-projektas") are not here.
+# words (saved in tests/fixtures/duprocentai_search_form_types.html: "namas-gyvenamasis" is
+# labelled "Namai nuomai", so it is rent), and the ones whose meaning the form does not settle
+# ("namo-projektas") are not here.
 HOUSE_TERMS = frozenset(
     {"namai-pardavimui", "sodyba", "sodo-namas", "namo-dalis", "sublokuotas-namas"}
 )
@@ -304,15 +316,16 @@ class DuprocentaiSpider(ListingSpider):
 
     @staticmethod
     def _description(page: Selector) -> str:
-        """The description widget's paragraphs as lines (`<br>` is a line break). A paragraph
-        with a mail or phone link is the broker's signature and goes whole; a line naming the
-        agency goes; `clean_lines` cuts what contact data is left."""
+        """The description widget's paragraphs and bare list items, in document order, as lines
+        (`<br>` is a line break). A block with a mail, phone or Cloudflare-protected address
+        link is the broker's signature and goes whole; a line naming the agency goes;
+        `clean_lines` cuts what contact data is left."""
         widget = page.css("div.elementor-widget-theme-post-content")[:1]
         lines: list[str] = []
-        for paragraph in widget.css("p"):
-            if paragraph.css('a[href^="mailto:"], a[href^="tel:"], a.__cf_email__'):
+        for block in widget.xpath(BLOCKS):
+            if block.css(CONTACT_LINKS):
                 continue
-            raw = re.sub(r"<br\s*/?>", "\n", paragraph.get())
+            raw = re.sub(r"<br\s*/?>", "\n", block.get())
             text = html.unescape(re.sub(r"<[^>]+>", "", raw))
             lines += [
                 line.strip()

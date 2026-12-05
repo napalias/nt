@@ -9,6 +9,7 @@ import re
 import unittest
 
 from apps.listings.sources import get_source
+from parsel import Selector
 from spider_helpers import (
     PLACEHOLDERS,
     collect_start,
@@ -21,6 +22,7 @@ from spider_helpers import (
     walk_ends,
 )
 
+from realestate_spiders.spiders.listings import duprocentai as dup
 from realestate_spiders.spiders.listings.base import ListingSpider
 from realestate_spiders.spiders.listings.duprocentai import DuprocentaiSpider
 
@@ -61,12 +63,28 @@ def detail_item(fixture: str, url: str, target: str, markup: str | None = None):
     return items[0]
 
 
+def cf_decode(hex_value: str) -> str:
+    """Cloudflare's e-mail protection: the first byte is the key, each byte after it is a
+    character XOR the key."""
+    key = int(hex_value[:2], 16)
+    return "".join(chr(int(hex_value[i : i + 2], 16) ^ key) for i in range(2, len(hex_value), 2))
+
+
 def sodyba():
     return detail_item("duprocentai_detail_sodyba.html", SODYBA_URL, "house")
 
 
 def plot():
     return detail_item("duprocentai_detail_plot.html", PLOT_URL, "plot")
+
+
+class DocstringTest(unittest.TestCase):
+    def test_the_docstring_names_the_pager_path_the_code_and_the_pages_use(self) -> None:
+        self.assertIn("/skelbimai/page/N/", dup.__doc__)
+        self.assertNotIn("/skelbimas/page/", dup.__doc__)
+        # The same path the code builds (the list URL is /skelbimai/, an ad's is /skelbimas/).
+        sp = spider("house")
+        self.assertIn("/skelbimai/page/2/", sp.page_url(DISTRICT_URL, 2))
 
 
 class StartTest(unittest.TestCase):
@@ -281,8 +299,37 @@ RENT_SLUGS = (
 )
 
 
+def form_options() -> dict[str, str]:
+    """The search form's "Objekto tipas" options (saved 5 Dec 2026): slug -> label."""
+    page = Selector(text=read_fixture("duprocentai_search_form_types.html"))
+    return {
+        option.attrib["value"]: option.css("::text").get().strip()
+        for option in page.css('select[name="type"] option')
+    }
+
+
 class KindTest(unittest.TestCase):
     """Both scans walk every ad of the district; the ad page's own type terms say what it is."""
+
+    def test_the_search_forms_option_list_settles_which_terms_are_rent(self) -> None:
+        # The form's own label says it: "namas-gyvenamasis" is "Namai nuomai" (houses for rent),
+        # next to "butai-nuomai", "garazai-nuomai", "patalpos-nuomai" and the short-let
+        # "trumpalaike-nuoma". Every other option is for sale or says no kind of ad.
+        options = form_options()
+        self.assertEqual(options["namas-gyvenamasis"], "Namai nuomai")
+        rent = {slug for slug, label in options.items() if "nuoma" in label.lower()}
+        self.assertEqual(rent, set(RENT_SLUGS))
+        self.assertEqual(rent, set(dup.RENT_TERMS))
+
+    def test_every_option_of_the_form_is_a_known_term_or_the_one_left_unknown(self) -> None:
+        known = {
+            *dup.HOUSE_TERMS,
+            *dup.PLOT_TERMS,
+            *dup.OTHER_TERMS,
+            *dup.RENT_TERMS,
+            *dup.FEATURE_TERMS,
+        }
+        self.assertEqual(set(form_options()) - known, {"namo-projektas"})
 
     def test_the_house_scan_takes_the_house_terms(self) -> None:
         for slug in HOUSE_SLUGS:
@@ -433,30 +480,114 @@ class HouseTest(unittest.TestCase):
 
     def test_the_brokers_signature_is_not_the_description(self) -> None:
         text = sodyba()["description"]
-        for phrase in ("brokerė", "Kretingos g. 52", "Mob.", "Palanga"):
+        for phrase in ("Pareigos", "Pavyzdžio g. 1", "Miestas", "Mob.", "protected"):
             self.assertNotIn(phrase, text)
+
+    def test_the_fixtures_carry_the_live_cloudflare_shape_for_the_placeholder(self) -> None:
+        # What the live site serves (read from raw downloads, 5 Dec 2026): a link to
+        # /cdn-cgi/l/email-protection, the address as hex in data-cfemail. Only the hex differs
+        # from the site's: it encodes the placeholder. (The span-in-a-link shape the site also
+        # serves, in a card's heading, lies outside the saved slice: the shapes test builds it.)
+        for fixture in ("duprocentai_detail_sodyba.html", "duprocentai_detail_plot.html"):
+            markup = read_fixture(fixture)
+            self.assertIn('class="__cf_email__" data-cfemail="', markup)
+            self.assertIn("/cdn-cgi/l/email-protection#", markup)
+            self.assertNotIn("mailto:", markup)
+            hexes = re.findall(r'data-cfemail="([0-9a-f]+)"', markup)
+            self.assertTrue(hexes)
+            for hex_value in hexes:
+                self.assertEqual(cf_decode(hex_value), "agent@example.invalid")
+
+    def test_no_line_of_the_signature_paragraph_reaches_the_description(self) -> None:
+        # The paragraph is the live shape (name, job title, office address, phone, protected
+        # address); the job title and the office address in it are made-up text.
+        for fixture, url, target in (
+            ("duprocentai_detail_sodyba.html", SODYBA_URL, "house"),
+            ("duprocentai_detail_plot.html", PLOT_URL, "plot"),
+        ):
+            self.assertIn("Pavyzdžio g. 1, Miestas<br />", read_fixture(fixture))
+            text = detail_item(fixture, url, target)["description"]
+            for phrase in ("Agentas", "Pavardenis", "Pareigos", "Pavyzdžio", "Miestas", "El.p."):
+                self.assertNotIn(phrase, text)
+
+    def test_every_cloudflare_shape_drops_the_signature_paragraph(self) -> None:
+        # Only the signature paragraph's address link is changed, to each shape Cloudflare
+        # writes (and a tel: link); its phone line is taken out, so nothing but the link can
+        # tell the paragraph apart from the text.
+        markup = read_fixture("duprocentai_detail_sodyba.html")
+        anchor = re.search(
+            r'<a href="/cdn-cgi/l/email-protection" class="__cf_email__".*?</a>', markup
+        )
+        assert anchor, "the signature paragraph's Cloudflare link is in the fixture"
+        hex_value = re.search(r'data-cfemail="([0-9a-f]+)"', anchor.group(0)).group(1)
+        shown = "[email&#160;protected]"
+        shapes = {
+            "link with the hex in its href": (
+                f'<a href="/cdn-cgi/l/email-protection#{hex_value}">{shown}</a>'
+            ),
+            "span with data-cfemail only": f'<span data-cfemail="{hex_value}">{shown}</span>',
+            "link around the class span": (
+                f'<a href="/cdn-cgi/l/email-protection#{hex_value}">'
+                f'<span class="__cf_email__" data-cfemail="{hex_value}">{shown}</span></a>'
+            ),
+            "class span only": f'<span class="__cf_email__">{shown}</span>',
+            "tel link": '<a href="tel:+37060000000">call</a>',
+        }
+        for name, replacement in shapes.items():
+            with self.subTest(shape=name):
+                edited = markup.replace(anchor.group(0), replacement).replace(
+                    "Mob. +370 600 00000<br />\n", ""
+                )
+                text = detail_item("", SODYBA_URL, "house", edited)["description"]
+                for phrase in ("Agentas", "Pareigos", "Pavyzdžio", "protected"):
+                    self.assertNotIn(phrase, text)
+                self.assertIn("-3 miegamieji;", text)  # the rest of the text stays
 
     def test_a_signature_with_no_link_is_cut_by_the_signature_filter(self) -> None:
         # The same signature block with its e-mail link gone: name, job title and "Mob." line.
-        markup = read_fixture("duprocentai_detail_sodyba.html").replace(
-            '<a href="mailto:agent@example.invalid">agent@example.invalid</a></p>', "</p>", 1
+        markup = read_fixture("duprocentai_detail_sodyba.html")
+        anchor = re.search(
+            r'<a href="/cdn-cgi/l/email-protection" class="__cf_email__".*?</a>', markup
         )
-        text = detail_item("", SODYBA_URL, "house", markup)["description"]
+        assert anchor
+        edited = markup.replace(anchor.group(0), "", 1)
+        text = detail_item("", SODYBA_URL, "house", edited)["description"]
         for value in PLACEHOLDERS:
             self.assertNotIn(value, text)
         self.assertNotIn("Mob.", text)
+
+    def test_bare_list_items_in_the_text_are_read_in_document_order(self) -> None:
+        # HAND-EDITED page: the saved ads keep their text in <p> only, so a bare <ul> is put
+        # into the sodyba's text, after its "NAMAS" paragraph, to prove list items are read.
+        # An item that wraps a <p> is read once, through the <p>.
+        markup = read_fixture("duprocentai_detail_sodyba.html")
+        self.assertIn("<p>NAMAS</p>\n", markup)
+        edited = markup.replace(
+            "<p>NAMAS</p>\n",
+            "<p>NAMAS</p>\n<ul><li>-rūsys po visu namu;</li><li>-nauja kanalizacija.</li>"
+            "<li><p>-įvažiavimas iš asfalto.</p></li></ul>\n",
+            1,
+        )
+        text = detail_item("", SODYBA_URL, "house", edited)["description"]
+        for line in ("-rūsys po visu namu;", "-nauja kanalizacija.", "-įvažiavimas iš asfalto."):
+            self.assertIn(line, text)
+        self.assertEqual(text.count("-įvažiavimas iš asfalto."), 1)
+        self.assertLess(text.index("NAMAS"), text.index("-rūsys po visu namu;"))
+        self.assertLess(text.index("-nauja kanalizacija."), text.index("-statybos metai"))
 
     def test_no_contact_data_reaches_the_item(self) -> None:
         for fixture in ("duprocentai_detail_sodyba.html", "duprocentai_detail_plot.html"):
             # The fixtures really carry the redacted broker box, so this test has teeth.
             self.assertIn("Agentas Pavardenis", read_fixture(fixture))
-            self.assertIn("agent@example.invalid", read_fixture(fixture))
+            self.assertIn("data-cfemail=", read_fixture(fixture))
         self.assertIn("+370 600 00000", read_fixture("duprocentai_detail_sodyba.html"))
         for item in (sodyba(), plot()):
             blob = dumped(item)
             for value in PLACEHOLDERS:
                 self.assertNotIn(value, blob)
-            self.assertNotRegex(blob, r"\+370|@|tel[.:]|Tel\.Nr|mailto|brokerė|vadybininkė")
+            self.assertNotRegex(
+                blob, r"\+370|@|tel[.:]|Tel\.Nr|mailto|cdn-cgi|cfemail|Pareigos|Pavyzdžio"
+            )
 
     def test_raw_data_names_the_pages_district_and_terms_and_nothing_personal(self) -> None:
         raw = sodyba()["raw_data"]

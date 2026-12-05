@@ -96,6 +96,7 @@ normal browser user agent.
 | `duprocentai_index_last.html` | `https://duprocentai.lt/skelbimai/page/3/?type=sklypas` (the last page, first 2 of its 7 cards, the page's own pager "prev 1 2 3" with no next) | 2026-12-05 |
 | `duprocentai_detail_sodyba.html` | `https://duprocentai.lt/skelbimas/parduodama-autentiska-pajurio-stiliaus-sodyba-su-1-ha-namu-valdos-sklypu/` (the homestead of Kretinga district, Laukžemės k.; type terms Geoterminis šildymas, Namai pardavimui, Sodyba) | 2026-12-05 |
 | `duprocentai_detail_plot.html` | `https://duprocentai.lt/skelbimas/parduodamas-zemes-ukio-sklypas-kelmes-r-sav-bumbuliuku-k/` (a plot ad in Kelmė district, reached through the unfiltered plot list: the district has no plot to save; the page has no state, no city and no map link) | 2026-12-05 |
+| `duprocentai_search_form_types.html` | the search form's "Objekto tipas" select (16 options, slug and label, e.g. `namas-gyvenamasis` = "Namai nuomai"), cut from `https://duprocentai.lt/skelbimai/?state=kretingos-raj` (the page of `duprocentai_index_kretingos_r.html`), in a minimal shell; it settles which type terms are rent | 2026-12-05 |
 | `arasnt_index_all.html` | `https://arasnt.lt/listings/skelbimai/` (the whole list: 17 cards, each trimmed to its `data-lmap` map data, thumbnail link and title link, and the page's own count of 17; 4 cards are in Kretinga district) | 2026-12-05 |
 | `arasnt_index_empty.html` | `https://arasnt.lt/listing_location/03-kretinga/` (a location with no ad: "Nėra skelbimų" and a count of 0; trimmed to that block) | 2026-12-05 |
 | `arasnt_detail_plot.html` | `https://arasnt.lt/skelbimai/parduodamas-4930-a-sklypas-kretingoje/` (a plot in Kretinga town, 5 photos, size in a line of the text) | 2026-12-05 |
@@ -190,9 +191,15 @@ container with the broker's box that follows it (kept because the spider must no
 minimal HTML shell. Scripts, styles, svg, the header, the search form and the footer are not kept, nor
 the Elementor `data-settings`, `data-id` and `data-element_type` attributes. The broker's name is
 replaced by `Agentas Pavardenis`, every phone by `+370 600 00000` (`tel:+37060000000`), the
-Cloudflare-protected e-mail links by `agent@example.invalid`, the broker's photo file name by
-`agent.jpg`, and the Google Maps API key in the map embed by `REDACTED`. The descriptions, the
-broker's office address and the agency's standing text are the site's own, unchanged. The index
+broker's photo file name by `agent.jpg`, and the Google Maps API key in the map embed by `REDACTED`.
+The Cloudflare-protected e-mail links keep the live shapes (`<a href="/cdn-cgi/l/email-protection"
+class="__cf_email__" data-cfemail="HEX">[email&#160;protected]</a>` in the signature, the same
+`/cdn-cgi/l/email-protection#HEX` as the href of the broker box's links); only the HEX differs, it
+encodes `agent@example.invalid` (first byte the key, each byte after it a character XOR the key;
+the tests decode it). The signature paragraph's job title and office address are made-up text
+(`Pareigos`, `Pavyzdžio g. 1, Miestas`) in the live markup; the repo is public, so no real person's
+title or address is kept. The descriptions and the agency's standing text are the site's own,
+unchanged. The index
 fixtures are cut to the first cards. Ten requests in all, 3 s apart, with a browser User-Agent; the
 files were grepped for the original broker names, phones and the key. Raw downloads stay outside the
 repo.

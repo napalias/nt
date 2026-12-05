@@ -513,6 +513,8 @@ with a page (the first one with HTTP 200 and `server: cloudflare`; the saved pag
   Sodyba, Sublokuotas namas. An ad carries one or more: the homestead has "Geoterminis šildymas,
   Namai pardavimui, Sodyba"; plots carry "Sklypas"; one multi-ad (32408) carries "Butai pardavimui",
   "Patalpos" and "Sklypas". Only Sodyba, Namai pardavimui and Sklypas were read on ad pages; the
+  form's own labels settle the rest (saved as `duprocentai_search_form_types.html`): the option
+  `namas-gyvenamasis` is labelled "Namai nuomai", so it is rent like the other `*nuoma*` options;
   spider takes the rest of the form's words by what they say, and logs an error (the run turns
   partial) for a term it does not know, an ad with no kind term, and an ad with terms of two kinds.
   "Namo projektas" is left out on purpose (a house design, not a house).
@@ -813,9 +815,14 @@ districts with few ads (one with 1 house, one empty). The proving crawls then se
 - **Missing on the site.** No sold or reserved mark on any of the 24 list cards or 6 ad pages seen
   (the lists probably drop such ads, but that was not observed), no structured heating, floors or
   land purpose (the purpose is in the description's words only), no publication date, no energy class.
-- **Contact data.** The broker's box (name, picture, office, "Rodyti tel. numerį" button, a `mailto:`
-  link) and the contact form are never read. A broker's name, job title, phone and e-mail also stand at
-  the end of 5 of the 6 descriptions: cut by `clean_lines` (checked on the five unredacted pages).
+- **Contact data.** The broker's box (name, picture, office, "Rodyti tel. numerį" button, a
+  Cloudflare-protected e-mail link) and the contact form are never read. The e-mail is served as
+  `<a href="/cdn-cgi/l/email-protection#HEX">` (the box) or, in the description,
+  `<a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="HEX">` (a card's heading
+  has the same link around a `<span class="__cf_email__" data-cfemail="HEX">`), never as `mailto:`.
+  A broker's name, job title, office address, phone and e-mail also stand in one paragraph at the
+  end of 5 of the 6 descriptions; the spider drops a paragraph (or bare list item) that holds such a
+  link whole, and `clean_lines` cuts what is left (checked on the five unredacted pages).
 - **Cost.** One request per list and one per ad: 3 requests for the houses, 7 for the plots; 3 s apart.
 
 ## savasbustas (2026-12-05, proved by real crawls the same day)
