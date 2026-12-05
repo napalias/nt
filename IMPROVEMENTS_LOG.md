@@ -2310,8 +2310,12 @@ say so.
 - **D39. rinka.** Keep it with its old ads arriving once as new and broker names at the end of
   14 texts, or say "rinka off".
 - **D40. The side branches** that still hold the old commits: say "delete the side branches".
-- **D41. Pushing.** Nothing is pushed: every commit of this round is on the local `main` only
-  (`git rev-list --count origin/main..main` gives the number).
+- **D41. Pushing (done on your word, 5 Dec: "merge everything push and pull").** `main` went
+  to `origin/main` as a fast-forward. Every commit was scanned once more before it: of the 52
+  known private values none is left, the only phone-like and e-mail-like strings are made-up
+  test inputs, there is no secret-shaped string and no `.env` file. Nothing was left to
+  merge: every remote branch is merged, and the work of the older local branches is in `main`
+  under other commits. No side branch was pushed.
 - **D42. The sold-stamped plot from ortusnt.** Reject it in the list, or say "build a rule".
 - **D43. A Facebook agency page was not read.** Facebook's robots.txt disallows it, and the
   run that sets robots.txt aside (how the group was measured on 4 Dec) was refused by the
