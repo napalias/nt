@@ -98,6 +98,14 @@ TITLE_NOT_FOR_SALE = re.compile(
     re.IGNORECASE,
 )
 TEXT_WANTED = re.compile(r"ieškom|ieškau|pirktum|pirksiu|\bperku\b", re.IGNORECASE)
+# A seller's phrase: the property "seeks" its new owners or a buyer ("Sodyba ieško naujų
+# šeimininkų", "Ieškome rimto pirkėjo"). Only adjectives may stand between, so "Ieškau namo iš
+# savininko" (a wanted ad that names whom it would buy from) is not one. Taken out of the title
+# and the opening before the wanted words are looked for.
+SEEKS_A_BUYER = re.compile(
+    r"iešk\w*\s+(?:(?:nauj|ger|rimt|tikr|sav)\w*\s+){0,2}(?:šeiminink|savinink|pirkėj)\w*",
+    re.IGNORECASE,
+)
 TEXT_OPENING = 200
 # The list's notice over an empty list.
 NOTHING_FOUND = "Skelbimų nerasta."
@@ -302,10 +310,10 @@ class RinkaSpider(ListingSpider):
     @staticmethod
     def _not_for_sale(title: str, description_lines: list[str]) -> bool:
         """A rental, wanted or swap ad by its title, or a wanted ad by the opening of its text."""
-        if TITLE_NOT_FOR_SALE.search(title):
+        if TITLE_NOT_FOR_SALE.search(SEEKS_A_BUYER.sub(" ", title)):
             return True
         opening = " ".join(" ".join(description_lines).split())[:TEXT_OPENING]
-        return bool(TEXT_WANTED.search(opening))
+        return bool(TEXT_WANTED.search(SEEKS_A_BUYER.sub(" ", opening)))
 
     def _keep_or_skip(self, response: Response, category: str, keep: bool) -> bool:
         if not keep:

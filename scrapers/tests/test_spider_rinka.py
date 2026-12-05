@@ -649,6 +649,35 @@ class NotForSaleTest(unittest.TestCase):
                 self.assertEqual(len(items), 1)
                 self.assertIsNone(skipped)
 
+    def test_a_property_that_seeks_new_owners_or_a_buyer_is_a_sale(self) -> None:
+        # A common sale cliché: what is sought is the buyer, not a property.
+        for title in (
+            "Jauki sodyba ieško naujų šeimininkų",
+            "Namas ieško naujų savininkų",
+            "Namas Kretingoje ieško pirkėjo",
+            "SKLYPAS IEŠKO NAUJO ŠEIMININKO",
+        ):
+            with self.subTest(title=title):
+                items, skipped = self.skipped(self.HOUSE_SALE, with_title(title))
+                self.assertEqual(len(items), 1)
+                self.assertIsNone(skipped)
+        for opening in (
+            "Ieškome naujų šeimininkų šiam jaukiam namui.",
+            "Ieškome rimto pirkėjo.",
+            "Namas ieško savo šeimininko.",
+        ):
+            with self.subTest(opening=opening):
+                items, skipped = self.skipped(self.HOUSE_SALE, with_description_opening(opening))
+                self.assertEqual(len(items), 1)
+                self.assertIsNone(skipped)
+
+    def test_a_wanted_ad_that_names_the_owner_it_would_buy_from_is_still_wanted(self) -> None:
+        for title in ("Ieškau namo iš savininko", "Ieškome sklypo tiesiai iš savininkų"):
+            with self.subTest(title=title):
+                items, skipped = self.skipped(self.HOUSE_SALE, with_title(title))
+                self.assertEqual(items, [])
+                self.assertEqual(skipped, 1)
+
     def test_sale_titles_with_ordinary_words_are_kept(self) -> None:
         for title in ("Parduodamas namas statybai", "Parduodamas sklypas statybai Kretingoje"):
             with self.subTest(title=title):
