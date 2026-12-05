@@ -2128,3 +2128,11 @@ never used.
   round began).
 - `pnpm sites`: 21 sites, 13 scanned, 2 off, 4 skipped, 2 waiting for a crawler, no problem
   reported; `apps/listings/tests/test_sites_file.py` passes with the two new items.
+- Whole backend suite on `main`, 5 Dec 11:37 UTC: 3701 passed, 2 failed. One was mine: the
+  empty-list rule (7537cda) added a `none_listed` count to a scan's walk numbers and
+  `test_scan_visibility.py` pins that list; the test now names the new count. The other
+  (`test_the_root_link_points_at_the_same_file`) failed because I edited `sites.yml` while
+  the suite ran, which takes the mounted file away. Both files rerun: 99 passed.
+- Not run: the frontend type check and the browser suite (battery at 20%).
+- You said on 5 Dec that not every crawler agreed at the start is built. Right: of the
+  sources found, vakarurenta is built; kampas (pages and tests only) and naminta are not.

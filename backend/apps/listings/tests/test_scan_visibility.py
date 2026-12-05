@@ -39,6 +39,7 @@ class TestWalkStats:
             "cut": 2,
             "failed": 1,
             "empty": 0,
+            "none_listed": 0,
         }
 
     def test_summarize_stats_carries_them(self):
