@@ -169,6 +169,27 @@ class IndexTest(unittest.TestCase):
         parse_index(sp, with_count(read_fixture("ntkomanda_index_namai.html"), 5, 4))
         self.assertEqual(walk_ends(sp), {})
 
+    def test_the_count_is_read_in_every_form_of_the_word(self) -> None:
+        for text, expected in (
+            ("11 skelbimai", 11),
+            ("11 skelbimų", 11),
+            ("61 skelbimas", 61),
+            ("1<!-- --> <!-- -->skelbimas", 1),
+        ):
+            with self.subTest(text=text):
+                response = make_response(HOUSES_URL, f"<html><body><p>{text}</p></body></html>")
+                self.assertEqual(spider("house")._page_count(response), expected)
+
+    def test_a_walk_ends_on_the_declined_count_too(self) -> None:
+        sp = spider("house")
+        markup = read_fixture("ntkomanda_index_namai.html").replace("skelbimai", "skelbimų")
+        parse_index(sp, markup)
+        self.assertEqual(walk_ends(sp), {"ended": 1})
+
+    def test_a_count_after_other_words_is_not_a_count(self) -> None:
+        response = make_response(HOUSES_URL, "<html><body><p>Rasta 11 skelbimų</p></body></html>")
+        self.assertIsNone(spider("house")._page_count(response))
+
     def test_a_page_with_no_count_says_nothing(self) -> None:
         sp = spider("house")
         markup = read_fixture("ntkomanda_index_namai.html").replace("skelbimai", "ads")
@@ -313,6 +334,33 @@ class DistrictTest(unittest.TestCase):
             self.assertEqual(list(sp.parse_detail(make_response(SODO_NAMAS, markup))), [])
         self.assertEqual(sp.crawler.stats.get_value("nt/details_skipped"), 1)
 
+    def test_a_page_with_no_address_line_is_an_error_and_not_counted_as_skipped(self) -> None:
+        # After a redesign every ad would otherwise be "skipped on purpose" and the scan would
+        # be recorded ok with nothing stored.
+        sp = spider("house")
+        markup = re.sub(
+            r"(</h1>)\s*<p.*?</p>",
+            r"\1",
+            read_fixture("ntkomanda_detail_house.html"),
+            count=1,
+            flags=re.S,
+        )
+        self.assertNotIn("Darbėnai</p>", markup)
+        with self.assertLogs("ntkomanda", "ERROR") as logs:
+            self.assertEqual(list(sp.parse_detail(make_response(DARBENAI, markup))), [])
+        self.assertIn(DARBENAI, logs.output[0])
+        self.assertFalse(sp.crawler.stats.get_value("nt/details_skipped"))
+
+    def test_a_first_part_that_is_no_municipality_is_an_error_and_not_counted(self) -> None:
+        sp = spider("house")
+        markup = read_fixture("ntkomanda_detail_house.html").replace(
+            "Kretingos raj. sav., Darbėnai</p>", "Kretingos raj., Darbėnai</p>"
+        )
+        with self.assertLogs("ntkomanda", "ERROR") as logs:
+            self.assertEqual(list(sp.parse_detail(make_response(DARBENAI, markup))), [])
+        self.assertIn(DARBENAI, logs.output[0])
+        self.assertFalse(sp.crawler.stats.get_value("nt/details_skipped"))
+
     def test_the_district_names_are_the_sites_two_spellings(self) -> None:
         self.assertEqual(
             ntkomanda.DISTRICT_MUNICIPALITIES,
@@ -394,6 +442,19 @@ class HouseTest(unittest.TestCase):
                 "skambinkite",
             ):
                 self.assertNotIn(phrase, text)
+
+    def test_bare_list_items_of_the_description_are_read_in_page_order(self) -> None:
+        # Some ads put their facts in `<li>` with no `<p>` inside; those lines were lost.
+        lines = plot()["description"].split("\n")
+        for fact in ("15 arų;", "elektra prie sklypo;", "yra privažiavimas;"):
+            self.assertIn(fact, lines)
+        self.assertLess(lines.index("15 arų;"), lines.index("elektra prie sklypo;"))
+        self.assertLess(lines.index("elektra prie sklypo;"), lines.index("yra privažiavimas;"))
+        # a list item that holds a paragraph is read once, through the paragraph
+        house_lines = house()["description"].split("\n")
+        self.assertEqual(house_lines.count("Namas 1980 metų statybos;"), 1)
+        sold_text = sold_house()["description"]
+        self.assertIn("Sklype įrengtas šulinys.", sold_text)
 
     def test_a_fact_of_the_ad_that_reads_like_the_standing_text_is_kept(self) -> None:
         self.assertIn("Domina įvairūs pasiūlymai", house()["description"])

@@ -386,6 +386,8 @@ is no district parameter and no JSON endpoint, the data is in the page.
   name, phone and photo, the payload the broker's e-mail; the spider reads none of them. The
   description ends in standing sentences ("PIRKĖJAMS NT ... PASLAUGOS NEMOKAMOS", "Sudomino
   objektas? Skambinkite ...", "Padėsime sutvarkyti ..."), cut line by line.
+- **Rentals.** Only sales were seen on the house and plot tabs; a rental on the house tab would be
+  stored as a sale (nothing on a card or ad page marks sale or rent).
 
 ## ortusnt (2026-12-05, proved by a real crawl the same day)
 

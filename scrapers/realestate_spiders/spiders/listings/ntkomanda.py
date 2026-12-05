@@ -88,7 +88,7 @@ STREET = re.compile(
     r"(?:\b(?:g|pr|al|skg|kel|tak|pl)\.|\b(?:gatvė|takas|kelias|alėja|prospektas))$", re.I
 )
 PUSH = re.compile(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)')
-COUNT = re.compile(r"(\d+)\s*skelbimai")
+COUNT = re.compile(r"(\d+)\s*skelbim(?:ai|ų|as)\b")
 FACT_LABELS = frozenset(
     {
         "Kambariai",
@@ -197,9 +197,18 @@ class NtkomandaSpider(ListingSpider):
             return
 
         parts = self._address_parts(response)
-        if not parts or parts[0] not in DISTRICT_MUNICIPALITIES:
+        if not parts or not parts[0].endswith(" sav."):
+            # Not a line the spider knows: after a redesign every ad would be "skipped on
+            # purpose" and a scan that stores nothing would be recorded ok. An error, not counted.
+            self.logger.error(
+                "No municipality in the address line of %s (%r): the page changed?",
+                response.url,
+                parts[:1],
+            )
+            return
+        if parts[0] not in DISTRICT_MUNICIPALITIES:
             # The list already followed only the district's ads; this is the page's own word.
-            self.logger.info("Skipping %s: not in the district (%s)", response.url, parts[:1])
+            self.logger.info("Skipping %s: not in the district (%s)", response.url, parts[0])
             self.crawler.stats.inc_value("nt/details_skipped")
             return
         street, settlement = self._place(parts)
@@ -283,11 +292,11 @@ class NtkomandaSpider(ListingSpider):
 
     @staticmethod
     def _description_lines(response: Response) -> list[str]:
-        """The description's paragraphs and list items, `<br>` as line breaks; the agency's
-        standing sentences are dropped line by line."""
+        """The description's paragraphs and bare list items (page order), `<br>` as line
+        breaks; the agency's standing sentences are dropped line by line."""
         lines: list[str] = []
         block = response.xpath("//h2[normalize-space()='Aprašymas']/following-sibling::div[1]")
-        for paragraph in block.xpath(".//p"):
+        for paragraph in block.xpath(".//p | .//li[not(.//p)]"):
             raw = re.sub(r"<br\s*/?>", "\n", paragraph.get())
             text = html.unescape(re.sub(r"<[^>]+>", "", raw))
             lines.extend(line.strip() for line in text.split("\n") if line.strip())
