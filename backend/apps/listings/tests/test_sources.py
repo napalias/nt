@@ -46,6 +46,7 @@ LISTING_SPIDERS = {
     "arasnt",
     "eaukcionai",
     "rinka",
+    "naminta",
 }
 GOV_SPIDERS = {"infostatyba", "tpdris"}
 NOT_BUILT = {
@@ -84,6 +85,7 @@ PLOT_START_URLS = {
         "https://www.rinka.lt/kretinga/nekilnojamojo-turto-skelbimai",
         "https://www.rinka.lt/kretingos-r/nekilnojamojo-turto-skelbimai",
     ),
+    "naminta": "https://www.naminta.lt/lt/zemes-sklypai?select_tipe=12&select_savival=127",
 }
 PLOT_SOURCES = set(PLOT_START_URLS)
 # Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
@@ -100,6 +102,8 @@ BUILT_NOT_YET_ENABLED = {"arasnt"}
 BUILT_NOT_YET_ENABLED = {"eaukcionai"}
 # Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
 BUILT_NOT_YET_ENABLED = {"rinka"}
+# Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
+BUILT_NOT_YET_ENABLED = {"naminta"}
 
 # Issue #6 starting table: fetch mode per site; pamario-nt and ntseptynetas honour a
 # 10 s robots Crawl-delay.
@@ -125,6 +129,7 @@ FETCH_MODES = {
     "arasnt": FetchMode.PLAIN,
     "eaukcionai": FetchMode.PLAIN,
     "rinka": FetchMode.PLAIN,
+    "naminta": FetchMode.PLAIN,
     "infostatyba": FetchMode.PLAYWRIGHT,
     "tpdris": FetchMode.PLAYWRIGHT,
 }
@@ -324,6 +329,20 @@ class TestLocalAgencySources:
         assert not source.mixed_feed
         # a schedule slot no other source holds
         assert [s.spider for s in SOURCES if s.schedule == source.schedule] == ["rinka"]
+
+    def test_naminta_sends_the_district_form_for_each_scan(self):
+        # The site filters by a POST form kept in the session: a start URL names the form's
+        # fields (select_tipe 11 "Namai", 12 "Žemės sklypai"; select_savival 127 is Kretingos r.
+        # sav.) and the spider posts them. Built, not yet switched on.
+        source = get_source("naminta")
+        base = "?select_tipe={}&select_savival=127"
+        assert source.target("house").start_urls == (
+            "https://www.naminta.lt/lt/namai" + base.format(11),
+        )
+        assert source.target("plot").start_urls == (
+            "https://www.naminta.lt/lt/zemes-sklypai" + base.format(12),
+        )
+        assert source.built and not source.enabled
 
     def test_kretingosskelbimai_starts_at_house_sub_categories(self):
         urls = get_source("kretingosskelbimai").start_urls

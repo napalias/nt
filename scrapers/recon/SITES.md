@@ -681,3 +681,58 @@ category.
 - **Age of the ads.** The town's list of 43 holds ads posted 2021-02-23 to 2026-10-19; the houses
   for sale in it were posted 2021-02 to 2024-04, the plots 2021-06 to 2026-06. Nothing on a page
   says an old ad is expired or sold.
+
+## naminta (2026-12-05)
+
+Scope: houses (homesteads, garden houses, parts of houses) and plots of a Klaipėda agency's own site in
+Kretinga district. Plain HTTP with a normal browser User-Agent, no wall, no login (about 35 single
+requests 3 s apart, in the order: the houses list, the site's JS, the district's houses search with its
+redirect and pages 1 to 4, the plots search and page 2, the sodybos and sodai searches, the premises
+search, eight ad pages). The site is the webmod platform (`webmod.lt` in the page head); PHP, a
+`PHPSESSID` cookie.
+
+- **Filter.** The district filter is a POST form, `select_tipe` (10 butai, 11 namai, 12 žemės sklypai,
+  13 patalpos, 14 sodybos, 15 sodai, 60/61/63 rentals), `select_savival` (127 = Kretingos r. sav., 115
+  Klaipėdos r. sav., 112 Klaipėdos m. sav.), `select_rajonas=0`, `nta_search=ieškoti`. The answer is
+  kept in the **session**: the POST (to the list page it was sent from) is a 302 to
+  `/lt/paieskos-rezultatai`, and `/lt/paieskos-rezultatai/psl=N` is page N of the search of that
+  cookie. A plain GET of `/lt/namai` is the whole site's list again (12 pages, 25 a page).
+- **Why a walk of the whole list does not work.** The list cards name a place ("Namas, Kretinga",
+  "Namas, Žiaukos") and no district, so a card cannot be sorted by its own address. The search is the
+  filter, and the ad page's "Savivaldybė" row is the check.
+- **Counts on 2026-12-05.** The site's own option list says Kretingos r. sav. holds 21 flats, 84
+  houses/homesteads/garden houses (`data-t2`), 48 plots (`data-t4`), no premises. Measured: type 11 gave
+  84 cards (3 pages of 25 and 9), type 12 gave 47 (25 and 22), type 13 "Objektų nerasta". The sodybos
+  (14) search gave 23 cards and the sodai (15) search 19, **all of them inside the 84 of type 11**
+  (checked by ad id), so type 11 is the one houses walk. One plot of the site's 48 was not in the 47
+  listed (cause not seen).
+- **Filter echo.** Every results page has `var session_area="127"` and `nta_type_search = "11"` in its
+  head script, the filter it was drawn for. A walk must read them (a lost session shows another list).
+- **Pager.** `div.object_pages`: numbered `a.object_page` links, the current one `a.object_page_active`,
+  a dead `<a href="">...</a>` when the list is long (page 1 of the whole list reads `1 2 3 4 ... 12`).
+  A list of **fewer than a page draws no pager at all** (19, 23 and 0 cards saved). What the pager looks
+  like on a middle page of a long list, or on page 12, was not seen. What `psl=N` past the last page
+  answers was not asked.
+- **Cards.** `a.second_menu2` (the ad link in its `href`: `/lt/objektai/<id>-<slug>`), `.ssd_title`
+  ("Namas, Kretinga", "Sodyba, Šlaveitai", "Sklypas, Kretinga Laumės g."), `.ssd_description` (cut),
+  `.ssd_price` ("165 000 €"). A card has no district and no sold badge.
+- **Ad page** `/lt/objektai/<id>-<slug>`: `h1.object_title` ("Kretinga, Laumės g. <span>Sklypas
+  pardavimui</span>": the kinds read were `Namas`, `Sodyba`, `Sklypas`); `table.object_info_table` with
+  rows `Skelbimo ID`, `Adresas` ("Kretinga, Laumės g."; "Kretinga,  " when there is no street),
+  `Savivaldybė`, `Plotas` ("94 m²"), `Sklypo plotas` ("6 a.", "8.6 a.", "6.12 a."), `Kambarių skaičius`,
+  `Aukštų` (no colon), `Namo tipas`, `Šildymas`, `Būklė`, `Pastatymo metai`, `Sodų bendrija`, `Sklypo
+  paskirtis` (plots: "Namo statybai", "Žemės ūkiui"); `span.object_price b` ("165000€") followed by the
+  price per m² or per are with a **dot** decimal ("1755.32 €/m²", "909.09 /a."); the description `p`
+  after the first `span.object_description_title`; photos as `a[data-lightbox="gallery"]` hrefs relative
+  to the site root (`images/...`, `images_mod/namai/...`), the first twice; a plot may have none.
+- **Missing on the site.** No map pin, no structured utility list, no energy class, no sold or reserved
+  badge on any of 131 cards or 8 ad pages (older ads are kept: ids from 9189 up are in the district's
+  list). The page has `<base href="https://www.naminta.lt/">`.
+- **Contact data.** Every ad page has a broker box (`div.contacts_container_2`: name, "Vadybininkė",
+  phone, e-mail) after the description; the spider never reads it. Phones in descriptions were looked
+  for in four pages and not found.
+- **ehaus.lt** (same agency software vendor, checked 2026-12-05 with 4 requests): not the same
+  template. `POST select_tipe=11&select_savival=127` redirects to `/lt/paieskos_rezultatai` (an
+  underscore), cards are `div.object_line` with `/lt/nta/<id>-<slug>` links and "(Viso: 100)" results,
+  and its photos come from naminta.lt and ntpulsas.lt: it re-lists other agencies' ads (the first ad of
+  its Kretinga houses has naminta's photo and price of 50772, so it looks like the same ad). Not built: a different template, and the ads are copies.

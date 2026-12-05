@@ -124,6 +124,17 @@ placeholders, and so is the phone in the flat's text line. Tests assert none rea
 | `rinka_detail_plot_klaipeda.html` | `.../skelbimas/parduodamas-21a-sklypas-namu-valdos-klaipedos-r-veivirzenu-gyvenviete-id-5042067` (listed under "Kretinga", "Miestas / Rajonas: Klaipėdos r. sav.", price "Nenurodyta") | 2026-12-05 |
 | `rinka_detail_flat.html` | `.../skelbimas/parduodamas-butas-kretingoje-savanoriu-g-id-5014243` (category "Parduodami butai") | 2026-12-05 |
 | `rinka_detail_rent.html` | `.../skelbimas/buto-nuoma-id-5057965` (category "Butų nuoma") | 2026-12-05 |
+| `naminta_index_houses_p1.html` | `https://www.naminta.lt/lt/paieskos-rezultatai` page 1 of the houses search (POST `select_tipe=11&select_savival=127`; first 3 of 25 cards, the filter echo and the page's own pager of 4 pages) | 2026-12-05 |
+| `naminta_index_houses_last.html` | `.../paieskos-rezultatai/psl=4` of the same search (first 3 of its 9 cards; pager with page 4 active) | 2026-12-05 |
+| `naminta_index_plots_p1.html` | page 1 of the plots search (`select_tipe=12`, first 3 of 25 cards, pager of 2 pages) | 2026-12-05 |
+| `naminta_index_plots_last.html` | `psl=2` of the plots search (first 3 of its 22 cards; pager with page 2 active) | 2026-12-05 |
+| `naminta_index_single.html` | the district's garden-houses search (`select_tipe=15`, 19 cards, first 3 kept): a list of fewer than a page, **no pager**; its echo says type 15 and the tests edit it to 11 | 2026-12-05 |
+| `naminta_index_empty.html` | the district's premises search (`select_tipe=13`): the results heading over "Objektų nerasta"; echo type 13 (the tests edit it to 11) | 2026-12-05 |
+| `naminta_detail_house.html` | `https://www.naminta.lt/lt/objektai/50721-namas-kretingsodis` (a garden house, "Namas pardavimui", 18 photos, "6.12 a.") | 2026-12-05 |
+| `naminta_detail_sodyba.html` | `.../objektai/9189-sodyba` ("Sodyba pardavimui"; the text says half a house; 8 photos; no year or heating row) | 2026-12-05 |
+| `naminta_detail_plot.html` | `.../objektai/46758-sklypas-lazdininkai` (a plot, "Namo statybai", no photo) | 2026-12-05 |
+| `naminta_detail_plot_street.html` | `.../objektai/50774-sklypas-kretinga-laumes-g` (a plot with a street, "8.6 a.", price per are "1104.65 /a.") | 2026-12-05 |
+| `naminta_detail_plot_photo.html` | `.../objektai/13195-sklypas` (an agricultural plot, "Žemės ūkiui", one photo) | 2026-12-05 |
 
 The vakarurenta fixtures (2026-12-04) are trimmed to the part of the page the spider reads: the
 `div.main-block` with the result cards or the one ad card (and, on the pager fixture, the page's own
@@ -295,3 +306,13 @@ or `Agentas`, every phone number is `+370 600 00000` (the seller's phone button
 obfuscated, as a Cloudflare e-mail link), the agent's website is `www.example.invalid`, the
 seller's profile id is 1. The files were grepped for the original names and numbers. 24 requests
 were made to the site for the recon (3 s or more apart); raw downloads stay outside the repo.
+
+The naminta fixtures (2026-12-05) are trimmed to the part of the page the spider reads: the head script
+that echoes the filter (`session_area`, `nta_type_search`, kept verbatim) and the `div.main_container`
+(the result cards cut to the first three and the pager, or the ad's info block and the similar-ads
+strip) in a minimal HTML shell. The page header, the search form (about 100 option lists), the footer
+and the other scripts are not kept. The broker's box of each ad page is kept because the spider must not
+read it, with the name replaced by `Agentas Pavardenis`, the phone by `+370 600 00000` and the e-mail by
+`agent@example.invalid`. The descriptions are the site's own, unchanged. The files were grepped for the
+original broker names, phones and e-mails. The searches were a POST of the site's own form plus its
+redirect and a cookie jar, 3 s apart; raw downloads stay outside the repo.

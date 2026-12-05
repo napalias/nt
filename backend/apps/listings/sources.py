@@ -782,6 +782,35 @@ SOURCES: tuple[Source, ...] = (
         ),
     ),
     Source(
+        spider="naminta",
+        label="Naminta",
+        kind=Kind.LISTING,
+        fetch_mode=FetchMode.PLAIN,
+        delay_s=3,
+        schedule=Schedule(hour=9, minute=20),
+        enabled=False,  # the lead switches it on after reading the proving crawl
+        # The site filters by a POST form whose answer it keeps in the session, so a start URL
+        # here names the form's fields (select_tipe: 11 "Namai", 12 "Žemės sklypai";
+        # select_savival=127: "Kretingos r. sav.") and the spider sends them as the form, then
+        # walks /lt/paieskos-rezultatai/psl=N with the same cookie. Houses (type 11) already
+        # hold the homesteads and the garden houses: the sodybos (14) and sodai (15) lists of the
+        # district were both found inside it on 2026-12-05.
+        targets=(
+            *_houses("https://www.naminta.lt/lt/namai?select_tipe=11&select_savival=127"),
+            _plots("https://www.naminta.lt/lt/zemes-sklypai?select_tipe=12&select_savival=127"),
+        ),
+        spider_args={**_REGION, "max_pages": "8"},
+        note=(
+            "A Klaipėda agency's own site (webmod platform), plain HTML, checked 2026-12-05: "
+            "Kretingos r. sav. had 84 houses, homesteads and garden houses (4 pages of 25) and "
+            "47 plots (2 pages). The list cards name no district, so the search is sent as the "
+            "form and the results page echoes the filter it was drawn for (session_area, "
+            "nta_type_search), which the spider checks on every page. A list of fewer than a page "
+            "draws no pager. Ad pages carry the district, no map pin and no sold or reserved "
+            "mark; the broker's box is not read."
+        ),
+    ),
+    Source(
         spider="infostatyba",
         label="Infostatyba",
         kind=Kind.GOV,
