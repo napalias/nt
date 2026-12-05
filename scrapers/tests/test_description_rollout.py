@@ -19,19 +19,21 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
-from django.test import override_settings
-from spider_helpers import FIXTURES, make_response, make_spider, read_fixture
-
 from apps.listings.models import Listing
 from apps.listings.scrub import scrub_text
 from apps.listings.signature import clean_lines
 from apps.listings.store import _changes
+from django.test import override_settings
+from spider_helpers import FIXTURES, make_response, make_spider, read_fixture
 
 CONTACTS = (
     "Daugiau informacijos tel. +370 600 00000",
     "Dėl apžiūros +370 600 00000 bet kada",
     "Tel. +370 600 00000",
 )
+# The sources that held ads before the signature filter was rolled out (and vakarurenta, added
+# with it). A source first scanned later (kampas and every one after it) has no text stored
+# the old ways, so this rule has nothing of its to protect: do not add it here.
 SPIDER_MODULES = (
     "alginosnt",
     "alio",
@@ -93,7 +95,6 @@ def pages() -> list[tuple[str, Path]]:
         for fixture in sorted(FIXTURES.glob(f"{module_name}_detail_*.html")):
             found.append((module_name, fixture))
     return found
-
 
 
 class SavedPagesTest(unittest.TestCase):

@@ -546,6 +546,31 @@ SOURCES: tuple[Source, ...] = (
         ),
     ),
     Source(
+        spider="kampas",
+        label="Kampas.lt",
+        kind=Kind.LISTING,
+        fetch_mode=FetchMode.PLAIN,
+        delay_s=3,
+        schedule=Schedule(hour=8, minute=40),
+        # The portal's own district lists. A homestead is on the house list too; the house
+        # scan walks both so that neither list's removed ads go untold.
+        targets=(
+            *_houses(
+                "https://www.kampas.lt/namai-kretingoje", "https://www.kampas.lt/sodybos-kretingoje"
+            ),
+            _plots("https://www.kampas.lt/sklypai-kretingoje"),
+        ),
+        spider_args={**_REGION, "max_pages": "8"},
+        note=(
+            "Plain HTML (server-rendered Nuxt), counted 2026-12-05: 30 houses, 8 homesteads and "
+            "76 plots for Kretingos r. sav., 18 cards a page, ?page=N. A page states its place "
+            "twice (the count line and the page line); both must agree before a walk ends. Ad "
+            "pages carry a map pin and a deal status in the page's data block. Both scans were "
+            "read by a real crawl on 2026-12-05 (21 houses, 18 plots, first page of each list); "
+            "pages after the first are tested on a saved page only."
+        ),
+    ),
+    Source(
         spider="infostatyba",
         label="Infostatyba",
         kind=Kind.GOV,

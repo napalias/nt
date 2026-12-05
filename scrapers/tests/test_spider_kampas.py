@@ -29,9 +29,15 @@ HOUSES = "https://www.kampas.lt/namai-kretingoje"
 HOMESTEADS = "https://www.kampas.lt/sodybos-kretingoje"
 PLOTS = "https://www.kampas.lt/sklypai-kretingoje"
 ADS = "https://www.kampas.lt/skelbimai/"
-HOUSE_AD = ADS + "namas-kretingoje-padvariu-k-vilties-g-parduodami-modernus-a-klases-kotedzai-su-6-1083885"
-SODYBA_AD = ADS + "namas-kretingoje-klibiu-k-salantu-g-parduodama-sodyba-prie-upelio-su-44-aru-namu-1085565"
-PLOT_AD = ADS + "sklypas-kretingoje-jokubavo-k-zalioji-g-parduodamas-12-aru-kampinis-sklypas-1085200"
+HOUSE_AD = (
+    ADS + "namas-kretingoje-padvariu-k-vilties-g-parduodami-modernus-a-klases-kotedzai-su-6-1083885"
+)
+SODYBA_AD = (
+    ADS + "namas-kretingoje-klibiu-k-salantu-g-parduodama-sodyba-prie-upelio-su-44-aru-namu-1085565"
+)
+PLOT_AD = (
+    ADS + "sklypas-kretingoje-jokubavo-k-zalioji-g-parduodamas-12-aru-kampinis-sklypas-1085200"
+)
 BUILDING_FIELDS = ("area_sqm", "rooms", "year_built", "total_floors", "building_type")
 
 
@@ -69,9 +75,7 @@ class StartTest(unittest.TestCase):
 
     def test_houses_walk_the_house_and_homestead_lists_and_plots_the_plot_list(self) -> None:
         source = get_source("kampas")
-        self.assertEqual(
-            [r.url for r in collect_start(spider("house"))], [HOUSES, HOMESTEADS]
-        )
+        self.assertEqual([r.url for r in collect_start(spider("house"))], [HOUSES, HOMESTEADS])
         self.assertEqual([r.url for r in collect_start(spider("plot"))], [PLOTS])
         self.assertEqual(source.target("house").start_urls, (HOUSES, HOMESTEADS))
         self.assertEqual(source.target("plot").start_urls, (PLOTS,))
@@ -84,11 +88,12 @@ class StartTest(unittest.TestCase):
         self.assertEqual(sp.page_url(HOUSES, 1), HOUSES)
         self.assertEqual(sp.page_url(HOUSES, 2), HOUSES + "?page=2")
 
-    def test_the_registry_entry_is_plain_polite_and_off_until_proved(self) -> None:
+    def test_the_registry_entry_is_plain_polite_and_on_the_schedule(self) -> None:
         source = get_source("kampas")
         self.assertEqual(source.fetch_mode.value, "plain")
         self.assertGreaterEqual(source.delay_s, 3)
-        self.assertFalse(source.enabled)
+        # switched on after the real crawls of 2026-12-05 (21 houses, 18 plots) were read
+        self.assertTrue(source.enabled)
         # headroom over the 5 pages of plots seen on 2026-12-05
         self.assertGreaterEqual(int(source.spider_args["max_pages"]), 8)
 
@@ -228,7 +233,11 @@ class KindTest(unittest.TestCase):
                 self.assertEqual(sp.crawler.stats.get_value("nt/details_skipped"), 1)
 
     def test_the_plot_scan_takes_plots_only(self) -> None:
-        items = list(spider("plot").parse_detail(make_response(PLOT_AD, read_fixture("kampas_detail_plot.html"))))
+        items = list(
+            spider("plot").parse_detail(
+                make_response(PLOT_AD, read_fixture("kampas_detail_plot.html"))
+            )
+        )
         self.assertEqual([i["property_type"] for i in items], ["plot"])
         for kind in ("Namas", "Sodyba", "Kotedžas", "Butas"):
             with self.subTest(kind=kind), self.assertNoLogs("kampas", "WARNING"):
@@ -293,7 +302,12 @@ class HouseTest(unittest.TestCase):
         self.assertNotIn("longitude", item)
 
     def test_a_page_without_the_data_block_still_gives_the_ad(self) -> None:
-        markup = re.sub(r"<script type=\"application/json\".*?</script>", "", read_fixture("kampas_detail_house.html"), flags=re.S)
+        markup = re.sub(
+            r"<script type=\"application/json\".*?</script>",
+            "",
+            read_fixture("kampas_detail_house.html"),
+            flags=re.S,
+        )
         (item,) = spider("house").parse_detail(make_response(HOUSE_AD, markup))
         self.assertEqual(item["price"], 149900)
         self.assertNotIn("latitude", item)
@@ -312,7 +326,11 @@ class HouseTest(unittest.TestCase):
         self.assertIn("\n", text)
 
     def test_no_contact_data_reaches_the_item(self) -> None:
-        for fixture in ("kampas_detail_house.html", "kampas_detail_sodyba.html", "kampas_detail_plot.html"):
+        for fixture in (
+            "kampas_detail_house.html",
+            "kampas_detail_sodyba.html",
+            "kampas_detail_plot.html",
+        ):
             # The fixture really carries the placeholders, so this test has teeth.
             self.assertIn("Agentas Pavardenis", read_fixture(fixture))
             self.assertIn("+370 600 00000", read_fixture(fixture))
@@ -330,7 +348,9 @@ class HouseTest(unittest.TestCase):
         self.assertEqual(out["property_type"], "house")
 
     def test_a_house_page_with_no_price_gives_none_not_a_guess(self) -> None:
-        markup = re.sub(r'<meta itemprop="price" value="\d+">', "", read_fixture("kampas_detail_house.html"))
+        markup = re.sub(
+            r'<meta itemprop="price" value="\d+">', "", read_fixture("kampas_detail_house.html")
+        )
         (item,) = spider("house").parse_detail(make_response(HOUSE_AD, markup))
         self.assertIsNone(item.get("price"))
 
@@ -411,6 +431,111 @@ class PlotTest(unittest.TestCase):
         sp = spider("plot")
         markup = read_fixture("kampas_detail_house.html")
         self.assertEqual(list(sp.parse_detail(make_response(HOUSE_AD, markup))), [])
+
+
+def changed(fixture: str, *swaps: tuple[str, str]) -> str:
+    """A saved page with some of its markup replaced; every pattern must be on the page."""
+    markup = read_fixture(fixture)
+    for pattern, replacement in swaps:
+        markup, count = re.subn(pattern, replacement, markup, flags=re.DOTALL)
+        assert count == 1, (pattern, count)
+    return markup
+
+
+def read_changed(fixture: str, url: str, target: str, *swaps: tuple[str, str]):
+    (item,) = spider(target).parse_detail(make_response(url, changed(fixture, *swaps)))
+    return item
+
+
+class SeenOnTheCrawlTest(unittest.TestCase):
+    """What the proving crawl of 5 Dec 2026 stored and the saved pages do not show: sizes given
+    in hectares, the site's words for "not stated" and for "no description", and two facts of
+    a house (heating, energy class). The fact rows are the crawl's own labels and values; the
+    markup around them is the saved pages'."""
+
+    def test_a_plot_given_only_in_hectares_is_stored_in_ares(self) -> None:
+        # ad 1078991: {"Plotas ha": "4.93", "Paskirtis": "Žemės ūkio"}, no "Sklypo plotas" row
+        item = read_changed(
+            "kampas_detail_plot.html",
+            PLOT_AD,
+            "plot",
+            (r"Plotas a: <strong>12</strong>", "Plotas ha: <strong>4.93</strong>"),
+            (r"<div> <i></i> <span>Sklypo plotas \(a\): <strong>12</strong> </span></div>", ""),
+        )
+        self.assertEqual(item["plot_area_ares"], 493.0)
+
+    def test_a_house_plot_given_in_hectares_is_stored_in_ares(self) -> None:
+        # ad 831330: {"Sklypo plotas (ha)": "1.06"}
+        item = read_changed(
+            "kampas_detail_house.html",
+            HOUSE_AD,
+            "house",
+            (
+                r"Sklypo plotas \(a\): <strong>6</strong>",
+                "Sklypo plotas (ha): <strong>1.06</strong>",
+            ),
+        )
+        self.assertEqual(item["plot_area_ares"], 106.0)
+
+    def test_a_purpose_the_site_calls_not_stated_is_no_purpose(self) -> None:
+        # 12 of the 18 plots of the crawl: "Paskirtis: nenurodyta"
+        item = read_changed(
+            "kampas_detail_plot.html",
+            PLOT_AD,
+            "plot",
+            (r"Paskirtis: <strong>Kita</strong>", "Paskirtis: <strong>nenurodyta</strong>"),
+        )
+        self.assertNotIn("land_purpose", item["raw_data"])
+        self.assertNotIn("Paskirtis", item["raw_data"]["facts"])
+
+    def test_not_stated_values_are_not_facts(self) -> None:
+        # the saved house page itself says "Šildymas: nenurodyta"
+        item = house()
+        self.assertNotIn("Šildymas", item["raw_data"]["facts"])
+        self.assertEqual(item.get("heating_type", ""), "")
+        self.assertNotIn("nenurodyta", dumped(item))
+
+    def test_a_structure_the_site_could_not_tell_is_none(self) -> None:
+        # 9 of the 21 houses of the crawl: "Konstrukcija: nenustatyta"
+        item = read_changed(
+            "kampas_detail_house.html",
+            HOUSE_AD,
+            "house",
+            (
+                r"Konstrukcija: <strong>Plytinis</strong>",
+                "Konstrukcija: <strong>nenustatyta</strong>",
+            ),
+        )
+        self.assertEqual(item.get("building_type", ""), "")
+        self.assertNotIn("Konstrukcija", item["raw_data"]["facts"])
+
+    def test_heating_and_energy_class_are_read_when_the_page_states_them(self) -> None:
+        # ad 537791: {"Šildymas": "Dujinis", "Energetinė Klasė": "A"}
+        item = read_changed(
+            "kampas_detail_house.html",
+            HOUSE_AD,
+            "house",
+            (
+                r"<span>Šildymas: <strong>nenurodyta</strong> </span>",
+                "<span>Šildymas: <strong>Dujinis</strong> </span></div> <div> <i></i> "
+                "<span>Energetinė Klasė: <strong>A</strong> </span>",
+            ),
+        )
+        self.assertEqual(item["heating_type"], "Dujinis")
+        self.assertEqual(item["energy_class"], "A")
+
+    def test_no_energy_class_is_claimed_when_the_page_has_none(self) -> None:
+        self.assertFalse(house().get("energy_class"))
+
+    def test_the_sites_words_for_no_description_are_not_a_description(self) -> None:
+        # ad 1069055 was stored with the description "Nėra aprašymo"
+        item = read_changed(
+            "kampas_detail_house.html",
+            HOUSE_AD,
+            "house",
+            (r"(<h3>Aprašymas</h3> <div>).*?(</div>)", r"\1<p>Nėra aprašymo</p>\2"),
+        )
+        self.assertEqual(item["description"], "")
 
 
 if __name__ == "__main__":

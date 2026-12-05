@@ -241,3 +241,54 @@ both district ads with street-level pins.
   header and footer carry the agency's phone; the spider reads none of them. The description ends in the
   agency's standing text ("Profesionalios nekilnojamojo turto konsultacijos! ... Susisiekite ..."),
   cut line by line.
+
+## kampas (2026-12-05, proved by a real crawl the same day)
+
+Scope: houses, homesteads and plots for sale in Kretinga district on kampas.lt, a national portal
+whose ads are posted on the site itself. Plain HTTP, server-rendered Nuxt, no wall. Six pages were
+saved by the first builder (three lists, three ads); the proving crawls
+(`bash scripts/wt.sh scrapers scrapy crawl kampas -a max_pages=1`, then `-a target=plot`; 23 and 19
+requests, 3 s apart, a throwaway database) stored 21 houses and 18 plots with no error.
+
+- **Lists.** `/namai-kretingoje` (30 houses), `/sodybos-kretingoje` (8 homesteads),
+  `/sklypai-kretingoje` (76 plots), counted 2026-12-05. The district is in the address, so no
+  filter is sent. A homestead is on the house list too; the house scan walks both lists and follows
+  an ad once (26 cards on the two first pages, 21 ads).
+- **Cards.** `div[data-testid="search-results-list"] div[data-testid="listing-card-<id>"]`, the ad
+  link `a[href="/skelbimai/<slug>-<id>"]`; 18 a page.
+- **Pagination.** `?page=N`. A page says where it is twice: `[data-testid="search-results-count"]`
+  ("Rodoma: 19 - 30 iš 30 rezultatų") and a page line ("2 psl. iš 2"). The walk ends only when both
+  agree and the page line names the page that was asked for. A one-page list has both lines and no
+  pager. What the site answers past the last page was not requested.
+- **Similar ads.** Under a last page's results the site adds "Panašūs skelbimai" in a second
+  `search-results-list`: other ads, never followed.
+- **Empty list.** Never seen, so nothing is claimed for it (`site_says_none` is the default); a
+  list that turns empty will read as an empty walk, not a complete one.
+- **Ad page.** Heading "<kind> pardavimui, <district>, <place>, <street> id:<id> ...". Kinds stored
+  by the crawl: `Namas`, `Sodyba`, `Kotedžas`, `Sodo Namas`, `Namo Dalis` (house scan), `Sklypas`
+  (plot scan). `Butas`, `Patalpa`, `Garažas` are the expected words of the kinds that are skipped,
+  not seen on a page; any other kind is logged as an error and skipped. Facts are
+  `Label: <strong>value</strong>` rows under "Objekto informacija": `Plotas m²`, `Kambariai`,
+  `Aukštų skaičius`, `Statybų metai`, `Konstrukcija` (Plytinis, Mūrinis, Medinis, Rąstinis),
+  `Šildymas`, `Įrengimas`, `Energetinė Klasė` (1 house of 21), `Sklypo plotas (a)` or
+  `Sklypo plotas (ha)`, and on plots `Plotas a` or `Plotas ha`, `Paskirtis`, `€/a`, `€/ha`. The
+  decimal mark is a dot. The price is `meta[itemprop="price"]`.
+- **Not stated.** A row the seller left out reads "nenurodyta" or "nenustatyta" (12 of 18 plots
+  had no purpose, 9 of 21 houses no structure, 8 no heating); an ad with no text reads
+  "Nėra aprašymo". None of those is stored.
+- **Data block.** `script#__NUXT_DATA__`: a flat array in which an object's values are indexes
+  into the same array. It gives the map pin (`details.coordinates`), `dealStatus` ("active" on
+  every ad of the crawl; "reserved" and "sold" are the expected other values, not seen) and the
+  feature names (`taxonomyTerms` with `taxonomySlug` "features"). Every stored ad got a pin inside
+  Lithuania; several ads of one village share one pin, so a pin is the street's or the village's,
+  not the house's.
+- **Photos.** The `photo` list of the page's `ld+json` (3 to 40 an ad on the crawl); nothing else
+  of that block is read.
+- **Contact data.** The broker card (`[data-testid="classified-broker-card"]`) and the `ld+json`
+  seller carry a name, a phone and an e-mail. Neither is read; no stored description or
+  `raw_data` of the crawl held a phone, an e-mail or "tel.".
+- **Odd values kept as the site gives them.** One house states a plot of 0.17 a (most likely
+  hectares typed into the ares field); it is stored as stated.
+- **Not proven.** Page 2 and later of any list on a real crawl (the saved page 2 is tested); the
+  "reserved" and "sold" values; an empty list; what the list shows for an ad in another district
+  (the heading's district is checked on the ad page and such an ad is skipped).

@@ -38,6 +38,7 @@ LISTING_SPIDERS = {
     "alginosnt",
     "kretingosskelbimai",
     "vakarurenta",
+    "kampas",
 }
 GOV_SPIDERS = {"infostatyba", "tpdris"}
 NOT_BUILT = {
@@ -57,6 +58,7 @@ PLOT_START_URLS = {
     "pamario-nt": "https://www.pamario-nt.lt/lt/kretinga/sklypai-",
     "alginosnt": "https://alginosnt.lt/search?itemType=sklypas&region=25",
     "vakarurenta": "https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20",
+    "kampas": "https://www.kampas.lt/sklypai-kretingoje",
 }
 PLOT_SOURCES = set(PLOT_START_URLS)
 
@@ -76,6 +78,7 @@ FETCH_MODES = {
     "alginosnt": FetchMode.PLAIN,
     "kretingosskelbimai": FetchMode.PLAIN,
     "vakarurenta": FetchMode.PLAIN,
+    "kampas": FetchMode.PLAIN,
     "infostatyba": FetchMode.PLAYWRIGHT,
     "tpdris": FetchMode.PLAYWRIGHT,
 }
