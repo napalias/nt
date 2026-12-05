@@ -19,11 +19,14 @@ which was empty). A reserved or sold ad stays on the list with a `card--reserved
 
 Ad page: the badge over the heading (`.badge--type`) is the site's own category: "Namai
 pardavimui", "Sodybos", "Sodai" and "Sklypai" were read on real pages. "Namai pardavimui" and
-"Sodybos" are houses, "Sklypai" plots; "Sodai" holds garden houses and was only seen with the
-type row "Tipas: Sodo namelis su sklypu", so that row decides there (and a garden ad of another
-type, or with none, is logged as an error and skipped: never a guess). The other categories of
-the site's menu ("Butai pardavimui", "Patalpos pardavimui", "Garažai", "Namai nuomai", ...) are
-skipped and counted; the badge text of those was not seen, only the menu's own names.
+"Sodybos" are houses, "Sklypai" plots; "Sodai" holds garden houses, and under "Sodai" only the
+type row "Tipas: Sodo namelis su sklypu" was seen, so that row decides there. "Tipas: Sodo
+namas" was read too, but on the "Namai pardavimui" record of the same object, never under
+"Sodai"; it is in the accepted set as the same kind of building, unproved in that category. A
+garden ad of another type, or with none, is logged as an error and skipped: never a guess. The
+other categories of the site's menu ("Butai pardavimui", "Patalpos pardavimui", "Garažai", "Namai
+nuomai", ...) are skipped and counted; the badge text of those was not seen, only the menu's own
+names.
 
 Facts are `.specs-grid__item` label and value pairs (areas with a dot as the decimal mark:
 "66.39 m²", "8.95 a"). The district is the last part of the address line under the heading
@@ -66,6 +69,7 @@ from realestate_spiders.spiders.listings.fields import (
     number,
     plot_ares,
     price_reading,
+    town_name,
     whole_number,
     year,
 )
@@ -88,7 +92,8 @@ PLOT_SIZE_LABEL = re.compile(r"^Sklypo plotas(?: \((a|ha)\))?$")
 HOUSE_CATEGORIES = frozenset({"namai pardavimui", "sodybos"})
 PLOT_CATEGORIES = frozenset({"sklypai"})
 GARDEN_CATEGORY = "sodai"
-# The "Tipas" rows of garden ads seen: a garden house is a house.
+# The "Tipas" rows that make a "Sodai" ad a house: "sodo namelis su sklypu" was seen under
+# "Sodai", "sodo namas" only under "Namai pardavimui" (see the module docstring).
 GARDEN_HOUSE_TYPES = frozenset({"sodo namelis su sklypu", "sodo namas"})
 # The menu's other categories, named as the badge names the ones above: expected, not seen.
 OTHER_CATEGORIES = frozenset(
@@ -103,11 +108,13 @@ OTHER_CATEGORIES = frozenset(
 )
 # What a title says when the page has no "Tipas" row, by category.
 DEFAULT_LABELS = {"namai pardavimui": "Namas", "sodybos": "Sodyba", "sklypai": "Sklypas"}
-# The agency's standing text and the broker's lines at the end of a description, the same on
-# every ad: not about the property. Matched per line.
+# The agency's own fixed standing phrases at the end of a description, the same on every ad: not
+# about the property. Matched per line, so only phrases that are this agency's own belong here.
+# Contacts, call-me's and job titles are not: `clean_lines` judges those by their sentence (a
+# line is a whole paragraph on this site), and a second contact regex in a spider is forbidden.
 BOILERPLATE = re.compile(
-    r"savasbustas|intelektinė nuosavybė|norite parduoti|norite, kad|skambinkite"
-    r"|nemokamai konsultuojame|net du kartus|fotosesijos|kreipkitės|brokerė|komisin"
+    r"savasbustas|intelektinė nuosavybė|norite parduoti|norite, kad"
+    r"|nemokamai konsultuojame|net du kartus|fotosesijos"
     r"|^[\s.\-_=*]{4,}$",
     re.IGNORECASE,
 )
@@ -238,7 +245,7 @@ class SavasBustasSpider(ListingSpider):
             listing_type="sale",
             plot_area_ares=self._plot_size(facts),
             address=", ".join([*place, municipality]),
-            city="" if DISTRICT.match(place_text) else place_text,
+            city=town_name("" if DISTRICT.match(place_text) else place_text),
             municipality=municipality,
             photo_urls=self._photos(response),
             raw_data={
@@ -357,7 +364,8 @@ class SavasBustasSpider(ListingSpider):
     def _description_lines(response: Response) -> list[str]:
         """The ad's text; its `<br>` and paragraph ends are the line breaks. The agency's
         standing text and the broker's lines are dropped line by line."""
-        raw = response.xpath('//div[@class="listing-description"]').get() or ""
+        has_class = 'contains(concat(" ", normalize-space(@class), " "), " listing-description ")'
+        raw = response.xpath(f"//div[{has_class}]").get() or ""
         text = html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>|</p>", "\n", raw)))
         return [line.strip() for line in text.split("\n") if not BOILERPLATE.search(line)]
 

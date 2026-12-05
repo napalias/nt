@@ -381,7 +381,8 @@ it) and the three `var` lines of the map script (the page's Google Maps key is d
 page also keeps its "similar ads" block, with a sold card. List pages: the count line, the ItemList
 block, the cards (3 of 12 on the two unfiltered pages, with the count and the pager as the site
 drew them) and the pager. Names are `Agentas Pavardenis`, phones `+370 600 00000`, e-mails
-`agent@example.invalid`, licence numbers `0000000`, broker photos a placeholder path.
+`agent@example.invalid`, licence numbers `0000000`, broker photos a placeholder path, the broker
+card's role line `NT brokerė` (the site's real one named one person's post).
 `savasbustas_detail_sodai/namai/sodyba` are the three records of one object (ids 756, 132, 130),
 `savasbustas_detail_plot` and `_plot_twin` the two of one plot (174, 310),
 `savasbustas_detail_plateliai` a homestead with no `Tipas` row and a street-less address (117),

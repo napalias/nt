@@ -83,6 +83,22 @@ def plot():
     return detail_item("savasbustas_detail_plot.html", PLOT_AD, "plot")
 
 
+def with_description(inner: str, classes: str = "listing-description") -> str:
+    """The sodai page with its description box replaced by `inner` (one `<div>` level)."""
+    return re.sub(
+        r'<div class="listing-description">.*?</div>',
+        f'<div class="{classes}">{inner}</div>',
+        read_fixture("savasbustas_detail_sodai.html"),
+        count=1,
+        flags=re.DOTALL,
+    )
+
+
+def description_of(markup: str) -> str:
+    (item,) = spider("house").parse_detail(make_response(GARDEN_AD, markup))
+    return item["description"]
+
+
 def in_kretinga(markup: str) -> str:
     """The reserved page of a Šiaulių r. ad, moved to the scan's district."""
     return markup.replace("Šiaulių r.", "Kretingos r.")
@@ -477,11 +493,39 @@ class HouseTest(unittest.TestCase):
                 "Net du kartus",
                 "brokerė",
                 "kreipkitės",
-                "komisin",
                 "Sertifikuota",
             ):
                 self.assertNotIn(phrase, text)
             self.assertNotRegex(text, r"\.{6,}")
+
+    def test_a_content_paragraph_with_a_call_me_sentence_keeps_its_facts(self) -> None:
+        # The site writes whole paragraphs as one `<p>`: a line is a paragraph. The spider no
+        # longer judges call-me words by the line; clean_lines judges them by the sentence.
+        text = description_of(
+            with_description(
+                "<p>Namas parduodamas su baldais, sklype yra šulinys. Dėl apžiūros kreipkitės.</p>"
+                "<p>Sklypas aptvertas.</p>"
+            )
+        )
+        self.assertIn("Namas parduodamas su baldais, sklype yra šulinys.", text)
+        self.assertIn("Sklypas aptvertas.", text)
+
+    def test_a_line_that_says_no_commission_is_kept_whole(self) -> None:
+        line = "Kaina 17 900 Eur, pirkėjui komisinis netaikomas, sklypas aptvertas."
+        self.assertIn(line, description_of(with_description(f"<p>{line}</p>")))
+
+    def test_the_description_box_is_found_by_its_class_token(self) -> None:
+        inner = "<p>Sklypas aptvertas, yra šulinys.</p>"
+        self.assertIn(
+            "Sklypas aptvertas",
+            description_of(with_description(inner, "listing-description prose")),
+        )
+        self.assertIn(
+            "Sklypas aptvertas",
+            description_of(with_description(inner, "box  listing-description")),
+        )
+        # a class that only starts the same way is another box
+        self.assertEqual(description_of(with_description(inner, "listing-description-wrapper")), "")
 
     def test_no_contact_data_reaches_the_item(self) -> None:
         fixtures = {
@@ -500,6 +544,20 @@ class HouseTest(unittest.TestCase):
             for value in PLACEHOLDERS:
                 self.assertNotIn(value, blob, name)
             self.assertNotRegex(blob, r"\+370|@|tel[.:]|mob\.|el\. paštas|telephone", name)
+
+    def test_a_village_written_with_its_kind_passes_no_town(self) -> None:
+        # "Vietovė: Daubėnų k." is the genitive: no town is passed, and the pipeline reads the
+        # village's own name from the address (as for remax's "Jokūbavo k.").
+        def village(markup: str) -> str:
+            self.assertIn(">Kretingos raj.<", markup)
+            return markup.replace(">Kretingos raj.<", ">Daubėnų k.<")
+
+        item = detail_item("savasbustas_detail_sodai.html", GARDEN_AD, "house", village)
+        self.assertEqual(item["city"], "")
+        self.assertEqual(run_pipelines(spider("house"), item)["city"], "Daubėnai")
+
+    def test_a_bare_town_in_the_place_row_is_passed_on(self) -> None:
+        self.assertEqual(plot()["city"], "Kretinga")
 
     def test_the_item_passes_the_listing_pipelines(self) -> None:
         out = run_pipelines(spider("house"), garden())

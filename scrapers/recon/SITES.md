@@ -881,7 +881,8 @@ house list (pages 1 and 2), one empty list, seven ad pages. The proving crawls t
   r." (street, settlement, district; "Platelių, Kretingos r." and "Kopų g., Kretingos r." too), the
   price (`listing-header__price`, "34 500 €") and `.specs-grid__item` label and value pairs in two
   grids ("Pagrindinė informacija", "Techninė informacija"): `Tipas` (not on every page: "Sodo
-  namelis su sklypu", "Sodo namas", "Sodyba"), `Vietovė` (not on every page and written three ways:
+  namelis su sklypu" under "Sodai", "Sodo namas" under "Namai pardavimui" (the same object's
+  other record, never under "Sodai"), "Sodyba" under "Sodybos", "Gyvenamasis namas"), `Vietovė` (not on every page and written three ways:
   "Kretingos raj.", "Kretingos r.", "Kretinga"), `Bendras plotas (m²)`, `Sklypo plotas (a)`,
   `Kambarių sk.`, `Namo aukštų sk.`, `Statybos data`, `Pastato tipas`, `Šildymas` (one page),
   `Žemės paskirtis`, `Vandentiekis`, `Kanalizacija`, `Dujos`. The decimal mark is a dot ("66.39
