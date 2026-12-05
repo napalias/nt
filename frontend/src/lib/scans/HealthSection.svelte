@@ -114,7 +114,7 @@
 
 	// A table from xl up: nine columns do not fit narrower screens, where each row is a card.
 	const COLUMNS =
-		'xl:grid xl:grid-cols-[minmax(7rem,1.1fr)_8rem_6.5rem_6.5rem_4.5rem_9rem_minmax(9rem,2fr)_7.5rem] xl:gap-x-3';
+		'xl:grid xl:grid-cols-[minmax(7rem,1.1fr)_10rem_6.5rem_6.5rem_4.5rem_9rem_minmax(9rem,2fr)_7.5rem] xl:gap-x-3';
 	const label = 'text-xs text-ink-subtle xl:hidden';
 </script>
 
@@ -171,14 +171,12 @@
 								>
 									{row.label}
 								</a>
-								{#if session}
-									<div class="mt-1 flex flex-wrap items-center gap-1.5">
-										<Badge tone={session.tone}>Sesija: {session.label.toLowerCase()}</Badge>
-									</div>
-								{/if}
 							</div>
 							<div class="flex flex-col items-start gap-1 xl:pt-0.5">
 								<Badge tone={state.tone}>{state.label}</Badge>
+								{#if session}
+									<Badge tone={session.tone}>Sesija: {session.label.toLowerCase()}</Badge>
+								{/if}
 								{#if row.open_attention > 0}
 									<!-- The way to the item and its steps, at the top of the page. The padding makes
 									     it a 40 px target; the negative margin keeps the layout of a 16 px line. -->
