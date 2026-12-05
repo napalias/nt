@@ -80,11 +80,12 @@ sites:
     url: https://www.tpdris.lt/lt/paieska
     spider: tpdris
 
-  # --- Known, no crawler ---
   - name: NT Kretinga (Facebook grupė)
     url: https://www.facebook.com/groups/2488585661395710/
-    status: skip
-    note: Measured 2026-12-04 with no account - the newest 10 posts load, then a login wall; none of the 10 was a house or plot for sale in the district. Facebook's terms forbid automated collection. No reader built (NT_SOURCES.md, "Facebook").
+    spider: facebook
+    note: Reader built, switched off until the owner decides (Facebook's terms forbid automated collection). Measured 2026-12-04 with no account - the newest posts load, then a login wall; one page load a scan reads what is before the wall (scrapers/recon/SITES.md "facebook", docs/BROWSER_SESSIONS.md).
+
+  # --- Known, no crawler ---
   - name: NT brokeris Rokas Montvilas (Facebook)
     url: https://www.facebook.com/p/NT-brokeris-Rokas-Montvilas-61578329425194/
     status: skip

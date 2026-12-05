@@ -145,6 +145,8 @@ placeholders, and so is the phone in the flat's text line. Tests assert none rea
 | `naminta_detail_plot.html` | `.../objektai/46758-sklypas-lazdininkai` (a plot, "Namo statybai", no photo) | 2026-12-05 |
 | `naminta_detail_plot_street.html` | `.../objektai/50774-sklypas-kretinga-laumes-g` (a plot with a street, "8.6 a.", price per are "1104.65 /a.") | 2026-12-05 |
 | `naminta_detail_plot_photo.html` | `.../objektai/13195-sklypas` (an agricultural plot, "Žemės ūkiui", one photo) | 2026-12-05 |
+| `facebook_group_signed_out.html` | `https://www.facebook.com/groups/2488585661395710/` signed out: the feed after the login prompt was closed (10 posts and 2 loading placeholders; 2 wanted, 1 flat with land, a homestead in Skuodas district, 3 not property, 1 unavailable, 1 "wanted" with no text, 1 rental) | 2026-12-04 |
+| `facebook_group_variants.html` | made up, not fetched: 9 posts in the markup of the file above (a house and a plot for sale in the district, a rental, a wanted post, a homestead with "Kaina sutartinė" and a cut text, houses in Palanga, Kretingalė and on a Kretingos g. in Klaipėda, a house that names no place) | made up 2026-12-05 |
 
 The vakarurenta fixtures (2026-12-04) are trimmed to the part of the page the spider reads: the
 `div.main-block` with the result cards or the one ad card (and, on the pager fixture, the page's own
@@ -193,6 +195,19 @@ broker's office address and the agency's standing text are the site's own, uncha
 fixtures are cut to the first cards. Ten requests in all, 3 s apart, with a browser User-Agent; the
 files were grepped for the original broker names, phones and the key. Raw downloads stay outside the
 repo.
+
+The Facebook group fixture (2026-12-04) comes from the one signed-out probe of the group
+(`scrapers/recon/out/fb/`, outside the repo): its `div[role=feed]` only, with scripts, styles,
+classes and SVG drawings removed and wrapper `div`s that hold one child collapsed. Every person's
+name (posters, commenters, and the names inside "Veiksmai ... su šiuo <name> įrašu" and
+"Pakomentavo <name>" labels) is `Agentas Pavardenis`; every profile link is
+`https://www.facebook.com/profile.placeholder?...`; tracking tokens (`__cft__`) are `AZ_redacted`;
+post, listing and comment ids are made up (`9000000000000001` to `...20`); photo URLs are made up
+on the same CDN host; one street number was dropped. The posts' texts and the Marketplace
+titles and prices are the posters' own. The file was grepped for every original name, `+370`,
+`@`, `tel:` and any `facebook.com/` path other than groups, commerce and the placeholder.
+`facebook_group_variants.html` is written by hand in the same markup; its contact line and
+e-mail are the placeholders, and tests assert none reaches an item.
 
 `realu_detail_house_reserved.html` keeps, unchanged, only what the spider reads: the `og:title`, the
 first photo slide of the main gallery with the reservation sticker, the `h1.title` block, the

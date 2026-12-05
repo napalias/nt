@@ -19,9 +19,10 @@ also carry a `plot` target. Since 2026-11-26 plots are scanned by default
 (`SCAN_PROPERTY_TYPES` default `["house", "plot"]`). The mixed-feed sources (alio, skelbiu,
 kretingosskelbimai) have no plot target: their "is this a house ad?" screen is house-specific.
 
-Rekvizitai (a company directory behind Cloudflare) is deliberately not a source. Facebook is
-not one yet: measured on 2026-12-04, a public group shows a visitor without an account its
-newest 10 posts and then a login wall (NT_SOURCES.md, "Facebook").
+Rekvizitai (a company directory behind Cloudflare) is deliberately not a source. Facebook's
+"NT Kretinga" group is one, switched off: a visitor without an account sees its newest posts
+and then a login wall (NT_SOURCES.md, "Facebook"); it is the one mixed feed with a plot target,
+whose posts the spider sorts into houses and plots itself (spiders/listings/facebook.py).
 """
 
 from __future__ import annotations
@@ -864,6 +865,34 @@ SOURCES: tuple[Source, ...] = (
             "own Skelbimo ID: the Daubėnai garden house three times (one per category), the "
             "Kopų g. plot twice with different prices. The spider keeps each record under its "
             "own id and the dedup of the app joins them. A reserved ad shows a Rezervuota badge."
+        ),
+    ),
+    Source(
+        spider="facebook",
+        label="Facebook (NT Kretinga)",
+        kind=Kind.LISTING,
+        fetch_mode=FetchMode.PLAYWRIGHT,
+        # One page load a scan; the delay only keeps a second request (none is sent) far off.
+        delay_s=30,
+        timeout_s=900,
+        schedule=Schedule(hour=6, minute=30),
+        # The public group "Nekilnojamas turtas Kretinga". Both scans load the one group page;
+        # the spider sorts the posts into houses and plots.
+        targets=(
+            *_houses("https://www.facebook.com/groups/2488585661395710/"),
+            _plots("https://www.facebook.com/groups/2488585661395710/"),
+        ),
+        # A feed has no last page: one page load a scan, so the walk is always "cut".
+        spider_args={**_REGION, "max_pages": "1"},
+        mixed_feed=True,
+        enabled=False,
+        note=(
+            "Off until the owner decides (Facebook's terms forbid automated collection). "
+            "Signed out (2026-12-04) the group shows its newest posts, then a login wall; the "
+            "spider reads what is on the page before the wall, one page load a scan, never "
+            "behind it. A feed has no last page, so removed posts are never detected. Signed in "
+            "(the owner's own `pnpm session facebook` and facebook in BROWSER_SESSION_SOURCES) "
+            "it would scroll a few steps more: not tested, no account was used."
         ),
     ),
     Source(

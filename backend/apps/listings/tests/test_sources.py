@@ -49,6 +49,7 @@ LISTING_SPIDERS = {
     "naminta",
     "remax",
     "savasbustas",
+    "facebook",
 }
 GOV_SPIDERS = {"infostatyba", "tpdris"}
 NOT_BUILT = {
@@ -90,6 +91,8 @@ PLOT_START_URLS = {
     "naminta": "https://www.naminta.lt/lt/zemes-sklypai?select_tipe=12&select_savival=127",
     "remax": "https://remax.lt/paieska?type=land-sell&region=16",
     "savasbustas": "https://www.savasbustas.lt/objektai/sklypai/kretingos-rajone",
+    # One group page holds both; the spider sorts the posts (registered off).
+    "facebook": "https://www.facebook.com/groups/2488585661395710/",
 }
 PLOT_SOURCES = set(PLOT_START_URLS)
 # Built, and off: switched on only after a real crawl's rows were read and the spider was
@@ -105,7 +108,10 @@ BUILT_NOT_YET_ENABLED = {
     "naminta",
     "remax",
     "savasbustas",
+    "facebook",  # off until the owner signs in and switches it on himself
 }
+# Plot sources read in a browser from a feed of mixed posts: not plain, not single-kind.
+BROWSER_READ_PLOT_SOURCES = {"facebook"}
 
 # Issue #6 starting table: fetch mode per site; pamario-nt and ntseptynetas honour a
 # 10 s robots Crawl-delay.
@@ -134,6 +140,7 @@ FETCH_MODES = {
     "naminta": FetchMode.PLAIN,
     "remax": FetchMode.PLAIN,
     "savasbustas": FetchMode.PLAIN,
+    "facebook": FetchMode.PLAYWRIGHT,
     "infostatyba": FetchMode.PLAYWRIGHT,
     "tpdris": FetchMode.PLAYWRIGHT,
 }
@@ -200,11 +207,20 @@ class TestRegistryContents:
             "https://www.capital.lt/lt/nekilnojamas-turtas/pirkti/kretingos-r-sav/namai",
         )
 
-    def test_rekvizitai_and_facebook_are_not_sources(self):
+    def test_rekvizitai_is_not_a_source(self):
         for source in SOURCES:
             text = " ".join((source.spider, source.label, *source.start_urls)).lower()
             assert "rekvizitai" not in text
-            assert "facebook" not in text
+
+    def test_facebook_is_one_group_registered_off(self):
+        # Facebook's terms forbid automated collection: built, but the owner switches it on.
+        facebook = [s for s in SOURCES if "facebook" in " ".join(s.start_urls)]
+        assert [s.spider for s in facebook] == ["facebook"]
+        source = get_source("facebook")
+        assert source.built and not source.enabled
+        assert source.mixed_feed
+        assert source.spider_args["max_pages"] == "1"
+        assert source.delay_s >= 30
 
     def test_property_types_mirror_listing_model(self):
         assert set(PROPERTY_TYPES) == set(Listing.PropertyType.values)
@@ -455,10 +471,14 @@ class TestPlotTargets:
 
     def test_plot_sources_are_the_plain_single_feed_ones(self):
         assert _with_plot_target(s.targets for s in SOURCES) == PLOT_SOURCES
-        for spider in PLOT_SOURCES:
+        # Every plot source but the browser-read ones is a plain, single-kind feed. The exemption
+        # is by name: a built-but-off source is still checked.
+        for spider in PLOT_SOURCES - BROWSER_READ_PLOT_SOURCES:
             source = get_source(spider)
             assert source.fetch_mode == FetchMode.PLAIN
             assert not source.mixed_feed
+        for spider in PLOT_SOURCES:
+            source = get_source(spider)
             assert source.built and (source.enabled or spider in BUILT_NOT_YET_ENABLED)
 
     def test_eaukcionai_is_off_until_the_owner_decides_and_shares_one_list(self):
