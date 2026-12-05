@@ -448,3 +448,67 @@ WordPress with the Houzez theme (`ortusnt.lt` redirects to `www.ortusnt.lt`). 13
   header and footer carry the agency's phone and e-mail, and some descriptions end with a name and a
   phone or a "call ..." line. The spider reads none of the boxes; the description goes through
   `clean_lines`.
+
+## duprocentai (2026-12-05, not yet proved by a crawl of the real database)
+
+`duprocentai.lt`, "Du procentai 2%", a low-commission agency in Šiauliai with ads from all over
+Lithuania (251 on the whole site). WordPress with the Essential Real Estate plugin and Elementor,
+plain HTML, no login, no block seen: 10 requests with a browser User-Agent, 3 s apart, all answered
+with a page (the first one with HTTP 200 and `server: cloudflare`; the saved pages are outside the repo, the fixtures are trimmed copies).
+
+- **List** `https://duprocentai.lt/skelbimai/`, 21 cards a page. The search form is a GET form whose
+  fields are the query: `state` (the "Savivaldybė" slug; `kretingos-raj` is Kretingos r. sav.),
+  `city` (the "Gyvenvietė" slug), `type` (the "Objekto tipas" slug), area, price and room bounds.
+  `?state=kretingos-raj` is the district list: heading "NT skelbimai (1)", one card (a homestead in
+  Laukžemės k.). `?city=kretinga`, `?city=salantai`, `?city=darbenai` and `?city=kartena` each say
+  "(0)" (some of those slugs may not exist).
+- **Result count.** The heading carries it: `div.ere-archive-property h2 sub` = "(1)", "(251)"
+  unfiltered, "(49)" for `?type=sklypas`. The spider compares it with the cards the walk has seen.
+- **Empty search.** "(0)" and `div.item-not-found`: "Pagal nurodytus paieškos kriterijus nerastas
+  nei vienas skelbimas. Pabandykite patikslinti paieškos kriterijus." (`?city=kretinga`), read as
+  "the site lists none" (`site_says_none`).
+- **Pager** `div.paging-navigation > div.pag-div`: the current page is
+  `span.page-numbers.current`, the other numbers `a.page-numbers`, the arrows `a.prev` and
+  `a.next`. Pages are a path segment, the filter stays in the query:
+  `/skelbimai/page/2/?type=sklypas`. Page 1 of a list of 3 pages shows "1 2 3 next"; page 3 (the
+  last, 7 of 49 cards) shows "prev 1 2 3" and no next; the unfiltered list shows "1 2 ... 12
+  next". **No pager is drawn for a single page** (the district's one-card list has none). Past the
+  last page was never requested.
+- **Ad page** `/skelbimas/<slug>/` (the card links are slugs; one list link was `/skelbimas/32408/`).
+  Elementor template; `div.elementor-location-single` carries the site's taxonomies as classes:
+  `property-type-<slug>` (several per ad), `property-state-<slug>`, `property-city-<slug>`,
+  `property-label-<slug>`, `property-feature-<slug>`. Title `.post-title h1`; "Skelbimo Nr. 32051";
+  price `div.sale-price` ("468000 €", digits only); location chip `div.skelbimai-links` (the
+  settlement, "Laukžemės k."); facts as label (`p`) and value (`span.elementor-post-info__item`)
+  rows in `div.info-post-container` and `div.post-info-container-right`, drawn twice (desktop and
+  mobile) with different rows filled: `Plotas` ("135 m²"), `Kambariai`/`Kambarių sk.`,
+  `Statybos metai`, `Sklypo plotas` ("100 a", "14.34 a": **a full stop is the decimal mark**),
+  `Aukštų sk.` / `Aukštas` (no value on either page), `Pastato tipas` (the type terms),
+  `Namo tipas` (a house's material "Medinis"; a plot's land purpose "Žemės ūkio", from the
+  `property-label` taxonomy), `Šildymas`, `Vanduo`, `Įrengimas` (empty on both pages), and the
+  "Ypatybės" feature terms (`div.remove-commas`). The map link
+  `https://maps.google.com/maps?q=Ilgoji g. 5, Laukžemės k.` is the street and place (the plot has
+  none); the map embed's `q` is a Sydney default on both pages (no pin). Photos: `div.swiper-skelb
+  a.swiper-slide` hrefs (full size; the thumbnail strip repeats them without links).
+- **Kinds.** The type terms of the search form: Butai nuomai, Butai pardavimui, Butai trumpalaikė
+  nuoma, Garažai nuomai, Garažai pardavimui, Geoterminis šildymas (a feature, not a kind), Namai
+  nuomai, Namai pardavimui, Namo dalis, Namo projektas, Patalpos, Patalpos nuomai, Sklypas, Sodo namas,
+  Sodyba, Sublokuotas namas. An ad carries one or more: the homestead has "Geoterminis šildymas,
+  Namai pardavimui, Sodyba"; plots carry "Sklypas"; one multi-ad (32408) carries "Butai pardavimui",
+  "Patalpos" and "Sklypas". Only Sodyba, Namai pardavimui and Sklypas were read on ad pages; the
+  spider takes the rest of the form's words by what they say, and logs an error (the run turns
+  partial) for a term it does not know, an ad with no kind term, and an ad with terms of two kinds.
+  "Namo projektas" is left out on purpose (a house design, not a house).
+- **Missing state.** 13 of the 49 cards on three list pages carry no `property-state-*` class (8 of
+  21 on page 1 of the whole list, 3 of 21 and 2 of 7 on the plot list); 6 of them carry no city
+  either. An ad filed without a state is not found by `?state=`. The one plot ad read (34002, in
+  Kelmė district) has neither state nor city. Whether any Kretinga ad is among them was not measured:
+  that needs the whole list (12 pages) and an ad page for every card with no state.
+- **Not on the site, as far as the pages read.** No sold or reserved badge (none on 3 list pages and
+  2 ad pages); no energy class; no cadastral number as a field; no district in words on the ad page.
+- **Contact data.** The ad page has the broker's box (`div[data-elementor-type="loop-item"]`
+  after the content: name, photo, phone, e-mail), the site header and footer carry the
+  agency's phone and e-mail, and the description ends in the broker's signature (name, job title,
+  an office address, "Mob.", a Cloudflare-protected e-mail link). The spider reads none of them: a
+  paragraph with a mail or phone link goes whole, `clean_lines` cuts the rest, and the lines that
+  name the agency ("NT agentūra "DU PROCENTAI" 2% siūlo!") go.

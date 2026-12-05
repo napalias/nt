@@ -80,6 +80,12 @@ normal browser user agent.
 | `ntkomanda_detail_house.html` | `https://ntkomanda.lt/nt/namai-kotedzai/parduodamas-namas-kretingos-raj-darbenuose` (the district's one house, a reserved house in Darbėnai; the page's "similar ads" strip is kept) | 2026-12-05 |
 | `ntkomanda_detail_sold.html` | `https://ntkomanda.lt/nt/namai-kotedzai/parduodamas-namas-su-zemes-skypu-palangoje` (a sold house in Palanga, "Namai soduose": the one sold ad page read; outside the district) | 2026-12-05 |
 | `ntkomanda_detail_plot.html` | `https://ntkomanda.lt/nt/sklypai/parduodamas-15-a-zemes-sklypas-su-statybos-leidimu-nemirsetoje` (a plot in Nemirseta, Palanga: the district has no plot, so the one plot page read is outside it) | 2026-12-05 |
+| `duprocentai_index_kretingos_r.html` | `https://duprocentai.lt/skelbimai/?state=kretingos-raj` (the district list: heading "(1)", one card, no pager) | 2026-12-05 |
+| `duprocentai_index_empty.html` | `https://duprocentai.lt/skelbimai/?city=kretinga` (a search that found nothing: "(0)" and the `item-not-found` notice; a city filter, not the district's, the district's own list is not empty) | 2026-12-05 |
+| `duprocentai_index_pager.html` | `https://duprocentai.lt/skelbimai/?type=sklypas` (page 1 of the plot list of the whole site: first 3 of 21 cards, heading "(49)", the page's own pager "1 2 3 next") | 2026-12-05 |
+| `duprocentai_index_last.html` | `https://duprocentai.lt/skelbimai/page/3/?type=sklypas` (the last page, first 2 of its 7 cards, the page's own pager "prev 1 2 3" with no next) | 2026-12-05 |
+| `duprocentai_detail_sodyba.html` | `https://duprocentai.lt/skelbimas/parduodama-autentiska-pajurio-stiliaus-sodyba-su-1-ha-namu-valdos-sklypu/` (the homestead of Kretinga district, Laukžemės k.; type terms Geoterminis šildymas, Namai pardavimui, Sodyba) | 2026-12-05 |
+| `duprocentai_detail_plot.html` | `https://duprocentai.lt/skelbimas/parduodamas-zemes-ukio-sklypas-kelmes-r-sav-bumbuliuku-k/` (a plot ad in Kelmė district, reached through the unfiltered plot list: the district has no plot to save; the page has no state, no city and no map link) | 2026-12-05 |
 
 The vakarurenta fixtures (2026-12-04) are trimmed to the part of the page the spider reads: the
 `div.main-block` with the result cards or the one ad card (and, on the pager fixture, the page's own
@@ -115,6 +121,19 @@ read them, with the agent's name replaced by `Agentas Pavardenis`, phones by `+3
 links by placeholders (the WhatsApp link is `#`). Phones and the agent's name inside descriptions
 are replaced the same way. The 8 pages were one request each, 3 s or more apart; the files were
 grepped for the agent's name and both phones. Raw downloads stay outside the repo.
+
+The duprocentai fixtures (2026-12-05) are trimmed to the part of the page the spider reads: the
+results block (`div.ere-archive-property`) of a list page, or the ad's `elementor-location-single`
+container with the broker's box that follows it (kept because the spider must not read it), in a
+minimal HTML shell. Scripts, styles, svg, the header, the search form and the footer are not kept, nor
+the Elementor `data-settings`, `data-id` and `data-element_type` attributes. The broker's name is
+replaced by `Agentas Pavardenis`, every phone by `+370 600 00000` (`tel:+37060000000`), the
+Cloudflare-protected e-mail links by `agent@example.invalid`, the broker's photo file name by
+`agent.jpg`, and the Google Maps API key in the map embed by `REDACTED`. The descriptions, the
+broker's office address and the agency's standing text are the site's own, unchanged. The index
+fixtures are cut to the first cards. Ten requests in all, 3 s apart, with a browser User-Agent; the
+files were grepped for the original broker names, phones and the key. Raw downloads stay outside the
+repo.
 
 `realu_detail_house_reserved.html` keeps, unchanged, only what the spider reads: the `og:title`, the
 first photo slide of the main gallery with the reservation sticker, the `h1.title` block, the

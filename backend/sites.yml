@@ -123,3 +123,7 @@ sites:
     url: "https://www.ortusnt.lt/"
     spider: ortusnt
     note: A Klaipeda agency; 2 ads in the Kretinga lists on 2026-12-05, both plots (one marked sold). Reads its Kretingos m. and Kretingos r. place lists.
+  - name: "duprocentai.lt"
+    url: "https://duprocentai.lt/skelbimai/?state=kretingos-raj"
+    spider: duprocentai
+    note: A low-commission agency's own site. The district filter (state=kretingos-raj) showed 1 homestead on 2026-12-05; about a quarter of its ads carry no state, so the filter can miss an ad.

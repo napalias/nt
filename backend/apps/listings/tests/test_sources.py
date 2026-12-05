@@ -42,6 +42,7 @@ LISTING_SPIDERS = {
     "avitera",
     "ntkomanda",
     "ortusnt",
+    "duprocentai",
 }
 GOV_SPIDERS = {"infostatyba", "tpdris"}
 NOT_BUILT = {
@@ -69,6 +70,7 @@ PLOT_START_URLS = {
         "https://www.ortusnt.lt/state/kretingos-m/",
         "https://www.ortusnt.lt/state/kretingos-r/",
     ),
+    "duprocentai": "https://duprocentai.lt/skelbimai/?state=kretingos-raj",
 }
 PLOT_SOURCES = set(PLOT_START_URLS)
 # Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
@@ -77,6 +79,8 @@ BUILT_NOT_YET_ENABLED: set[str] = set()
 BUILT_NOT_YET_ENABLED = {"ntkomanda"}
 # Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
 BUILT_NOT_YET_ENABLED = {"ortusnt"}
+# Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
+BUILT_NOT_YET_ENABLED = {"duprocentai"}
 
 # Issue #6 starting table: fetch mode per site; pamario-nt and ntseptynetas honour a
 # 10 s robots Crawl-delay.
@@ -98,6 +102,7 @@ FETCH_MODES = {
     "avitera": FetchMode.PLAIN,
     "ntkomanda": FetchMode.PLAIN,
     "ortusnt": FetchMode.PLAIN,
+    "duprocentai": FetchMode.PLAIN,
     "infostatyba": FetchMode.PLAYWRIGHT,
     "tpdris": FetchMode.PLAYWRIGHT,
 }
@@ -269,6 +274,16 @@ class TestLocalAgencySources:
         assert source.built and source.enabled
         assert source.state == State.SCHEDULED
         assert source.schedule.day_of_week == "mon,thu"
+
+    def test_duprocentai_walks_the_one_district_list_for_both_scans(self):
+        # state=kretingos-raj is the site's own "Savivaldybė" filter. No type=: a walk per type
+        # ends "empty" for every type the district has no ad of, and the ad page's own type
+        # terms say what each ad is. Off until the lead has read the proving crawl.
+        source = get_source("duprocentai")
+        district = "https://duprocentai.lt/skelbimai/?state=kretingos-raj"
+        assert source.target("house").start_urls == (district,)
+        assert source.target("plot").start_urls == (district,)
+        assert source.built and not source.enabled
 
     def test_kretingosskelbimai_starts_at_house_sub_categories(self):
         urls = get_source("kretingosskelbimai").start_urls

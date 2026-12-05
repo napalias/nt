@@ -659,6 +659,34 @@ SOURCES: tuple[Source, ...] = (
         ),
     ),
     Source(
+        spider="duprocentai",
+        label="Du procentai",
+        kind=Kind.LISTING,
+        fetch_mode=FetchMode.PLAIN,
+        delay_s=3,
+        schedule=Schedule(hour=9, minute=35),
+        enabled=False,  # the lead switches it on after reading the proving crawl
+        # The site's own "Savivaldybė" filter (state=kretingos-raj), no object-type filter, so
+        # both scans walk the one list and the ad page's own type terms say what each ad is.
+        # Pages are /skelbimai/page/N/?state=...; max_pages leaves room for the 21-card pages
+        # (the whole site had 251 ads on 12 pages on 2026-12-05, Kretinga district 1).
+        targets=(
+            *_houses("https://duprocentai.lt/skelbimai/?state=kretingos-raj"),
+            _plots("https://duprocentai.lt/skelbimai/?state=kretingos-raj"),
+        ),
+        spider_args={**_REGION, "max_pages": "3"},
+        note=(
+            "Plain HTML (WordPress, Essential Real Estate + Elementor), checked 2026-12-05: "
+            "Kretingos r. sav. had 1 ad, a homestead. A low-commission agency's own site: 251 "
+            "ads in all, 21 a page; the list heading states the count '(N)' and the pager "
+            "(`div.paging-navigation`) is drawn only when there is more than one page. The ad "
+            "page's type terms (the `property-type-*` classes) are the kind; terms of two "
+            "kinds on one ad, or one never seen, are logged as errors. 13 of the 49 cards on "
+            "three saved list pages carry no state at all, so the district filter cannot find "
+            "an ad of Kretinga district filed without one (not measured further)."
+        ),
+    ),
+    Source(
         spider="infostatyba",
         label="Infostatyba",
         kind=Kind.GOV,
