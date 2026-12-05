@@ -51,10 +51,6 @@ NOT_BUILT = {
 # No spider on purpose: the site's data is behind a login (#13).
 NEEDS_LOGIN = {"rasknt"}
 
-# Built, with a plot target, and still off: the lead switches each on after reading its proving
-# crawl. Remove a name when its source goes on.
-BUILT_NOT_YET_ON = {"ortusnt"}
-
 # T14: plain-HTTP, single-feed sources with a for-sale land-plot target beside the houses.
 # Plot start URLs as verified on 2026-11-21.
 PLOT_START_URLS = {
@@ -79,6 +75,8 @@ PLOT_SOURCES = set(PLOT_START_URLS)
 BUILT_NOT_YET_ENABLED: set[str] = set()
 # Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
 BUILT_NOT_YET_ENABLED = {"ntkomanda"}
+# Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
+BUILT_NOT_YET_ENABLED = {"ortusnt"}
 
 # Issue #6 starting table: fetch mode per site; pamario-nt and ntseptynetas honour a
 # 10 s robots Crawl-delay.

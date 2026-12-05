@@ -41,7 +41,6 @@ SPIDER_MODULES = (
     "domoplius",
     "kretingosskelbimai",
     "meguvosbustas",
-    "ortusnt",
     "pamario_nt",
     "realu",
     "skelbiu",

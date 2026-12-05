@@ -93,6 +93,29 @@ ad pages were one request each, with the spiders' user agent, 4 s apart (so was
 the two list pages saved the evening before. The files were grepped for the original broker name and
 both phones. Raw downloads stay outside the repo.
 
+| File | Page | Saved |
+|------|------|-------|
+| `ortusnt_index_kretingos_r.html` | `https://www.ortusnt.lt/state/kretingos-r/` (1 card, the Lazdininkai plot; "1 Objektas", no pager) | 2026-12-05 |
+| `ortusnt_index_kretingos_m.html` | `https://www.ortusnt.lt/state/kretingos-m/` (1 card, the Kretinga town plot, marked sold; no pager) | 2026-12-05 |
+| `ortusnt_index_pager_p1.html` | `https://www.ortusnt.lt/state/klaipedos-r/` (page 1 of 3: the first 3 of 10 cards, all Klaipeda district, "22 Objektai", the page's own pager) | 2026-12-05 |
+| `ortusnt_index_pager_p3.html` | `https://www.ortusnt.lt/state/klaipedos-r/page/3/` (the last page: 2 cards, the pager with no "Next") | 2026-12-05 |
+| `ortusnt_detail_plot.html` | `https://www.ortusnt.lt/property/zemes-ukio-paskirties-sklypas-lazdininku-k-sausdravu-g/` (the plot for sale in Kretinga district; ends with a similar-ads card marked PARDUOTAS, kept on purpose) | 2026-12-05 |
+| `ortusnt_detail_plot_sold.html` | `https://www.ortusnt.lt/property/parduodamas-6-aru-sklypas-kretingoje-sb-zemaitija-salia-tvenkinio/` (Kretinga town, marked PARDUOTAS in the header label and the status row) | 2026-12-05 |
+| `ortusnt_detail_house.html` | `https://www.ortusnt.lt/property/parduodamas-murinis-sodo-namas-su-nauju-stogu-ir-581-a-sklypu-dercekliuose/` (a "Namai" ad in **Klaipeda** district: the site had no house in Kretinga district; the tests rewrite its district to prove the house path; its description ends with a name, a phone and the agency's pitch) | 2026-12-05 |
+| `ortusnt_detail_sodyba_sold.html` | `https://www.ortusnt.lt/property/parduodama-sodyba-klaipedos-rajone/` (a "Sodybos" ad in **Klaipeda** district with an empty address, marked sold; titled as a plot, typed as a homestead) | 2026-12-05 |
+
+The ortusnt fixtures (2026-12-05) are trimmed to what the spider reads, in a minimal HTML shell: on
+a list page the result count, the card list (`data-images`, `srcset` and the tool icons cut) and the
+pager; on an ad page the title/price/label/address block, the detail rows, the description, the
+address block, the agent box, the lightbox photos, one card of the page's own "similar ads" strip
+(the first one marked sold, so a test can prove it is not read) and the `houzez_single_property_map`
+script. The agent box and the "item-author" lines of the cards are kept because the spider must not
+read them, with the agent's name replaced by `Agentas Pavardenis`, phones by `+370 600 00000`
+(`tel:+37060000000`), the agency e-mail by `agent@example.invalid`, the agent's photo and LinkedIn
+links by placeholders (the WhatsApp link is `#`). Phones and the agent's name inside descriptions
+are replaced the same way. The 8 pages were one request each, 3 s or more apart; the files were
+grepped for the agent's name and both phones. Raw downloads stay outside the repo.
+
 `realu_detail_house_reserved.html` keeps, unchanged, only what the spider reads: the `og:title`, the
 first photo slide of the main gallery with the reservation sticker, the `h1.title` block, the
 `.meta` rows, the "Pagrindinė informacija" and "Papildoma informacija" accordions. The wrapping

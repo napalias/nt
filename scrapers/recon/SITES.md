@@ -385,3 +385,66 @@ is no district parameter and no JSON endpoint, the data is in the page.
   name, phone and photo, the payload the broker's e-mail; the spider reads none of them. The
   description ends in standing sentences ("PIRKĖJAMS NT ... PASLAUGOS NEMOKAMOS", "Sudomino
   objektas? Skambinkite ...", "Padėsime sutvarkyti ..."), cut line by line.
+
+## ortusnt (2026-12-05, proved by a real crawl the same day)
+
+Scope: houses and plots of the agency in Kretinga district. Plain HTTP, no wall. The site is
+WordPress with the Houzez theme (`ortusnt.lt` redirects to `www.ortusnt.lt`). 13 single requests
+(plus that redirect hop), 3 s or more apart, a browser User-Agent with `curl`: the home page,
+`/objektai/`, the WordPress REST route for ads (404: not exposed), three place lists
+(`kretingos-m`, `kretingos-r`, `lazdininku-k`), four ad pages, two more lists to see the pager
+(Klaipėdos r. pages 1 and 3) and Šilutė's list of one ad; then 8 more in the two proving crawls.
+
+- **What is in Kretinga district today: 2 ads, both plots, no house.** The site lists 49 ads in all
+  (`/objektai/`, one page, "49 Rasti objektai"; many are marked sold; most are in Klaipėda,
+  Klaipėdos r., Palanga, Šventoji and Skuodas). Its place tags ("state": `/state/<slug>/`) for
+  Kretinga are `kretingos-m` (1 ad: a 6 a plot in the SB "Žemaitija" garden society, marked
+  PARDUOTAS) and `kretingos-r` (1 ad, which is also the whole of its child place `lazdininku-k`: a
+  153 a agricultural plot in Lazdininkai, no status label, 24 500 €). The place list of the search
+  form holds no other place of Kretinga district. 9 of the 49 cards on `/objektai/` have an empty
+  address (their titles name Klaipėdos r., Slengiai, Purmaliai and the like); none was opened, so an
+  ad of Kretinga district that the agency left out of these two places would not be seen.
+- **No district filter.** The search form on `/objektai/` (a Houzez half-map page filled by AJAX)
+  has a type select and a place select (`states[]`), whose places include Kretingos m., Kretingos r.
+  and Lazdininkų k. The plain place lists (`/state/<slug>/`) are server-rendered, so the spider walks
+  `kretingos-m` and `kretingos-r`. A parent place's list holds its children's ads (`kretingos-r`
+  shows the Lazdininkai ad, and so does `lazdininku-k`).
+- **Cards** (`div.listing-view div.item-listing-wrap`): ad link `h2.item-title a`, address
+  `address.item-address` (Nominatim's "..., Kretingos rajono savivaldybė, ...", or empty), status
+  labels (`a.label-status`: "Parduodama", "Naujas skelbimas", "Naujos statybos", "REZERVUOTAS",
+  "PARDUOTAS"), price. A card says nothing reliable about the kind of object.
+- **Pagination.** 10 cards a page; later pages are a path, `/state/<slug>/page/N/` (page 1 is the
+  bare list). The pager (`ul.pagination`, current `li.page-item.active a`, an `a.page-link` for every
+  other page and the arrows) is **not drawn** when there is one page (the lists of 1 ad have none).
+  Every list also shows its count in `div.listing-tabs`: "1 Objektas", "22 Objektai" (Klaipėdos r.:
+  pages of 10, 10 and 2). The last page's pager has no "Next" arrow. What the site answers for a
+  place with no ad was not seen (every place requested had one), so "the site lists none" is unknown
+  and an empty first page is an empty walk, never a complete one.
+- **Ad page** `/property/<slug>/`: `div.property-title-price-wrap h1` (title), `li.item-price`;
+  `div.detail-wrap li` rows `<strong>Label:</strong> <span>value</span>`: `Kaina` ("24,500€"),
+  `Objekto plotas` ("83.69 m2", building), `Sklypo plotas` ("153 a", "6a", "5.81 a"), `Miegamasis`
+  (bedrooms), `Kambariai`, `Vonios kambarys`, `Statybos metai`, `Objekto tipas` (`Sklypai`, `Namai`,
+  `Sodybos` seen; the form also offers `Butai`, `Namo dalis`, `Patalpos`), `Objekto būklė` (status:
+  "Naujas skelbimas, Parduodama", "PARDUOTAS"). A row is absent when the ad has no value. The
+  description is `#property-description-wrap` (`<p>`, `<br>`, `<ul>`); some end with a "Dėl
+  išsamesnės informacijos ... susisiekite:" paragraph holding a name and a phone, and the agency's
+  "Planuojate parduoti, pirkti ar išnuomoti ..." pitch. Address:
+  `div.page-title-wrap address.item-address`, and `li.detail-state` ("Lazdininkų k., Kretingos r.",
+  "Decekliai", "Žiaukų k., Klaipėdos r."). Map pin: the script's `houzez_single_property_map`
+  (`property_id`, `lat`, `lng`, as strings). Photos: `#lightbox-slider-js img` (2 on the Lazdininkai
+  ad). **Below the ad are cards of other ads with their own status labels**; the spider reads only
+  `div.property-labels-wrap` and the status row.
+- **Sold and reserved.** A sold ad has "PARDUOTAS" in the header label and the status row; the site
+  keeps it online. The spider passes both as `_status_marks`, and a sold ad is dropped by
+  AvailabilityPipeline (proved in the plot crawl: the Kretinga town plot was "Sold on the portal").
+  "REZERVUOTAS" is the site's reserved word, seen on cards and not on a Kretinga ad page.
+- **Numbers.** The price writes a comma for thousands ("24,500€", "118,000€"), areas a dot for
+  decimals ("83.69 m2", "5.81 a"); the descriptions write decimals with a comma. So the spider's
+  DECIMAL_MARK is a dot and only the structured rows are read.
+- **The type row and the title can disagree.** One Klaipėdos r. ad is titled "Parduodamas žemės ūkio
+  paskirties sklypas ..." and typed `Sodybos` (it has rooms, a build year and 42 m² of building). The
+  spider goes by the type row, the site's own structured word.
+- **Contact data.** Every ad has an agent box (`div.agent-details`: name, phone, social links), the
+  header and footer carry the agency's phone and e-mail, and some descriptions end with a name and a
+  phone or a "call ..." line. The spider reads none of the boxes; the description goes through
+  `clean_lines`.
