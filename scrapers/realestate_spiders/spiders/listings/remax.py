@@ -60,6 +60,7 @@ from realestate_spiders.spiders.listings.fields import (
     number,
     plot_ares,
     price_reading,
+    town_name,
     whole_number,
     year,
 )
@@ -74,8 +75,6 @@ MUNICIPALITY = re.compile(r"(\S+(?:\s+[rm]\.)?\s+sav\.)\s*$")
 # A part of the heading that names a street, as written ("Kretingos g."): anything else that
 # stands alone before the district is the settlement ("Jokūbavo k.").
 STREET = re.compile(r"\s(?:g|pr|al|skg|pl|tak|kel|aklg)\.$|(?:gatvė|prospektas|alėja)$", re.I)
-# "Jokūbavo k.", "Rubulių km.", "Kumponų vs.": the settlement without its kind.
-SETTLEMENT_KIND = re.compile(r"\s+(?:km|k|vs)\.$")
 # The kind words as the object-type line writes them, lower case. Both were read on real
 # pages on 2026-12-05; no other kind word was ever shown.
 HOUSE_KINDS = frozenset({"namas"})
@@ -189,7 +188,7 @@ class RemaxSpider(ListingSpider):
             listing_type="sale",
             plot_area_ares=self._plot_size(facts, is_plot_page),
             address=", ".join(part for part in (street, settlement, municipality) if part),
-            city=SETTLEMENT_KIND.sub("", settlement),
+            city=town_name(settlement),
             municipality=municipality,
             photo_urls=self._photos(response),
             raw_data={"facts": facts, "kind": kind},

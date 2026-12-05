@@ -333,7 +333,10 @@ class HouseTest(unittest.TestCase):
     def test_the_address_names_the_place_and_the_district(self) -> None:
         item = house()
         self.assertEqual(item["address"], "Kretingos g., Jokūbavo k., Kretingos r. sav.")
-        self.assertEqual(item["city"], "Jokūbavo")
+        # "Jokūbavo k." is the genitive: no town is passed, the pipeline reads the village's
+        # own name from the address.
+        self.assertEqual(item["city"], "")
+        self.assertEqual(run_pipelines(spider("house"), house())["city"], "Jokūbavas")
         self.assertEqual(item["municipality"], "Kretingos r. sav.")
 
     def test_the_map_pin_is_read_from_the_static_map_slide(self) -> None:
@@ -472,7 +475,8 @@ class PlotTest(unittest.TestCase):
     def test_plot_address_names_the_district(self) -> None:
         item = plot()
         self.assertEqual(item["address"], "Metalo g., Kluonalių k., Kretingos r. sav.")
-        self.assertEqual(item["city"], "Kluonalių")
+        self.assertEqual(item["city"], "")
+        self.assertEqual(run_pipelines(spider("plot"), plot())["city"], "Kluonaliai")
         self.assertEqual(item["municipality"], "Kretingos r. sav.")
 
     def test_a_plot_with_no_street(self) -> None:
@@ -480,7 +484,7 @@ class PlotTest(unittest.TestCase):
         self.assertEqual(item["source_id"], "85891")
         self.assertEqual(item["title"], "Sklypai, Želvių k.")
         self.assertEqual(item["address"], "Želvių k., Kretingos r. sav.")
-        self.assertEqual(item["city"], "Želvių")
+        self.assertEqual(item["city"], "")
         self.assertEqual(item["plot_area_ares"], 100)
         self.assertEqual(item["location_precision"], "city")
 
@@ -530,7 +534,7 @@ class PlaceTest(unittest.TestCase):
     def test_a_settlement_alone_with_the_district(self) -> None:
         item = self.read("      Želvių k.      Kretingos r. sav.")
         self.assertEqual(item["title"], "Namas, Želvių k.")
-        self.assertEqual(item["city"], "Želvių")
+        self.assertEqual(item["city"], "")
 
     def test_only_the_district(self) -> None:
         item = self.read("      Kretingos r. sav.")

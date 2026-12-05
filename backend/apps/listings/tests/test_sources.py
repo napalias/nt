@@ -49,9 +49,6 @@ LISTING_SPIDERS = {
     "naminta",
     "remax",
     "savasbustas",
-    "remax",
-    "savasbustas",
-    "savasbustas",
 }
 GOV_SPIDERS = {"infostatyba", "tpdris"}
 NOT_BUILT = {
