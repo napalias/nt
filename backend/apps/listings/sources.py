@@ -712,6 +712,41 @@ SOURCES: tuple[Source, ...] = (
         ),
     ),
     Source(
+        spider="eaukcionai",
+        label="E. varžytynės",
+        kind=Kind.LISTING,
+        fetch_mode=FetchMode.PLAIN,
+        delay_s=5,
+        schedule=Schedule(hour=8, minute=45),
+        enabled=False,
+        # One list for both scans: the portal's own filters for real estate (estateType=1:
+        # plots, buildings, premises, other structures), Kretingos r. sav. (municipality=127)
+        # and "Paskelbta ir Vyksta" (announced and running, never finished). The site counts
+        # pages from 0. A lot's own objects say which scan it belongs to; a walk per kind would
+        # end "empty" most days, and a scan with such a walk is never complete.
+        targets=(
+            *_houses(
+                "https://www.eaukcionai.lt/evs/pages/auctions.do?listType=1&page=0&estateType=1"
+                "&municipality=127&stateType=PASKELBTA-IR-VYKSTA"
+            ),
+            _plots(
+                "https://www.eaukcionai.lt/evs/pages/auctions.do?listType=1&page=0&estateType=1"
+                "&municipality=127&stateType=PASKELBTA-IR-VYKSTA"
+            ),
+        ),
+        spider_args={**_REGION, "max_pages": "5"},
+        note=(
+            "OFF until the owner decides how auction lots are shown: a lot is not an ad (a start "
+            "price, an end time, often a share of a property), and the feed would show it as an "
+            "ordinary house or plot. Government portal (Registrų centras): 5 s between requests. "
+            "Plain HTML, checked 2026-12-05: 1 running lot for Kretingos r. sav. (a 1/6 share of "
+            "a plot); 20 lots a page, the pager is drawn only past one page. Items carry the "
+            "start price as `price`, a title starting 'Varžytynės: ' and `raw_data['auction']` "
+            "(start price, end time, lot number, share, kind of organiser). No map pin, no "
+            "sold mark (finished lots are not on this list)."
+        ),
+    ),
+    Source(
         spider="infostatyba",
         label="Infostatyba",
         kind=Kind.GOV,

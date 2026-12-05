@@ -103,6 +103,15 @@ forms, the similar-ads strip and the footer are not kept. The broker's name, pho
 (`+370 600 00000`, in `tel:` links too), e-mail (`agent@example.invalid`) and author link are
 placeholders, and so is the phone in the flat's text line. Tests assert none reaches an item.
 
+| `eaukcionai_index_kretinga_running.html` | `https://www.eaukcionai.lt/evs/pages/auctions.do?listType=1&page=0&estateType=1&municipality=127&stateType=PASKELBTA-IR-VYKSTA` (the spider's own start URL: 1 running lot, no pager) | 2026-12-05 |
+| `eaukcionai_index_kretinga_held.html` | the same list with `stateType=IVYKUSIOS` (8 finished lots, among them one card with no photo and the finished cards' extra registration rows; no pager) | 2026-12-05 |
+| `eaukcionai_index_empty.html` | the same list with `stateType=PASKELBTOS` (nothing announced: the form and "Pagal nurodytus kriterijus rezultatų nerasta.") | 2026-12-05 |
+| `eaukcionai_index_pager_first.html` | `.../auctions.do?listType=1&page=0&estateType=1&stateType=PASKELBTA-IR-VYKSTA` (no municipality: page 1 of 47, first 3 of 20 cards, the page's own two pagers) | 2026-12-05 |
+| `eaukcionai_index_pager_last.html` | the same list, `page=46` (the last page: first 3 of its 16 cards, the active page and the disabled "Kitas puslapis" link) | 2026-12-05 |
+| `eaukcionai_detail_plot_share.html` | `https://www.eaukcionai.lt/evs/pages/auction.do?id=910701&number=910702` (the one running lot: a 1/6 share of a plot in Gintarai, a bailiff's second auction) | 2026-12-05 |
+| `eaukcionai_detail_house.html` | `.../auction.do?id=910401&number=910402` (a finished bailiff's auction of a house in Abakai; state "Įvykusios") | 2026-12-05 |
+| `eaukcionai_detail_building_and_land.html` | `.../auction.do?id=337492&number=336747` (a finished Turto bankas auction: an administrative building, yard structures and a plot, three objects; state "Įvykęs") | 2026-12-05 |
+| `eaukcionai_detail_plot_kiti.html` | `.../auction.do?id=339020&number=338688` (a finished "Kiti aukcionai" lot: a state plot in Kretinga, no share; state "Įvykęs") | 2026-12-05 |
 
 The vakarurenta fixtures (2026-12-04) are trimmed to the part of the page the spider reads: the
 `div.main-block` with the result cards or the one ad card (and, on the pager fixture, the page's own
@@ -241,3 +250,24 @@ NT Komanda fixtures (2026-12-05):
   payload holds every type; the count is 5 where the real page said 63. The plots tab holds 3 real
   plots (all in Palanga), a house and a flat, count 3 where the real page said 11. Tests change
   a count or a `city` in these to test the walk end and the district.
+
+The eaukcionai fixtures (2026-12-05) are trimmed to what the spider reads: the `<main>` of an ad page
+(the lot's rows, every `div.product_desc` object, the one `auction.id` line; scripts, breadcrumb, map
+slider and thumbnail strips are dropped) and, for a list, the search form's own tag, the pagers and
+the result cards (or the "no results" message); the long search filters and the page chrome are not
+kept. People are replaced, not redacted in place: the executor's / organiser's contact box (a bailiff's
+name, office, phone and e-mail, or a Turto bankas / state agency contact person) is one box with
+`Agentas Pavardenis`, `+370 600 00000` and `agent@example.invalid`; so are the owners row
+("Savininkai": a private person, or "Lietuvos Respublika, 111105555", kept), the viewing text and the
+agreements row (which named staff with phone and e-mail), and the payment-terms row (the organiser's
+bank account) is dropped. Tests assert none of these reach an item. The bailiff / organiser box of
+the Turto bankas and "Kiti aukcionai" pages (a "Kontaktinis asmuo" and an "Organizatorius" block) is
+therefore the same one box in the fixtures: the kind of organiser is read from the state labels, which
+are kept. The three finished lots are used as running ones by the tests, which change only the state
+label ("Įvykusios" / "Įvykęs" to "Vykstančios"); no announced or running house lot was on the site.
+The sales of private debtors carry made-up property data too (the repository is public): streets and
+house or flat numbers are "Pavyzdžio g. N", the registry unique numbers are `4400-0000-000N`, the
+cadastral number is `0000/0000:000`, and the auction ids and lot numbers are 91xxxx; the district and
+the settlement are kept so the district check is still tested. Lots of the state and Turto bankas keep
+their real ids.
+Nine single requests in all, 5 s or more apart, with a browser user agent.

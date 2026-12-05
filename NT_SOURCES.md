@@ -52,7 +52,7 @@ the site's own pages said that night. "Built" means a crawler is in the app.
 | [kampas.lt](https://www.kampas.lt/namai-kretingoje) | 30 houses, 8 homesteads (`/sodybos-kretingoje`), 76 plots (`/sklypai-kretingoje`); ads posted on kampas itself, plain HTML, no login | crawler being built this round |
 | [vakarurenta.lt](https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20) | 2 ads (a homestead, a plot) | built and switched on (spider `vakarurenta`) |
 | [naminta.lt](https://www.naminta.lt/lt/namai) | a Klaipėda agency: at least 5 district houses on page 1 of 12, many homesteads (the count is a guess: 15 to 25 of 48) | not built: its district filter is a POST form, so a crawler must walk every page or send the form |
-| [eaukcionai.lt](https://www.eaukcionai.lt/evs/pages/auctions.do?listType=1&page=0&estateType=1&municipality=127&stateType=PASKELBTA-IR-VYKSTA) | the official auction portal (bailiffs, insolvency, Turto bankas, state land, municipal): 1 active lot, about 20 held or failed since August | not built: an auction lot is not an ad (a start price, an end time, often a share of a plot), so how the app should show it is the owner's decision |
+| [eaukcionai.lt](https://www.eaukcionai.lt/evs/pages/auctions.do?listType=1&page=0&estateType=1&municipality=127&stateType=PASKELBTA-IR-VYKSTA) | the official auction portal (bailiffs, insolvency, Turto bankas, state land, municipal): 1 active lot, about 20 held or failed since August | built (spider `eaukcionai`) but OFF: an auction lot is not an ad (a start price, an end time, often a share of a plot), so how the app should show it is the owner's decision |
 
 ### Small or stale (not built)
 

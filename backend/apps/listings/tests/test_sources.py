@@ -44,6 +44,7 @@ LISTING_SPIDERS = {
     "ortusnt",
     "duprocentai",
     "arasnt",
+    "eaukcionai",
 }
 GOV_SPIDERS = {"infostatyba", "tpdris"}
 NOT_BUILT = {
@@ -73,6 +74,10 @@ PLOT_START_URLS = {
     ),
     "duprocentai": "https://duprocentai.lt/skelbimai/?state=kretingos-raj",
     "arasnt": "https://arasnt.lt/listings/skelbimai/",
+    "eaukcionai": (
+        "https://www.eaukcionai.lt/evs/pages/auctions.do?listType=1&page=0&estateType=1"
+        "&municipality=127&stateType=PASKELBTA-IR-VYKSTA"
+    ),
 }
 PLOT_SOURCES = set(PLOT_START_URLS)
 # Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
@@ -85,6 +90,8 @@ BUILT_NOT_YET_ENABLED = {"ortusnt"}
 BUILT_NOT_YET_ENABLED = {"duprocentai"}
 # Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
 BUILT_NOT_YET_ENABLED = {"arasnt"}
+# Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
+BUILT_NOT_YET_ENABLED = {"eaukcionai"}
 
 # Issue #6 starting table: fetch mode per site; pamario-nt and ntseptynetas honour a
 # 10 s robots Crawl-delay.
@@ -108,6 +115,7 @@ FETCH_MODES = {
     "ortusnt": FetchMode.PLAIN,
     "duprocentai": FetchMode.PLAIN,
     "arasnt": FetchMode.PLAIN,
+    "eaukcionai": FetchMode.PLAIN,
     "infostatyba": FetchMode.PLAYWRIGHT,
     "tpdris": FetchMode.PLAYWRIGHT,
 }
@@ -396,6 +404,17 @@ class TestPlotTargets:
             assert source.fetch_mode == FetchMode.PLAIN
             assert not source.mixed_feed
             assert source.built and (source.enabled or spider in BUILT_NOT_YET_ENABLED)
+
+    def test_eaukcionai_is_off_until_the_owner_decides_and_shares_one_list(self):
+        # An auction lot is not an ad: the owner decides how lots are shown. Houses and plots
+        # share one list (the lot's own objects decide); it is the announced-and-running
+        # filter, never a finished auction.
+        source = get_source("eaukcionai")
+        assert not source.enabled and source not in scheduled_sources()
+        assert source.delay_s >= 5  # a government portal
+        assert "stateType=PASKELBTA-IR-VYKSTA" in PLOT_START_URLS["eaukcionai"]
+        assert source.target("house").start_urls == source.target("plot").start_urls
+        assert "owner" in source.note.lower()
 
     def test_mixed_feed_and_blocked_sources_have_no_plot_target(self):
         for spider in ("alio", "skelbiu", "kretingosskelbimai", "aruodas"):

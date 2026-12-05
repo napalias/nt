@@ -108,6 +108,10 @@ sites:
     url: "https://www.kampas.lt/namai-kretingoje"
     spider: kampas
     note: 30 houses, 8 homesteads, 76 plots for Kretinga on 2026-12-05, plain HTML.
+  - name: "eaukcionai.lt"
+    url: "https://www.eaukcionai.lt/evs/pages/auctions.do?listType=1&page=0&estateType=1&municipality=127&stateType=PASKELBTA-IR-VYKSTA"
+    spider: eaukcionai
+    note: "The state's auction portal (bailiffs, insolvency, Turto bankas, state land). Spider built and OFF until the owner decides how auction lots are shown (a lot has a start price, an end time and is often a share; the items start their title with Varžytynės and keep the auction facts in raw_data). On 2026-12-05 Kretinga had 1 running lot (a 1/6 share of a plot)."
   - name: "naminta.lt"
     url: "https://www.naminta.lt/"
     note: The district filter is sent as a form (NT_SOURCES.md, "Source search of 5 Dec 2026").

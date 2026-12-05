@@ -565,3 +565,65 @@ not needed. The proving crawl (`bash scripts/wt.sh scrapers scrapy crawl arasnt 
 - **Not seen:** a sold, reserved or rental ad (the filter's statuses are Nuoma, Pardavimas, Parduota,
   Trumpalaikė nuoma; only Pardavimas was on a page), a "Namai" or "Sodybos" ad, any page past the
   first of the list, a plot with a structured utility list.
+
+## eaukcionai (2026-12-05)
+
+Scope: announced and running auctions of houses and plots in Kretingos r. sav. on the state's
+electronic auction portal (eaukcionai.lt, `/evs/pages/...`, Registrų centras; bailiffs, insolvency
+administrators, Turto bankas, state land, municipal property). Plain server-rendered HTML, no wall, no
+cookie needed (a JSESSIONID is set and not required). A government site: nine single requests, 5 s or
+more apart, a browser user agent, only public `auctions.do` and `auction.do` pages. Not used: the
+`/evap-image/` photos, the `api/public/...` scripts the page loads, anything of Turto bankas' own
+site.
+
+- **List.** `auctions.do` is a GET form. Real estate is `estateType=1` ("Nekilnojamas turtas": its
+  subtypes are Sklypai, Pastatai, Patalpos/Butai, Kiti statiniai); vehicles are 2, movables 3.
+  `municipality=127` is Kretingos r. sav. `stateType` is `ATSAUKTOS`, `BAIGTOS`, `IVYKUSIOS`,
+  `NEIVYKUSIOS`, `PASKELBTOS`, `VYKSTANCIOS` or the combined `PASKELBTA-IR-VYKSTA` ("Paskelbta ir
+  Vyksta"), which the spider uses. `listType=1`. **`page` counts from 0.**
+- **Counts on 2026-12-05.** Kretingos r. sav., real estate, announced and running: 1 lot (a 1/6 share
+  of a plot in Gintarai, a bailiff's second auction, running, start price 323 Eur, ends 2026-12-21).
+  Announced only (`PASKELBTOS`): none. Finished (`IVYKUSIOS`): 8 lots since September (flats and
+  premises, an administrative building with land, plots, a residential house), all of the three
+  organiser kinds. The whole country, announced and running: 936 lots, 47 pages.
+- **Cards.** `ul.bid_list > li`: `a.foto` (an `img` whose `alt` is the first object's subtype, or, with
+  no photo, a CSS class instead), `h2.no a` = `/evs/pages/auction.do?id=<id>&number=<number>` with the
+  lot number as its text ("Nr. 910702"), state label `div.label-primary` ("Vykstančios", "Įvykusios",
+  "Įvykęs") and the kind-of-organiser label `div.label-default` ("Antstolių varžytynės", "Turto banko
+  aukcionai", "Kiti aukcionai"), start / end / time left, start price and last bid, and a list of the
+  objects sold ("Žemės sklypas 1/6 dalis, 102 a. (1,02 ha.)" with its address). A card's `alt` is
+  not the kind of the lot: lots whose alt is "Sklypai" also list a residential house and farm
+  buildings.
+- **Pagination.** 20 lots a page. `nav > ul.pagination` is drawn only when there is more than one page
+  (the saved lists of 1 and 8 cards have none). It appears above and below the list; links are
+  `href="#"` with `data-page` (0-based), the current page is `li.active`, the next arrow
+  (`aria-label="Kitas puslapis"`) is `li.disabled` on the last page (page 46: 16 lots). The page's own
+  result count is not shown.
+- **Empty list.** `div.msg.error` "Pagal nurodytus kriterijus rezultatų nerasta." inside the form, no
+  `ul.bid_list` (read from `stateType=PASKELBTOS`, 2026-12-05).
+- **Lot page** `auction.do?id=<id>&number=<number>`. `main > h2` "Nr. <number>"; `div.load_block
+  ul.list` rows: "Tipas" (Pirmosios, Antrosios, Pirminis kiti aukcionai), "Būsena" (state label and
+  organiser-kind label), "Pagrindas" (the first auction, on a repeat), "Pradžios data", "Pabaigos data"
+  ("2026-12-21 12:26:59", no zone stated; the running page can extend it after a bid), "Dalyvio
+  mokestis", "Pradinė pardavimo kaina" ("323 Eur", "157 312 Eur"). Turto bankas and "Kiti aukcionai"
+  lots add registration dates, the guarantee, a bid step and, under `ul.additional_info`, "Apie
+  objektą" (the lot's own text), "Sutarčių projektai", "Atsiskaitymo sąlygos". One `div.product_desc`
+  per object sold: `h2` "Parduodamas turtas: <name>" and rows "Parduodama turto dalis" ("1/6", "1/1"),
+  "Bendras turto plotas" ("102 a. (1,02 ha.)", "68,35 kv. m"), "Parduodamo turto dalies plotas",
+  "Turto potipis", "Aprašymas" (HTML, may be empty), "Savininkai", "Unikalus Nr.", "Kadastrinis Nr."
+  (land), "Adresas" ("Kretingos r. sav. Abakų k. Pavyzdžio g. 1"). Photos: `a.fancybox-gallery` hrefs
+  `/evap-image/image/<id>/<image>/hd`. Decimal mark `,` ("68,35", "32,30 Eur"); the free text also
+  writes `1.0200 ha`.
+- **Names seen.** Object names under "Pastatai" on ad pages: Gyvenamasis namas, Administracinis
+  pastatas; on list cards also Gyvenamas namas, Cechas, Kruopų fasavimo cechas, Atliekų saugykla,
+  Ūkinis pastatas, Garažas, Viralinė, Tvartas, Daržinė, Butas; "Kiemo statiniai" is a "Kiti statiniai"
+  object. A lot has one or several objects (an administrative building + yard structures + a plot).
+- **Missing on the site.** No coordinates (the map is an image), no utility list, no heating row, no
+  sold / reserved mark on a running lot (finished lots are not on the spider's list). Only the
+  objects' own "Aprašymas" and "Apie objektą" carry text, and the latter is absent on a bailiff's lot.
+- **Contact data.** The lot has an executor box (`div.additional_block`: bailiff or contact person, phone,
+  e-mail, office), "Savininkai" (a private person on a bailiff's lot), "Turto apžiūra" and the
+  agreements row (staff names, phones, e-mails). The spider reads none of them.
+- **Not seen.** A Turto bankas / "Kiti aukcionai" lot that is announced or running; the state label of
+  an announced lot ("Paskelbtos" / "Paskelbtas" are expected, not seen); a lot of a house with a
+  share; the pager of exactly one full page.
