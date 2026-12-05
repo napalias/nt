@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any
+from urllib.parse import urlsplit
 
 import django_setup
 
@@ -36,6 +37,13 @@ logger = logging.getLogger(__name__)
 MAX_WALL_CHECKS = 30
 
 ROBOTS_MESSAGE = "robots.txt"  # RobotsTxtMiddleware: IgnoreRequest("Forbidden by robots.txt")
+
+
+def _moved(asked: str, got: str) -> bool:
+    """Whether a response is for another page than the one asked for: another host or path
+    (a query or fragment alone does not count)."""
+    before, after = urlsplit(asked), urlsplit(got)
+    return (before.netloc, before.path.rstrip("/")) != (after.netloc, after.path.rstrip("/"))
 
 
 class BlockDetectionMiddleware:
@@ -121,7 +129,9 @@ class BlockDetectionMiddleware:
 
     def process_response(self, request: Request, response: Response) -> Response:
         text = response.text if isinstance(response, TextResponse) else None
-        redirected = bool(request.meta.get("redirect_urls"))
+        # A browser page can also move by script, which leaves no redirect_urls: then the
+        # response's address is not the one asked for.
+        redirected = bool(request.meta.get("redirect_urls")) or _moved(request.url, response.url)
         kind = classify_response(response.status, response.url, text, redirected)
         if kind is None and response.status == 200 and text is not None:
             kind = self._judge_wall(response, text)

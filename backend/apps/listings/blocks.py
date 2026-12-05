@@ -100,6 +100,9 @@ PASSWORD_INPUT_RE = re.compile(r"<input[^>]+type\s*=\s*[\"']?password", re.IGNOR
 LOGIN_PATH_RE = re.compile(
     r"(?:^|/)(?:login|log-in|signin|sign-in|prisijung[a-z]*)(?:[/?#.]|$)", re.IGNORECASE
 )
+# Facebook sends an account it doubts to "/checkpoint/..." (its public URL scheme; no scan
+# here has met one yet).
+CHECKPOINT_PATH_RE = re.compile(r"^/checkpoint(?:[/?#]|$)", re.IGNORECASE)
 TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 
 
@@ -117,7 +120,8 @@ def classify_response(
     Body markers win over the status code, so a PerimeterX page counts as a captcha whether
     it came with 200 or 403. A login page is one titled "log in" that has a password field
     (a header login modal on a normal page has a normal title), or one the site redirected
-    us to. `text` is None for non-text responses: only the status speaks then.
+    us to. A Facebook checkpoint the site redirected us to is a check page. `text` is None
+    for non-text responses: only the status speaks then.
     """
     body = (text or "")[:MAX_SCAN_CHARS].lower()
     title_match = TITLE_RE.search(body)
@@ -131,4 +135,6 @@ def classify_response(
         return BlockKind.LOGIN
     if redirected and LOGIN_PATH_RE.search(_path_and_query(url)):
         return BlockKind.LOGIN
+    if redirected and CHECKPOINT_PATH_RE.search(_path_and_query(url)):
+        return BlockKind.CHALLENGE
     return STATUS_KINDS.get(status)

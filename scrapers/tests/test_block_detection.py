@@ -73,6 +73,19 @@ class ClassifyResponseTest(unittest.TestCase):
         # The spider asked for that URL itself; nothing pushed it there.
         self.assertIsNone(classify_response(200, "https://x.lt/login", "<html></html>"))
 
+    def test_redirect_to_a_checkpoint_is_a_challenge(self) -> None:
+        # Facebook's account check ("/checkpoint/..."). Path from Facebook's public URL
+        # scheme, not from a page this project saw: no scan has met one.
+        final = "https://www.facebook.com/checkpoint/1501092823525282/?next=%2Fgroups%2F1%2F"
+        self.assertEqual(
+            classify_response(200, final, "<html></html>", redirected=True), BlockKind.CHALLENGE
+        )
+        self.assertIsNone(classify_response(200, final, "<html></html>"))
+
+    def test_a_checkpoint_word_elsewhere_in_the_path_is_not_a_challenge(self) -> None:
+        final = "https://x.lt/naujienos/checkpoints-list"
+        self.assertIsNone(classify_response(200, final, "<html></html>", redirected=True))
+
     def test_author_path_is_not_a_login_url(self) -> None:
         self.assertIsNone(
             classify_response(200, "https://x.lt/author/jonas", "<html></html>", redirected=True)
@@ -133,6 +146,25 @@ class BlockDetectionMiddlewareTest(unittest.TestCase):
         )
         mw.process_response(response.request, response)
         self.assertEqual(stats.get_value(stat_key(BlockKind.LOGIN)), 1)
+
+    def test_a_browser_sent_to_a_login_page_by_script_is_login(self) -> None:
+        # A browser page that moved on its own (a script, not an HTTP redirect, so no
+        # redirect_urls): the response's address is not the one asked for.
+        mw, stats = _middleware()
+        request = Request("https://www.facebook.com/groups/1/")
+        landed = "https://www.facebook.com/login/?next=%2Fgroups%2F1%2F"
+        response = HtmlResponse(landed, body=b"<html></html>", encoding="utf-8", request=request)
+        mw.process_response(request, response)
+        self.assertEqual(stats.get_value(stat_key(BlockKind.LOGIN)), 1)
+
+    def test_the_same_address_with_another_query_is_not_a_move(self) -> None:
+        mw, stats = _middleware()
+        request = Request("https://x.lt/login")
+        response = HtmlResponse(
+            "https://x.lt/login?lang=lt", body=b"<html></html>", encoding="utf-8", request=request
+        )
+        mw.process_response(request, response)
+        self.assertIsNone(stats.get_value(stat_key(BlockKind.LOGIN)))
 
     def test_non_text_403_is_forbidden(self) -> None:
         mw, stats = _middleware()
