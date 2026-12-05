@@ -88,22 +88,18 @@ PLOT_START_URLS = {
     "naminta": "https://www.naminta.lt/lt/zemes-sklypai?select_tipe=12&select_savival=127",
 }
 PLOT_SOURCES = set(PLOT_START_URLS)
-# Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
-BUILT_NOT_YET_ENABLED: set[str] = set()
-# Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
-BUILT_NOT_YET_ENABLED = {"ntkomanda"}
-# Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
-BUILT_NOT_YET_ENABLED = {"ortusnt"}
-# Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
-BUILT_NOT_YET_ENABLED = {"duprocentai"}
-# Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
-BUILT_NOT_YET_ENABLED = {"arasnt"}
-# Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
-BUILT_NOT_YET_ENABLED = {"eaukcionai"}
-# Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
-BUILT_NOT_YET_ENABLED = {"rinka"}
-# Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
-BUILT_NOT_YET_ENABLED = {"naminta"}
+# Built, and off: switched on only after a real crawl's rows were read and the spider was
+# audited by someone who did not build it (round 5, 5 Dec 2026). eaukcionai stays here until
+# the owner decides how auction lots are shown.
+BUILT_NOT_YET_ENABLED = {
+    "ntkomanda",
+    "ortusnt",
+    "duprocentai",
+    "arasnt",
+    "eaukcionai",
+    "rinka",
+    "naminta",
+}
 
 # Issue #6 starting table: fetch mode per site; pamario-nt and ntseptynetas honour a
 # 10 s robots Crawl-delay.
@@ -388,6 +384,12 @@ class TestScheduling:
 
     def test_tpdris_runs_weekly(self):
         assert get_source("tpdris").schedule == Schedule(hour=4, minute=0, day_of_week="sun")
+
+    def test_every_source_has_a_slot_of_its_own(self):
+        # One worker runs one crawl at a time; a slot of its own keeps the order of the morning
+        # readable and two builders from picking the same minute.
+        slots = [(s.schedule.hour, s.schedule.minute) for s in SOURCES if s.built]
+        assert len(slots) == len(set(slots))
 
     def test_schedule_renders_as_cron(self):
         assert str(Schedule(hour=6, minute=5)) == "5 6 * * *"

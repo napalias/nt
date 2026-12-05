@@ -551,7 +551,7 @@ SOURCES: tuple[Source, ...] = (
         kind=Kind.LISTING,
         fetch_mode=FetchMode.PLAIN,
         delay_s=3,
-        schedule=Schedule(hour=8, minute=40),
+        schedule=Schedule(hour=5, minute=40),
         # The portal's own district lists. A homestead is on the house list too; the house
         # scan walks both so that neither list's removed ads go untold.
         targets=(
@@ -607,7 +607,7 @@ SOURCES: tuple[Source, ...] = (
         kind=Kind.LISTING,
         fetch_mode=FetchMode.PLAIN,
         delay_s=3,
-        schedule=Schedule(hour=8, minute=40),
+        schedule=Schedule(hour=5, minute=45),
         enabled=False,  # the lead switches it on after reading the proving crawl
         # The agency's list pages carry every ad of its type in one Next.js payload (the filter
         # runs in the browser, there is no district parameter): each scan reads its tab and
@@ -631,7 +631,7 @@ SOURCES: tuple[Source, ...] = (
         kind=Kind.LISTING,
         fetch_mode=FetchMode.PLAIN,
         delay_s=3,
-        schedule=Schedule(hour=9, minute=20),
+        schedule=Schedule(hour=5, minute=55),
         # The site (WordPress, Houzez theme) tags every ad with a place, and each place has a
         # plain list at /state/<slug>/: Kretingos m. and Kretingos r. (the villages, Lazdininkai
         # among them). The site has no Kretinga district filter beyond these. One list holds
@@ -664,7 +664,7 @@ SOURCES: tuple[Source, ...] = (
         kind=Kind.LISTING,
         fetch_mode=FetchMode.PLAIN,
         delay_s=3,
-        schedule=Schedule(hour=9, minute=35),
+        schedule=Schedule(hour=6, minute=5),
         enabled=False,  # the lead switches it on after reading the proving crawl
         # The site's own "Savivaldybė" filter (state=kretingos-raj), no object-type filter, so
         # both scans walk the one list and the ad page's own type terms say what each ad is.
@@ -692,7 +692,7 @@ SOURCES: tuple[Source, ...] = (
         kind=Kind.LISTING,
         fetch_mode=FetchMode.PLAIN,
         delay_s=3,
-        schedule=Schedule(hour=9, minute=20),
+        schedule=Schedule(hour=5, minute=50),
         enabled=False,  # the lead switches it on after reading the proving crawls
         # The agency's one list of every ad (17 on 2026-12-05, any kind and place). Both scans
         # walk it; a card's own map data names the district and the ad page's category says
@@ -787,7 +787,7 @@ SOURCES: tuple[Source, ...] = (
         kind=Kind.LISTING,
         fetch_mode=FetchMode.PLAIN,
         delay_s=3,
-        schedule=Schedule(hour=9, minute=20),
+        schedule=Schedule(hour=5, minute=10),
         enabled=False,  # the lead switches it on after reading the proving crawl
         # The site filters by a POST form whose answer it keeps in the session, so a start URL
         # here names the form's fields (select_tipe: 11 "Namai", 12 "Žemės sklypai";
