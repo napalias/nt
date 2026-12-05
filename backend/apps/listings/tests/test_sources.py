@@ -39,6 +39,7 @@ LISTING_SPIDERS = {
     "kretingosskelbimai",
     "vakarurenta",
     "kampas",
+    "avitera",
 }
 GOV_SPIDERS = {"infostatyba", "tpdris"}
 NOT_BUILT = {
@@ -59,8 +60,11 @@ PLOT_START_URLS = {
     "alginosnt": "https://alginosnt.lt/search?itemType=sklypas&region=25",
     "vakarurenta": "https://vakarurenta.lt/nt?paieska=1&savivaldybe_id=20",
     "kampas": "https://www.kampas.lt/sklypai-kretingoje",
+    "avitera": "https://www.avitera.lt/lt/sklypai-zeme/psl=1",
 }
 PLOT_SOURCES = set(PLOT_START_URLS)
+# Built, but the lead switches them on after reading the proving crawl (round 5, 5 Dec 2026).
+BUILT_NOT_YET_ENABLED: set[str] = set()
 
 # Issue #6 starting table: fetch mode per site; pamario-nt and ntseptynetas honour a
 # 10 s robots Crawl-delay.
@@ -79,6 +83,7 @@ FETCH_MODES = {
     "kretingosskelbimai": FetchMode.PLAIN,
     "vakarurenta": FetchMode.PLAIN,
     "kampas": FetchMode.PLAIN,
+    "avitera": FetchMode.PLAIN,
     "infostatyba": FetchMode.PLAYWRIGHT,
     "tpdris": FetchMode.PLAYWRIGHT,
 }
@@ -237,6 +242,20 @@ class TestLocalAgencySources:
         assert source.target("plot").start_urls == (district,)
         assert source.built and source.enabled
 
+    def test_avitera_walks_its_lists_twice_a_week(self):
+        # No district filter a URL can carry: the spider opens every ad and the ad page's own
+        # district row decides. The pager `psl=N` is a path part, so the plot list is registered
+        # as its page 1. Twice a week: a scan opens every ad of the agency.
+        source = get_source("avitera")
+        assert source.target("house").start_urls == (
+            "https://www.avitera.lt/lt/namai_klaipedoje",
+            "https://www.avitera.lt/lt/sodai-sodybos",
+        )
+        assert source.target("plot").start_urls == ("https://www.avitera.lt/lt/sklypai-zeme/psl=1",)
+        assert source.built and source.enabled
+        assert source.state == State.SCHEDULED
+        assert source.schedule.day_of_week == "mon,thu"
+
     def test_kretingosskelbimai_starts_at_house_sub_categories(self):
         urls = get_source("kretingosskelbimai").start_urls
         assert [u.rsplit("/", 1)[1] for u in urls] == ["namai", "sodybos"]
@@ -342,7 +361,7 @@ class TestPlotTargets:
             source = get_source(spider)
             assert source.fetch_mode == FetchMode.PLAIN
             assert not source.mixed_feed
-            assert source.built and source.enabled
+            assert source.built and (source.enabled or spider in BUILT_NOT_YET_ENABLED)
 
     def test_mixed_feed_and_blocked_sources_have_no_plot_target(self):
         for spider in ("alio", "skelbiu", "kretingosskelbimai", "aruodas"):

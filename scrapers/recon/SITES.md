@@ -292,3 +292,50 @@ requests, 3 s apart, a throwaway database) stored 21 houses and 18 plots with no
 - **Not proven.** Page 2 and later of any list on a real crawl (the saved page 2 is tested); the
   "reserved" and "sold" values; an empty list; what the list shows for an ad in another district
   (the heading's district is checked on the ad page and such an ad is skipped).
+
+## avitera (2026-12-05, proved by a real crawl on 2026-12-05)
+
+Scope: houses and plots of a Klaipeda-area agency (Klaipeda, Klaipeda district, Palanga, Gargzdai,
+Kretinga, Silute, Rietavas), of which a few are in Kretinga district. Plain HTTP, no wall, a PHP CMS
+with PHPSESSID cookies (the same URL shape, `/lt/nta/<id>-<slug>`, and fact labels as pamario-nt, but a
+different template). 15 single requests by hand, 3 s or more apart, a normal browser user agent: the
+plot list (pages 1 and 2), the houses list, the gardens list, four sub-lists, one POST of the search
+form with its follow-up GET, five ad pages. The proving crawls then sent 9 (houses) and 41 (plots,
+`max_pages=1`) requests.
+
+- **Lists** (all sale): `/lt/sklypai-zeme/psl=1` (75 plots: 40 on page 1, 35 on page 2),
+  `/lt/namai_klaipedoje` (7 houses), `/lt/sodai-sodybos` (none: `Objektų nerasta`). The sub-lists
+  `namai_klaipedoje/namai-kretingoje`, `/kotedzai`, `/namo-dalys` and `sodai-sodybos/sodybos` were all
+  empty; the parent list holds every house, so the spider walks the parents only.
+- **No district filter in a URL.** The search form (`Savivaldybė`, Kretingos r. sav. = 127) is a POST
+  to the same path. Its answer is one page of three groups (Butai, Namai, Žemės sklypai), no pager,
+  and the next GET of a list is unfiltered again (40 cards), so no page link keeps it. It also did
+  not agree with the ads' own district: of its 8 results one was a house in Silute district and the
+  plot in Saipiai was in Klaipedos r. sav. on its page.
+- **Cards name no district.** `div.div_btn2_container > a.div_btn2` (href `/lt/nta/<id>-<slug>`):
+  an image, `Sklypas <street>`, `Kaina: 120 000 €` and the first 75 characters of the text. So every
+  card is opened, and the ad page's `Savivaldybė` row decides (`Kretingos r. sav.`); on the first 40
+  plots 2 were Kretinga, on the 7 houses none (Klaipeda town and district, Silute, Palanga).
+- **Pagination.** The page number is a path part: `/lt/sklypai-zeme/psl=2`. The pager
+  `div.psltbldvi1` holds `a.psl_numeris` (the others) and `a.psl_numeris_active` (this page), and is
+  not drawn for one page (the 7-card houses list, the empty lists). Page 2 is the last: its pager
+  has no later page. What the site answers past the last page was not requested.
+- **Empty list.** `<p>Objektų nerasta</p>` in `div.div_table1rink2`, no card (`site_says_none`).
+- **Ad page** `div.firsttbldiv1`: table 1 is the heading (`h3`: `Sklypas pardavimui`, `Namas
+  pardavimui`; no other read) and the facts, the label in `span.text5` and the value in `strong`:
+  `Skelbimo ID` (the agency's own, not the URL's), `Savivaldybė`, `Adresas` ("Kiauleikiai, Lazdynų g.":
+  place first, the street may be missing), `Plotas` (house, "92 m²"), `Sklypo plotas` ("88.56 a.",
+  "9.7 a."), `Sklypo paskirtis` (plot: "Kita", "Namo statybai"), `Komunikacijos` (plot: "Yra" or
+  "Nėra", a yes/no), `Kambarių skaičius`, `Aukštų` (no colon), `Pastatymo metai`, `Namo tipas`,
+  `Šildymas`, `Būklė`, `Kaina` ("120000 €" in `strong`, "1355.01 €/a." beside it). Numbers use the
+  dot as decimal mark. Further tables: an optional one-line note ("Nauja statyba", "Geras
+  privažiavimas, yra elektra, ..."), the description (`<br>` breaks) and the broker's table (name,
+  two phones, e-mail with a `mailto:` link), which the spider never reads. Photos:
+  `a.skelbimas_photo` hrefs relative to `<base href="https://www.avitera.lt/">`, full size.
+- **Missing on the site.** No map pin or coordinates, no sold or reserved badge on any of the 75
+  list cards or 5 ad pages (an ad's own text may say "parduoti" of other plots), no energy class.
+  The agency keeps plots of several districts online under one list.
+- **Contact data.** Each ad page has the broker table and a phone number may stand in the
+  description ("Daugiau informacijos tel.+370 ..."): cut by `clean_lines`.
+- **Cost.** About 85 requests a scan (2 plot list pages, 1 houses, 1 gardens, one per ad), 3 s
+  apart: about 4.5 minutes.

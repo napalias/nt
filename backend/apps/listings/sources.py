@@ -571,6 +571,37 @@ SOURCES: tuple[Source, ...] = (
         ),
     ),
     Source(
+        spider="avitera",
+        label="Avitera",
+        kind=Kind.LISTING,
+        fetch_mode=FetchMode.PLAIN,
+        delay_s=3,
+        # Twice a week, not daily: a scan opens every ad of the agency (about 85 requests) to
+        # find the district's two or three.
+        schedule=Schedule(hour=5, minute=30, day_of_week="mon,thu"),
+        # A Klaipeda-area agency. Its lists have no district filter a URL can carry (the search
+        # form is a POST that no page link keeps), and a card names no district: the spider
+        # opens every card and the ad page's own "Savivaldybe" row decides. Houses: the Namai
+        # list (every kind of house in it) and the Sodai, sodybos list (empty on 2026-12-05).
+        # Plots: the whole plot list, pager `psl=N` in the path.
+        targets=(
+            *_houses(
+                "https://www.avitera.lt/lt/namai_klaipedoje",
+                "https://www.avitera.lt/lt/sodai-sodybos",
+            ),
+            _plots("https://www.avitera.lt/lt/sklypai-zeme/psl=1"),
+        ),
+        spider_args={**_REGION, "max_pages": "6"},
+        note=(
+            "Plain HTML, checked 2026-12-05: 75 plots on 2 pages of 40, 7 houses on one page "
+            "(no pager is drawn for one page), no gardens or homesteads. Cards carry no "
+            "district, so every ad is opened (about 85 requests, 3 s apart) and only "
+            "Kretingos r. sav. ads are stored. No map pin, no sold or reserved mark seen. A real "
+            "crawl on 2026-12-05 stored 2 district plots from the first plot page and found no "
+            "district house; the second plot page is tested on a saved page only."
+        ),
+    ),
+    Source(
         spider="infostatyba",
         label="Infostatyba",
         kind=Kind.GOV,

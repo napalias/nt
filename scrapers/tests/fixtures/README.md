@@ -57,6 +57,24 @@ Saved pages the spider tests parse instead of the live site. They carry no conta
 | `kampas_detail_house.html` | `https://www.kampas.lt/skelbimai/...-1083885` (a new cottage in Padvariai: facts, map pin and deal status in the page's data block, 3 of its photos) | 2026-12-05 |
 | `kampas_detail_sodyba.html` | `https://www.kampas.lt/skelbimai/...-1085565` (a homestead in Klibiai with a decimal plot size, 43.3 a) | 2026-12-05 |
 | `kampas_detail_plot.html` | `https://www.kampas.lt/skelbimai/...-1085200` (a 12 a plot in Jokūbavas with a purpose row and a feature list) | 2026-12-05 |
+| `avitera_index_plots_p1.html` | `https://www.avitera.lt/lt/sklypai-zeme/psl=1` (5 of the 40 cards, and the page's own pager of 2 pages) | 2026-12-05 |
+| `avitera_index_plots_p2.html` | `https://www.avitera.lt/lt/sklypai-zeme/psl=2` (3 of the 35 cards, and the pager with page 2 active: the last page) | 2026-12-05 |
+| `avitera_index_houses.html` | `https://www.avitera.lt/lt/namai_klaipedoje` (all 7 cards; no pager is drawn for one page) | 2026-12-05 |
+| `avitera_index_empty.html` | `https://www.avitera.lt/lt/sodai-sodybos` (the list box with "Objektų nerasta", objects not found) | 2026-12-05 |
+| `avitera_detail_plot.html` | `https://www.avitera.lt/lt/nta/30683-sklypas-kiauleikiai-lazdynu-g` (a plot in Kiauleikiai, Kretingos r. sav.) | 2026-12-05 |
+| `avitera_detail_plot_features.html` | `https://www.avitera.lt/lt/nta/28146-sklypas-kretinga-kastycio-g` (a plot in Kretinga town, Kretingos r. sav.; a one-line feature note above the description) | 2026-12-05 |
+| `avitera_detail_plot_klaipedos_r.html` | `https://www.avitera.lt/lt/nta/36995-sklypas-baukstininkai` (a plot of Klaipedos r. sav.; its description ends in a "tel." sentence; the tests read it also with the district row changed to Kretinga) | 2026-12-05 |
+| `avitera_detail_house.html` | `https://www.avitera.lt/lt/nta/34305-namas` (a house in Katyciai, Silutes r. sav.; the tests read it with the district row changed to Kretinga, there is no Kretinga house ad on the site) | 2026-12-05 |
+| `avitera_detail_house_klaipedos_r.html` | `https://www.avitera.lt/lt/nta/36937-namas-mazuriskiai-sv-valentino-g` (a new house in Mazuriskiai, Klaipedos r. sav.; same district change in the tests) | 2026-12-05 |
+
+The avitera fixtures (2026-12-05) are trimmed to the part of the page the spider reads: the ad's
+`div.firsttbldiv1` (heading, facts, description tables, broker table) and its `a.skelbimas_photo`
+anchors, or the list's cards and pager, in a minimal shell with the page's `<base href>`. Headers,
+the search form, menus, footers and scripts are not kept. The broker table is kept because the spider
+must not read it, with the name replaced by `Agentas Pavardenis`, the phones by `+370 600 00000` and
+the e-mail by `agent@example.invalid`; the same replacement was applied to a phone number written
+into a description. Everything else is the site's own text. 15 requests, 3 s or more apart, a
+normal browser user agent.
 
 The vakarurenta fixtures (2026-12-04) are trimmed to the part of the page the spider reads: the
 `div.main-block` with the result cards or the one ad card (and, on the pager fixture, the page's own

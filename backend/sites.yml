@@ -111,3 +111,7 @@ sites:
   - name: "naminta.lt"
     url: "https://www.naminta.lt/"
     note: The district filter is sent as a form (NT_SOURCES.md, "Source search of 5 Dec 2026").
+  - name: "avitera.lt"
+    url: "https://www.avitera.lt/lt/sklypai-zeme"
+    spider: avitera
+    note: A Klaipeda-area agency; 75 plots and 7 houses on 2026-12-05, no district filter in a URL, so the spider opens every ad and keeps those whose own district row is Kretingos r. sav.
