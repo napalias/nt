@@ -8,14 +8,16 @@ follows an ad once.
 List page: 18 cards a page in `div[data-testid="search-results-list"]`, one
 `div[data-testid="listing-card-<id>"]` each, the ad link `/skelbimai/<slug>-<id>`, pages
 `?page=N`. The page says where it is twice: "Rodoma: 19 - 30 iš 30 rezultatų"
-(`[data-testid="search-results-count"]`) and "2 psl. iš 2". Both must agree, and the page line
-must name the page that was asked for, before a walk ends as complete. A list of one page has
-both lines and no pager. Under the results of a last page the site adds "Panašūs skelbimai"
-(similar ads) in a second `search-results-list`: those are not the list's ads and are never
-followed. The site's empty list was never seen, so nothing is claimed for it
-(`site_says_none` stays the default).
+(`[data-testid="search-results-count"]`) and "2 psl. iš 2". Both must agree, the page line
+must name the page that was asked for, and the walk must have read as many ads as the count
+says, before a walk ends as complete. A list of one page has both lines and no pager. Under
+the results of a last page the site adds "Panašūs skelbimai" (similar ads) in a second
+`search-results-list`: those are not the list's ads and are never followed. The site's empty
+list was never seen, so nothing is claimed for it (`site_says_none` stays the default).
 
 Ad page: the heading reads "<kind> pardavimui, <district>, <place>, <street> id:<id> ...".
+Only an ad whose heading names Kretingos r. sav. is stored: the site writes a city municipality
+with no "sav." ("Palanga, Vanagupės g."), so anything else is skipped and counted.
 The kind decides: the house scan keeps houses, homesteads, cottages, garden houses and parts
 of houses, the plot scan keeps plots, flats, premises and garages are skipped, and a kind the
 spider was never shown is logged as an error and skipped: never a guess. Seen on real pages:
@@ -57,6 +59,7 @@ from realestate_spiders.spiders.listings import plots
 from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
 from realestate_spiders.spiders.listings.fields import (
     BUILDING_TYPE_MAP,
+    ENERGY_CLASS,
     lt_point,
     number,
     plot_ares,
@@ -130,8 +133,11 @@ class KampasSpider(ListingSpider):
 
     def is_last_page(self, response: Response) -> bool:
         """The page line names the page asked for as the last ("2 psl. iš 2") and the count line
-        says the last ad shown is the last there is ("19 - 30 iš 30"). One line without the
-        other, a page line for another page, or a count not yet reached is no evidence."""
+        says the last ad shown is the last there is ("19 - 30 iš 30"), and this walk has read
+        that many ads. One line without the other, a page line for another page, or a count
+        not yet reached is no evidence. The site's two lines alone are not enough: a last page
+        whose cards were not read would end the walk as complete, and the unread ads would be
+        counted as removed."""
         page = int(response.meta.get("page") or 1)
         page_line = response.xpath("//div/text()").re(PAGE_LINE)
         count_line = response.css('[data-testid="search-results-count"]::text').re(COUNT_LINE)
@@ -139,13 +145,17 @@ class KampasSpider(ListingSpider):
             return False
         shown_page, pages = int(page_line[0]), int(page_line[1])
         last_shown, total = whole_number(count_line[1]), whole_number(count_line[2])
-        return shown_page == page == pages and bool(total) and last_shown == total
+        return (
+            shown_page == page == pages
+            and last_shown == total
+            and self.count_reached(response, total)
+        )
 
     # --- detail --------------------------------------------------------------------
     def parse_detail(self, response: Response):
         heading = HEADING.match(" ".join(response.xpath("string(//h1)").get("").split()))
         url_id = AD_ID.search(response.url)
-        source_id = " ".join(response.css("#classified-id::text").getall()).strip() or (
+        source_id = (response.css("#classified-id::text").get() or "").strip() or (
             url_id.group(1) if url_id else ""
         )
         if not heading or not source_id:
@@ -171,16 +181,24 @@ class KampasSpider(ListingSpider):
             return
 
         # "Kretingos r. sav., Padvariai, Vilties g.": the district, the town's own name.
+        # Only the district's own name passes. The site writes a city municipality with no
+        # "sav." at all ("Palanga, Vanagupės g.", "Klaipėda, Baltija"), so "not another
+        # district" would let those in; a list can carry a promoted or a similar ad from there.
         named = [part.strip() for part in heading["place"].split(",") if part.strip()]
-        municipality = named[0] if named and named[0].endswith("sav.") else SCAN_AREA.municipality
-        if municipality != SCAN_AREA.municipality:
-            self.logger.info("Skipping %s: it is in %s", response.url, municipality)
+        municipality = SCAN_AREA.municipality
+        if not named or named[0] != municipality:
+            self.logger.info(
+                "Skipping %s: its heading names %r, not %s",
+                response.url,
+                heading["place"],
+                municipality,
+            )
             self.crawler.stats.inc_value("nt/details_skipped")
             return
         crumbs = self._breadcrumb(response)
         settlement, street = crumbs.get(SETTLEMENT, ""), crumbs.get(STREET, "")
         facts = self._facts(response)
-        data = self._page_data(response)
+        data = self._page_data(response, source_id)
 
         item = ListingItem(
             url=response.url,
@@ -208,9 +226,9 @@ class KampasSpider(ListingSpider):
             item["latitude"], item["longitude"] = point
             item["location_precision"] = "street" if street else "city"
         if is_plot_page:
-            features = data.get("features")
-            if features is None:
-                features = self._listed_features(response)
+            # No feature named anywhere is "not known", never "no utility": the seller may have
+            # ticked nothing. The same page must mean the same with and without its data block.
+            features = data.get("features") or self._listed_features(response) or None
             item["raw_data"].update(plots.land_facts(facts.get("Paskirtis"), features))
             yield item
             return
@@ -220,7 +238,7 @@ class KampasSpider(ListingSpider):
         item["year_built"] = year(facts.get("Statybų metai"))
         item["building_type"] = STRUCTURES.get(facts.get("Konstrukcija", "").lower(), "")
         item["heating_type"] = facts.get("Šildymas", "")
-        if facts.get("Energetinė Klasė"):
+        if ENERGY_CLASS.match(facts.get("Energetinė Klasė", "")):
             item["energy_class"] = facts["Energetinė Klasė"]
         floors = whole_number(facts.get("Aukštų skaičius"))
         if floors:
@@ -277,10 +295,12 @@ class KampasSpider(ListingSpider):
         return dates
 
     @staticmethod
-    def _page_data(response: Response) -> dict[str, object]:
+    def _page_data(response: Response, source_id: str) -> dict[str, object]:
         """The ad's record in the page's data block: the deal status, the map pin and the
         feature names. Every value of an object in that block is an index into the block's own
-        array. An unreadable or missing block gives {}: the ad is still read from the page."""
+        array. The block also lists similar ads, so only the record with this ad's own id is
+        read. An unreadable or missing block, or one without that record, gives {}: the ad is
+        still read from the page."""
         raw = response.css("script#__NUXT_DATA__::text").get()
         try:
             data = json.loads(raw) if raw else None
@@ -301,6 +321,8 @@ class KampasSpider(ListingSpider):
             if not (isinstance(entry, dict) and "dealStatus" in entry and "details" in entry):
                 continue
             record = opened(entry)
+            if str(record.get("id")) != source_id:
+                continue
             pin = opened(opened(record.get("details")).get("coordinates"))
             terms = record.get("taxonomyTerms")
             terms = [opened(at(index)) for index in terms] if isinstance(terms, list) else []

@@ -52,8 +52,8 @@ Saved pages the spider tests parse instead of the live site. They carry no conta
 | `vakarurenta_detail_plot.html` | `https://vakarurenta.lt/nt/id/18415` (a plot in Kretinga town) | 2026-12-04 |
 | `vakarurenta_detail_house.html` | `https://vakarurenta.lt/nt/id/18272` (a new house in Radailiai, Klaipeda district, reached through the unfiltered list; its description opens with "REZERVUOJAMAS", the seller's text; the one ad page with rooms and a "Naujos statybos" row) | 2026-12-04 |
 | `kampas_index_namai_p1.html` | `https://www.kampas.lt/namai-kretingoje` (page 1 of 2: 3 of its 18 cards, the count line "1 - 18 iš 30", the page line and the pager) | 2026-12-05 |
-| `kampas_index_namai_p2.html` | `https://www.kampas.lt/namai-kretingoje?page=2` (the last page: 3 of its 12 cards, "19 - 30 iš 30", "2 psl. iš 2", and the "Panašūs skelbimai" block of similar ads under the results) | 2026-12-05 |
-| `kampas_index_sodybos.html` | `https://www.kampas.lt/sodybos-kretingoje` (a list of one page: 3 of its 8 cards, "1 - 8 iš 8", "1 psl. iš 1", no pager) | 2026-12-05 |
+| `kampas_index_namai_p2.html` | `https://www.kampas.lt/namai-kretingoje?page=2` (the last page: all 12 of its cards, 3 in full and 9 as their link only, "19 - 30 iš 30", "2 psl. iš 2", and the "Panašūs skelbimai" block of similar ads under the results) | 2026-12-05 |
+| `kampas_index_sodybos.html` | `https://www.kampas.lt/sodybos-kretingoje` (a list of one page: all 8 of its cards, 3 in full and 5 as their link only, "1 - 8 iš 8", "1 psl. iš 1", no pager) | 2026-12-05 |
 | `kampas_detail_house.html` | `https://www.kampas.lt/skelbimai/...-1083885` (a new cottage in Padvariai: facts, map pin and deal status in the page's data block, 3 of its photos) | 2026-12-05 |
 | `kampas_detail_sodyba.html` | `https://www.kampas.lt/skelbimai/...-1085565` (a homestead in Klibiai with a decimal plot size, 43.3 a) | 2026-12-05 |
 | `kampas_detail_plot.html` | `https://www.kampas.lt/skelbimai/...-1085200` (a 12 a plot in Jokūbavas with a purpose row and a feature list) | 2026-12-05 |
@@ -247,8 +247,13 @@ Realu and Capital fixtures (2026-11-16):
 - `realu_estates_p1.json` keeps the real `total`/`last_page` (110 houses, 4 pages) with 10 cards.
 
 The kampas fixtures (2026-12-05) are trimmed to what the spider reads: the result list with three
-cards, the count line, the page line and the pager on list pages; the heading, breadcrumb, fact
-rows, description, feature list, the `ld+json` block and the `__NUXT_DATA__` block on ad pages.
+cards in full, the count line, the page line and the pager on list pages; the heading, breadcrumb,
+fact rows, description, feature list and the `ld+json` block on ad pages. The last page of the
+house list and the one-page homestead list also keep every other card as its link only, so the
+page's own count can be reached; page 1 of the house list was saved with 3 of its 18 cards, and
+the tests that need them all add 15 link-only cards with made-up ids. The `__NUXT_DATA__` block
+of an ad page is rebuilt by hand, not trimmed: it holds the keys the spider reads, checked against
+the real block (several hundred entries, with `status` and `dealStatus` pointing at one value).
 The broker card and the `ld+json` seller are kept because the spider must never read them, with
 the name replaced by `Agentas Pavardenis`, the agency by `Agentūra`, the phone by
 `+370 600 00000` and the e-mail by `agent@example.invalid`. The test file's

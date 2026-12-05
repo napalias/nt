@@ -291,7 +291,8 @@ requests, 3 s apart, a throwaway database) stored 21 houses and 18 plots with no
   hectares typed into the ares field); it is stored as stated.
 - **Not proven.** Page 2 and later of any list on a real crawl (the saved page 2 is tested); the
   "reserved" and "sold" values; an empty list; what the list shows for an ad in another district
-  (the heading's district is checked on the ad page and such an ad is skipped).
+  (the ad page's heading must name Kretingos r. sav. itself; any other first part, also a city
+  municipality written with no "sav." such as "Palanga", is skipped and counted).
 
 ## avitera (2026-12-05, proved by a real crawl on 2026-12-05)
 
