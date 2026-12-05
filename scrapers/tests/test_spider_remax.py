@@ -119,6 +119,40 @@ class IndexTest(unittest.TestCase):
         self.assertEqual(pages, [])
         self.assertEqual(sp.crawler.stats.get_value("nt/links_seen"), 2)
 
+    def test_a_card_that_is_not_on_the_sale_path_is_seen_and_not_followed(self) -> None:
+        # a rental house that the type filter let through: its link path is not the sale path
+        rental = "/namai-nuomai/nuomojamas-namas-kretingos-g-jokubavas-96-kv-m-ploto-91004"
+        markup = read_fixture("remax_index_house_kretinga.html").replace(
+            "/namai-pardavimui/parduodamas-namas-kretingos-g-jokubavas-96-kv-m-ploto-91004",
+            rental,
+        )
+        self.assertIn(rental, markup)
+        sp = spider()
+        details, _ = split_requests(sp, parse_index(sp, markup=markup))
+        self.assertEqual([r.url for r in details], [HOUSE_NO_TEXT_AD])
+        stats = sp.crawler.stats
+        self.assertEqual(stats.get_value("nt/links_seen"), 2)
+        self.assertEqual(stats.get_value("nt/links_skipped"), 1)
+
+    def test_the_plot_scan_follows_only_the_plot_path(self) -> None:
+        markup = read_fixture("remax_index_land_kretinga.html").replace(
+            "/sklypai/parduodamas-sklypas-jokubavas-3-a-ploto-90440",
+            "/sklypu-nuoma/nuomojamas-sklypas-jokubavas-3-a-ploto-90440",
+        )
+        sp = spider("plot")
+        details, _ = split_requests(sp, parse_index(sp, index_url=PLOTS, markup=markup))
+        self.assertEqual(len(details), 5)
+        self.assertTrue(all(r.url.startswith("https://remax.lt/sklypai/") for r in details))
+        self.assertEqual(sp.crawler.stats.get_value("nt/links_skipped"), 1)
+
+    def test_house_cards_on_the_plot_scan_are_seen_and_not_followed(self) -> None:
+        sp = spider("plot")
+        details, _ = split_requests(
+            sp, parse_index(sp, "remax_index_house_kretinga.html", index_url=PLOTS)
+        )
+        self.assertEqual(details, [])
+        self.assertEqual(sp.crawler.stats.get_value("nt/links_skipped"), 2)
+
     def test_a_list_with_no_pager_ends_when_its_own_count_is_reached(self) -> None:
         # "Paieškos rezultatai: 2" over two cards, no pager (as the district lists are)
         sp = spider()

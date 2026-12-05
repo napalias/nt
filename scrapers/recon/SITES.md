@@ -807,6 +807,12 @@ districts with few ads (one with 1 house, one empty). The proving crawls then se
   lists have no pager. What the site answers past the last page was not requested.
 - **Empty list.** "Paieškos rezultatai: 0" and `<p class="tac">Skelbimų pagal Jūsų paieškos kriterijus
   neradome</p>` in the card box (`site_says_none`; read on `type=land-sell&region=32`).
+- **Sale marker in the link.** On the saved district lists every house card links to
+  `/namai-pardavimui/<slug>-<id>` and every plot card to `/sklypai/<slug>-<id>`. A house page says
+  "Namas" for sale or rent alike, so the spider also requires the card's link path to start with its
+  scan's sale path; any other card is seen and counted but not followed (`IndexLink(follow=False)`).
+  The paths of rental ads were never seen; the rule only keeps a drifted `type=` filter from
+  storing a rental as a sale.
 - **Card.** The ad link in `a.list-item__link` (twice per card, one ends `#map`), the kind in
   `div.list-item__type` ("Namas", "Sklypai"), the address, the price and the attributes (rooms, year,
   area, plot size).

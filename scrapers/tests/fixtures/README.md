@@ -366,7 +366,8 @@ breadcrumb, the gallery's full-size links and the static-map slide (the small th
 only repeat the photos, are cut), the price, the type line, the attribute table, the description and
 the feature list, and the broker's box, which the spider must never read. Every broker name is
 `Agentas Pavardenis`, every phone `+370 600 00000`, every e-mail `agent@example.invalid`, the broker's
-profile link `/brokeriai/agentas-pavardenis` and picture `example.invalid`; the contact form, which
+profile link `/brokeriai/agentas-pavardenis` and picture `example.invalid`, the phone button's
+`data-broker-record-id` `0` (the site's internal record id was a handle to a real broker); the contact form, which
 holds a reCAPTCHA, is not kept, and the favourite link's own id is dropped. The files were grepped
 for every original name, phone and e-mail. 12 requests in all, 3 s or more apart, a normal browser
 user agent. A throwaway script outside the repo built them from the saved pages. One more run,

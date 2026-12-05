@@ -79,6 +79,8 @@ STREET = re.compile(r"\s(?:g|pr|al|skg|pl|tak|kel|aklg)\.$|(?:gatvė|prospektas|
 # pages on 2026-12-05; no other kind word was ever shown.
 HOUSE_KINDS = frozenset({"namas"})
 PLOT_KINDS = frozenset({"sklypai"})
+# Where the sale ads of each scan live (read on the saved district lists, 2026-12-05).
+SALE_PATHS = {"house": "/namai-pardavimui/", "plot": "/sklypai/"}
 # The static-map slide's marker: `markers=icon:<url>|<lat>,<lon>`.
 PIN = re.compile(r"markers=[^|]*\|(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)")
 # What the site prints on a list that found nothing.
@@ -105,10 +107,15 @@ class RemaxSpider(ListingSpider):
 
     # --- index ---------------------------------------------------------------------
     def index_links(self, response: Response) -> Iterator[IndexLink]:
+        # Sale or rent rests on the list's `type=` filter alone, and a house page says "Namas"
+        # either way. The link path is the one other sale marker: a card off this scan's sale
+        # path is seen and counted but not followed.
+        sale_path = SALE_PATHS[self.target]
         for card in response.css("div.items-list > div.list-item"):
             href = (card.css("a.list-item__link::attr(href)").get() or "").split("#")[0].strip()
-            if AD_ID.search(urlsplit(href).path):
-                yield IndexLink(response.urljoin(href))
+            ad_path = urlsplit(href).path
+            if AD_ID.search(ad_path):
+                yield IndexLink(response.urljoin(href), follow=ad_path.startswith(sale_path))
 
     @staticmethod
     def _result_count(response: Response) -> int | None:
