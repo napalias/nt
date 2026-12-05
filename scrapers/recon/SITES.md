@@ -632,6 +632,15 @@ site.
   result count is not shown.
 - **Empty list.** `div.msg.error` "Pagal nurodytus kriterijus rezultatų nerasta." inside the form, no
   `ul.bid_list` (read from `stateType=PASKELBTOS`, 2026-12-05).
+- **The list shows its own filters.** Every list page holds the search form with the selects
+  `estateType`, `stateType` and `municipality`, the option asked for marked `selected="selected"`
+  (a list with no municipality has none selected). The spider reads them back and fails the walk when
+  they are not the start URL's, or when a page that links a later page holds other than 20 cards.
+  The five saved lists keep these three selects as the site drew them.
+- **Shares and sizes.** A lot that sells a share lists "Parduodama turto dalis" ("1/6"), the whole
+  property's "Bendras turto plotas" (102 a.) and "Parduodamo turto dalies plotas" (17 a.): the start
+  price is the share's, so the item's size is the third row. It is on every saved object that has a
+  size (the yard structures of the Turto bankas lot have none).
 - **Lot page** `auction.do?id=<id>&number=<number>`. `main > h2` "Nr. <number>"; `div.load_block
   ul.list` rows: "Tipas" (Pirmosios, Antrosios, Pirminis kiti aukcionai), "Būsena" (state label and
   organiser-kind label), "Pagrindas" (the first auction, on a repeat), "Pradžios data", "Pabaigos data"

@@ -316,8 +316,9 @@ NT Komanda fixtures (2026-12-05):
 The eaukcionai fixtures (2026-12-05) are trimmed to what the spider reads: the `<main>` of an ad page
 (the lot's rows, every `div.product_desc` object, the one `auction.id` line; scripts, breadcrumb, map
 slider and thumbnail strips are dropped) and, for a list, the search form's own tag, the pagers and
-the result cards (or the "no results" message); the long search filters and the page chrome are not
-kept. People are replaced, not redacted in place: the executor's / organiser's contact box (a bailiff's
+the result cards (or the "no results" message), and the form's selects `estateType`, `stateType`
+and `municipality` as the site drew them (the spider checks them against the start URL; the other
+filters and the page chrome are not kept). People are replaced, not redacted in place: the executor's / organiser's contact box (a bailiff's
 name, office, phone and e-mail, or a Turto bankas / state agency contact person) is one box with
 `Agentas Pavardenis`, `+370 600 00000` and `agent@example.invalid`; so are the owners row
 ("Savininkai": a private person, or "Lietuvos Respublika, 111105555", kept), the viewing text and the

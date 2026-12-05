@@ -6,12 +6,18 @@ has a start price, an end time and is often a share of a property. How the app s
 owner's open decision, so the registry entry is off (`enabled=False`) and this spider only turns
 a lot into an ordinary listing item the app can show, or not, with one switch:
 
-- `price` is the start price ("Pradinė pardavimo kaina");
+- `price` is the start price ("Pradinė pardavimo kaina"), which for a share is the share's;
+- the size (`plot_area_ares`, `area_sqm`) is then the share's too ("Parduodamo turto dalies
+  plotas"), never the whole property's, or a lot would look like a bargain per hectare; the
+  whole size stays in `raw_data["auction"]["whole_area"]` (`whole_plot_area` for the land of a
+  house lot);
 - the title starts with "Varžytynės: ";
-- `raw_data["auction"]` holds `start_price`, `ends_at` (the page's own "Pabaigos data", no time
-  zone is stated), `number` (the lot's "Nr." as people say it; the ad's key is the page's `id`),
-  `share` (only when the lot sells a share: "1/6"), `organiser_kind` (the state label: "Antstolių
-  varžytynės", "Turto banko aukcionai", "Kiti aukcionai"), each only when the page states it.
+- `raw_data["auction"]` holds `start_price`, `ends_at` (the page's own "Pabaigos data": a date
+  and a time, no zone is stated, so `ends_at_zone` says it is Lithuanian local time, the
+  portal's own), `number` (the lot's "Nr." as people say it; the ad's key is the page's `id`),
+  `share` (only when a deciding object of the lot is a share: "1/6", or each one, "1/6, 1/3"),
+  `organiser_kind` (the state label: "Antstolių varžytynės", "Turto banko aukcionai", "Kiti
+  aukcionai"), each only when the page states it.
 
 One list serves both scans. The list URL carries the portal's own filters: `estateType=1`
 ("Nekilnojamas turtas": plots, buildings, premises, other structures), `municipality=127`
@@ -19,8 +25,13 @@ One list serves both scans. The list URL carries the portal's own filters: `esta
 announced and running, never a finished auction). The site counts pages from 0 (`page=0`), 20
 lots a page; the pager (`ul.pagination`, the current page `li.active a[data-page]`, the "Kitas
 puslapis" link `li.disabled` on the last page) is drawn only when there is more than one page:
-the saved lists of 1 and 7 cards have none. A list that finds nothing says so in a
+the saved lists of 1 and 8 cards have none. A list that finds nothing says so in a
 `div.msg.error` ("Pagal nurodytus kriterijus rezultatų nerasta."), which `site_says_none` reads.
+The list's own search form says what it was drawn for (the selected options of `estateType`,
+`stateType` and `municipality`): a page drawn for other filters than the start URL's, or whose
+form cannot be read, fails the walk (`parse_index`), and so does a page that links a later one
+but holds other than a full page of cards: such a page is cut short or broken, and no lot of it
+is read.
 A walk per object kind would end "empty" on most days, and a scan with such a walk is never
 complete, so both scans walk the one list and the lot's own objects decide.
 
@@ -74,7 +85,7 @@ from scrapy.settings.default_settings import DOWNLOAD_HANDLERS_BASE
 
 from realestate_spiders.items import ListingItem
 from realestate_spiders.spiders.listings import plots
-from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider
+from realestate_spiders.spiders.listings.base import IndexLink, ListingSpider, WalkEnd
 from realestate_spiders.spiders.listings.fields import number, plot_ares, price_reading, town_name
 from realestate_spiders.spiders.listings.text import clean_lines
 
@@ -88,6 +99,15 @@ SCRIPT_ID = re.compile(r"auction\.id\s*=\s*(\d+)")
 LOT_NUMBER = re.compile(r"Nr\.\s*(\d+)")
 HEADING_PREFIX = "Parduodamas turtas:"
 NO_RESULTS = "Pagal nurodytus kriterijus rezultatų nerasta."
+# The selects of the list's search form that the start URL's filters are read back from.
+LIST_FILTERS = ("estateType", "stateType", "municipality")
+# "Pabaigos data" is a date and a time with no zone: the portal is Lithuanian, its clock too.
+LOCAL_ZONE = "Europe/Vilnius"
+# The auction source's own privacy rule: a bailiff's description may name the debtor (skolininkas),
+# the owner (savininkas) or the creditor (išieškotojas) or give a personal code ("a.k.", or the 11
+# digits of one, which start with 3 to 6). `clean_lines` cuts contacts only, so such a line is
+# dropped whole before the text is stored.
+PRIVATE_LINE = re.compile(r"skolinink|savinink|išieškotoj|a\.\s?k\.|\b[3-6]\d{10}\b", re.IGNORECASE)
 # "Kretingos r. sav. Kretingos m. Tvenkinio g. 1": district, settlement with its kind, street.
 SETTLEMENT = re.compile(r"^(?P<place>.+?\s(?:m|k|km|vs|mstl)\.)(?:\s+(?P<street>.+))?$")
 
@@ -148,6 +168,8 @@ class Obj:
 
     def __init__(self, block: Selector) -> None:
         heading = _words(" ".join(block.css("h2 ::text").getall()))
+        self.heading = heading
+        self.for_sale = heading.startswith(HEADING_PREFIX)
         self.name = heading.removeprefix(HEADING_PREFIX).strip()
         self.rows: dict[str, str] = {}
         self.html: dict[str, str] = {}
@@ -166,6 +188,16 @@ class Obj:
         """The share sold ("1/6"), only when it is one."""
         value = self.rows.get("Parduodama turto dalis", "").replace(" ", "")
         return "" if value in ("", "1/1") else value
+
+    @property
+    def whole_area(self) -> str:
+        """The whole property's size as the page writes it ("102 a. (1,02 ha.)")."""
+        return self.rows.get("Bendras turto plotas", "")
+
+    @property
+    def sold_area(self) -> str:
+        """The size of the share sold ("17 a. (0,17 ha.)"); the whole's when nothing else."""
+        return self.rows.get("Parduodamo turto dalies plotas", "")
 
     @property
     def address(self) -> str:
@@ -215,6 +247,53 @@ class EaukcionaiSpider(ListingSpider):
             _words(" ".join(m.css("::text").getall())) for m in response.css("div.msg.error")
         )
         return NO_RESULTS in messages
+
+    def parse_index(self, response: Response):
+        """The base walk, after two checks that a page is the list the walk asked for: its search
+        form shows the filters of the start URL, and a page that links a later one is full. Both
+        failures are errors that end the walk as failed, with no lot of the page asked for."""
+        problem = self._list_problem(response)
+        if problem:
+            start_url = response.meta["index_url"]
+            self.logger.error(
+                "Page %s of %s is not read: %s", response.meta["page"], start_url, problem
+            )
+            self._end_walk(start_url, WalkEnd.FAILED)
+            return
+        yield from super().parse_index(response)
+
+    def _list_problem(self, response: Response) -> str:
+        asked = dict(parse_qsl(urlsplit(response.meta["index_url"]).query))
+        for name in LIST_FILTERS:
+            select = response.xpath(f"//select[@name='{name}']")
+            if not select:
+                return (
+                    f"its search form shows no {name} (the start URL asks for {asked.get(name)!r})"
+                )
+            shown = select.xpath(".//option[@selected]/@value").getall()
+            if not shown:  # a browser shows the first option of a select with none selected
+                shown = select.xpath("(.//option)[1]/@value").getall()
+            if shown != [asked.get(name, "")]:
+                return f"drawn for {name} {shown}, the start URL asks for {asked.get(name, '')!r}"
+        pager = response.css("ul.pagination")
+        cards = len(response.css("ul.bid_list > li"))
+        page = int(response.meta.get("page") or 1)
+        if pager and self._links_later_page(pager[0], page) and cards != PAGE_SIZE:
+            return f"it links a later page but holds {cards} cards, a full page holds {PAGE_SIZE}"
+        return ""
+
+    @staticmethod
+    def _links_later_page(pager: Selector, page: int) -> bool:
+        """Whether the pager names a page after `page`: an open "Kitas puslapis" link or a
+        numbered link past it (`data-page` counts from 0)."""
+        following = pager.xpath("./li[a[@aria-label='Kitas puslapis']]")
+        if any("disabled" not in (li.xpath("./@class").get() or "") for li in following):
+            return True
+        later = pager.xpath(
+            "./li[not(contains(@class, 'disabled'))][not(a[@aria-label='Kitas puslapis'])]"
+            "/a/@data-page"
+        ).getall()
+        return any(n.isdigit() and int(n) > page - 1 for n in later)
 
     def is_last_page(self, response: Response) -> bool:
         """With a pager: the page asked for is the active one (`data-page` counts from 0), its
@@ -266,6 +345,18 @@ class EaukcionaiSpider(ListingSpider):
             )
             return
 
+        # Every object is "Parduodamas turtas: ...". Another heading is another kind of lot (a
+        # lease of state land, priced at its rent, would read as a plot for sale at that price).
+        not_for_sale = [obj.heading for obj in objects if not obj.for_sale]
+        if not_for_sale:
+            self.logger.error(
+                "Object heading %r on %s does not start with %r: not a lot for sale, not read",
+                not_for_sale[0],
+                response.url,
+                HEADING_PREFIX,
+            )
+            return
+
         kinds = [self._kind(obj, response.url) for obj in objects]
         if not objects or None in kinds:
             if not objects:
@@ -289,12 +380,20 @@ class EaukcionaiSpider(ListingSpider):
 
         deciding_kind = "house" if lot_kind == "house" else "land"
         deciding = [obj for obj, kind in zip(objects, kinds, strict=True) if kind == deciding_kind]
+        # The list is already filtered to the district, so an object with no address at all is a
+        # page the spider cannot place: an error (a person looks), not a counted skip.
+        unplaced = [obj for obj in deciding if not obj.address]
+        for obj in unplaced:
+            self.logger.error('No address ("Adresas") for the %r of %s', obj.name, response.url)
         here = [obj for obj in deciding if self._parts(obj.address)]
         if not here:
-            self.logger.info(
-                "Skipping %s: no object of the lot is in %s", response.url, SCAN_AREA.municipality
-            )
-            self.crawler.stats.inc_value("nt/details_skipped")
+            if not unplaced:
+                self.logger.info(
+                    "Skipping %s: no object of the lot is in %s",
+                    response.url,
+                    SCAN_AREA.municipality,
+                )
+                self.crawler.stats.inc_value("nt/details_skipped")
             return
         main = here[0]
         street, place = self._parts(main.address)
@@ -303,12 +402,15 @@ class EaukcionaiSpider(ListingSpider):
         ]
 
         start_price = price_reading(lot.get("Pradinė pardavimo kaina"), decimal_mark=DECIMAL_MARK)
-        share = main.share if len(here) == 1 else ""
+        # The lot is a share lot if any object that decides it is a share; each share is named
+        # once ("1/6", "1/6, 1/3").
+        share = ", ".join(dict.fromkeys(o.share for o in here if o.share))
         auction: dict[str, object] = {}
         if isinstance(start_price, float):
             auction["start_price"] = start_price
         if lot.get("Pabaigos data"):
             auction["ends_at"] = lot["Pabaigos data"]
+            auction["ends_at_zone"] = LOCAL_ZONE
         lot_number = LOT_NUMBER.search(" ".join(response.css("main > h2 ::text").getall()))
         if lot_number:
             auction["number"] = lot_number.group(1)
@@ -351,20 +453,44 @@ class EaukcionaiSpider(ListingSpider):
         cadastral = main.rows.get("Kadastrinis Nr.")
         if cadastral:
             item["cadastral_number"] = cadastral
+        # The price is the start price of what is sold, a share included, so a size is the size
+        # of that share ("Parduodamo turto dalies plotas"); the whole property's size is kept
+        # in `auction` only (a 1/6 share of 102 a is 17 a, and it costs 323 Eur).
         if lot_kind == plots.PROPERTY_TYPE:
             if len(here) == 1:
                 item["plot_area_ares"] = plot_ares(
-                    main.rows.get("Bendras turto plotas"), decimal_mark=DECIMAL_MARK
+                    self._sold_size(main, response.url), decimal_mark=DECIMAL_MARK
                 )
+                if main.share and main.whole_area:
+                    auction["whole_area"] = main.whole_area
             yield item
             return
 
-        item["area_sqm"] = number(main.rows.get("Bendras turto plotas"), decimal_mark=DECIMAL_MARK)
+        item["area_sqm"] = number(self._sold_size(main, response.url), decimal_mark=DECIMAL_MARK)
+        if main.share and main.whole_area:
+            auction["whole_area"] = main.whole_area
         if len(lands) == 1:
             item["plot_area_ares"] = plot_ares(
-                lands[0].rows.get("Bendras turto plotas"), decimal_mark=DECIMAL_MARK
+                self._sold_size(lands[0], response.url), decimal_mark=DECIMAL_MARK
             )
+            if lands[0].share and lands[0].whole_area:
+                auction["whole_plot_area"] = lands[0].whole_area
         yield item
+
+    def _sold_size(self, obj: Obj, url: str) -> str | None:
+        """The size of what is sold of `obj`: the page's own "Parduodamo turto dalies plotas"
+        for a share, and no size at all (a warning) when a share names none, never the whole
+        property's. A whole property's size is the "Bendras turto plotas"."""
+        if not obj.share:
+            return obj.whole_area or obj.sold_area or None
+        if not obj.sold_area:
+            self.logger.warning(
+                "The share %s of the %r on %s names no size of the share sold: no size stored",
+                obj.share,
+                obj.name,
+                url,
+            )
+        return obj.sold_area or None
 
     def _kind(self, obj: Obj, url: str) -> str | None:
         """`house`, `land`, `other` (a building or premises that is not a home) or `ancillary`
@@ -420,7 +546,8 @@ class EaukcionaiSpider(ListingSpider):
 
     @staticmethod
     def _description(response: Response, objects: list[Obj]) -> list[str]:
-        """The lot's own text ("Apie objektą"), then each object's description."""
+        """The lot's own text ("Apie objektą"), then each object's description, without a line
+        that names the debtor, the owner or a creditor, or gives a personal code."""
         about = response.xpath(
             "//ul[contains(@class, 'additional_info')]/li"
             "[span[@class='left'][contains(normalize-space(.), 'Apie objektą')]]"
@@ -429,7 +556,7 @@ class EaukcionaiSpider(ListingSpider):
         lines = _lines(about or "")
         for obj in objects:
             lines.extend(obj.description_lines)
-        return lines
+        return [line for line in lines if not PRIVATE_LINE.search(line)]
 
     @staticmethod
     def _photos(response: Response, objects: list[Obj]) -> list[str]:

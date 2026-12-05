@@ -4,6 +4,26 @@
 <body>
 <main id="main-content" role="main">
 <form id="searchForm" name="searchForm" class="auctionsSearchForm margin-bottom-lg" action="/evs/pages/auctions.do" method="get" autocomplete="off">
+<div class="col-md-3">
+	<label for="estateType">Turto tipas</label>
+	<select id="estateType" name="estateType" class="form-control">
+		<option value="">Pasirinkite...</option>
+		<option value="2">Kelių transporto priemonės</option><option value="3">Kilnojamas turtas</option><option value="1" selected="selected">Nekilnojamas turtas</option>
+	</select>
+</div>
+<div class="col-md-3">
+	<label for="stateType">Būsena</label>
+	<select id="stateType" name="stateType" class="form-control">
+		<option value="ATSAUKTOS">At&scaron;aukta</option><option value="BAIGTOS">Baigta</option><option value="IVYKUSIOS">Įvyko</option><option value="NEIVYKUSIOS">Neįvyko</option><option value="PASKELBTOS">Paskelbta</option><option value="VYKSTANCIOS">Vyksta</option><option value="PASKELBTA-IR-VYKSTA" selected="selected">Paskelbta ir Vyksta</option>
+	</select>
+</div>
+<div class="col-md-3">
+	<label for="municipality">Savivaldybė</label>
+	<select id="municipality" name="municipality" class="form-control">
+		 <option value="">Pasirinkite...</option>
+		 <option value="461">Vilniaus m. sav.</option><option value="43">Kauno m. sav.</option><option value="112">Klaipėdos m. sav.</option><option value="259">&Scaron;iaulių m. sav.</option><option value="205">Panevėžio m. sav.</option><option value="2">Alytaus m. sav.</option><option value="114">Palangos m. sav.</option><option value="0">------------------------</option><option value="260">Akmenės r. sav.</option><option value="4">Alytaus r. sav.</option><option value="393">Anyk&scaron;čių r. sav.</option><option value="42">Bir&scaron;tono sav.</option><option value="206">Biržų r. sav.</option><option value="3">Druskininkų sav.</option><option value="1191">Elektrėnų sav.</option><option value="413">Ignalinos r. sav.</option><option value="44">Jonavos r. sav.</option><option value="267">Joni&scaron;kio r. sav.</option><option value="346">Jurbarko r. sav.</option><option value="53">Kai&scaron;iadorių r. sav.</option><option value="1192">Kalvarijos sav.</option><option value="63">Kauno r. sav.</option><option value="1193">Kazlų Rūdos sav.</option><option value="215">Kėdainių r. sav.</option><option value="278">Kelmės r. sav.</option><option value="115">Klaipėdos r. sav.</option><option value="127" selected="selected">Kretingos r. sav.</option><option value="228">Kupi&scaron;kio r. sav.</option><option value="27">Lazdijų r. sav.</option><option value="1292">Lietuvos Respublika</option><option value="162">Marijampolės sav.</option><option value="359">Mažeikių r. sav.</option><option value="426">Molėtų r. sav.</option><option value="113">Neringos sav.</option><option value="1196">Pagėgių sav.</option><option value="289">Pakruojo r. sav.</option><option value="235">Panevėžio r. sav.</option><option value="247">Pasvalio r. sav.</option><option value="367">Plungės r. sav.</option><option value="86">Prienų r. sav.</option><option value="298">Radvili&scaron;kio r. sav.</option><option value="98">Raseinių r. sav.</option><option value="1197">Rietavo sav.</option><option value="438">Roki&scaron;kio r. sav.</option><option value="136">Skuodo r. sav.</option><option value="187">&Scaron;akių r. sav.</option><option value="513">&Scaron;alčininkų r. sav.</option><option value="311">&Scaron;iaulių r. sav.</option><option value="332">&Scaron;ilalės r. sav.</option><option value="146">&Scaron;ilutės r. sav.</option><option value="539">&Scaron;irvintų r. sav.</option><option value="526">&Scaron;venčionių r. sav.</option><option value="323">Tauragės r. sav.</option><option value="381">Tel&scaron;ių r. sav.</option><option value="487">Trakų r. sav.</option><option value="501">Ukmergės r. sav.</option><option value="449">Utenos r. sav.</option><option value="16">Varėnos r. sav.</option><option value="163">Vilkavi&scaron;kio r. sav.</option><option value="462">Vilniaus r. sav.</option><option value="459">Visagino sav.</option><option value="403">Zarasų r. sav.</option>
+	</select>
+</div>
 <ul class="bid_list">
 		<li>
 		<a href="/evs/pages/auction.do?id=910701&number=910702" class="foto">
